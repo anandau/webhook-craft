@@ -57,6 +57,10 @@ final class FlowSchema {
 	 * Engine resource limits (ADR-0011, ADR-0012). Proposed engineering defaults.
 	 */
 	public const MAX_JSON_DEPTH        = 64;
+	public const MAX_JSON_VALUES       = 20000;
+	public const MAX_VALIDATION_ERRORS = 50;
+	public const MAX_EVALUATION_DEPTH  = 32;
+	public const MAX_TRACE_ENTRIES     = 1000;
 
 	/**
 	 * Raw JSON input accepted before decoding: a whitespace guard. The configuration limit
@@ -64,11 +68,6 @@ final class FlowSchema {
 	 * input and for directly constructed definitions (ADR-0012).
 	 */
 	public const MAX_CONFIG_INPUT_BYTES = 1048576;
-
-	public const MAX_JSON_VALUES       = 20000;
-	public const MAX_VALIDATION_ERRORS = 50;
-	public const MAX_EVALUATION_DEPTH  = 32;
-	public const MAX_TRACE_ENTRIES     = 1000;
 
 	/**
 	 * Largest magnitude of a JSON number in configuration (ADR-0009): the JavaScript safe

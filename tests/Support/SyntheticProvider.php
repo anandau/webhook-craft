@@ -80,7 +80,7 @@ final class SyntheticProvider implements DataProviderInterface {
 		$this->calls[ $field_id ] = ( $this->calls[ $field_id ] ?? 0 ) + 1;
 
 		if ( 'resolve_exception' === $this->failure ) {
-			throw new RuntimeException( 'Platform error for customer 9876543210', 0, new RuntimeException( 'secret-token-value' ) );
+			throw new RuntimeException( 'Platform error for customer 9876543210', 0, new RuntimeException( 'secret-token-value' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Test double; never output.
 		}
 
 		if ( 'resolve_type_error' === $this->failure ) {
