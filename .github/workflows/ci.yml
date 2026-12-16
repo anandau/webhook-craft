@@ -132,6 +132,42 @@ jobs:
           # The bundle must not load on unrelated admin screens.
           curl -sf -b jar "$base/wp-admin/index.php" -o dashboard.html
           ! grep -q 'webhook-craft-admin-js' dashboard.html
+      - name: Admin screen is denied to users without the capability
+        run: |
+          base=http://localhost:8888
+          # Roles must not receive plugin capabilities on activation.
+          if npx wp-env run cli wp cap list editor | grep -q '^webhook_craft_'; then
+            echo "::error::editor received a webhook_craft_ capability"
+            exit 1
+          fi
+          for role in editor subscriber; do
+            user="webhook_craft_check_${role}"
+            pass=$(openssl rand -hex 16)
+            npx wp-env run cli wp user create "$user" "${user}@example.com" --role="$role" --user_pass="$pass" --porcelain >/dev/null
+            rm -f "jar_${role}"
+            curl -s -c "jar_${role}" -b 'wordpress_test_cookie=WP+Cookie+check' \
+              --data-urlencode "log=${user}" --data-urlencode "pwd=${pass}" \
+              --data-urlencode 'testcookie=1' -o /dev/null "$base/wp-login.php"
+            if ! grep -q 'wordpress_logged_in_' "jar_${role}"; then
+              echo "::error::${role} test user could not log in"
+              exit 1
+            fi
+            status=$(curl -s -b "jar_${role}" -o denied.html -w '%{http_code}' "$base/wp-admin/admin.php?page=webhook-craft")
+            echo "${role}: plugin screen HTTP status ${status}"
+            # WordPress answers 403. WooCommerce may instead redirect customers and subscribers away from wp-admin.
+            if [ "$role" = "editor" ] && [ "$status" != "403" ]; then
+              echo "::error::editor got HTTP ${status} instead of 403"
+              exit 1
+            fi
+            if [ "$status" != "403" ] && [ "$status" != "302" ]; then
+              echo "::error::${role} got HTTP ${status}"
+              exit 1
+            fi
+            if grep -qE 'webhook-craft-admin-root|webhookCraftBoot|assets/build/index.js' denied.html; then
+              echo "::error::${role} received plugin markup or boot data"
+              exit 1
+            fi
+          done
       - name: No PHP notices, warnings or fatals from the plugin
         run: |
           npx wp-env run cli bash -c 'if [ -f wp-content/debug.log ]; then cat wp-content/debug.log; ! grep -qiE "webhook.?craft|PHP Fatal" wp-content/debug.log; fi'
