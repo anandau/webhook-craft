@@ -4,8 +4,20 @@
  * Mirrors schema/flow-definition.v1.schema.json, which is the shared structural contract.
  * The PHP validator is authoritative; these types only help the admin UI stay in sync.
  * Optional members use `?:` so "absent" stays distinct from an explicit `null` value.
+ *
+ * These types describe both drafts and publishable definitions. Publish-only rules, such as
+ * non-empty condition groups and the numeric contract below, are enforced by the schema and
+ * the PHP validator, not by these types.
  */
 
+/**
+ * Configuration JSON (literal values, default values, options).
+ *
+ * Contract (ADR-0009): numbers are integers within Number.MIN_SAFE_INTEGER and
+ * Number.MAX_SAFE_INTEGER. Fractional values and identifiers that may exceed that range are
+ * strings (decimals use the `type.decimal` transform). Object keys `__proto__`,
+ * `constructor` and `prototype` are rejected at every depth.
+ */
 export type JsonValue =
 	| null
 	| boolean
@@ -90,6 +102,7 @@ export interface ConditionRule {
 export interface ConditionGroup {
 	kind: 'group';
 	mode: 'all' | 'any';
+	/** Must contain at least one child in a publishable definition; drafts may be empty. */
 	children: Array< ConditionGroup | ConditionRule >;
 }
 

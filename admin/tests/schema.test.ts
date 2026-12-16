@@ -236,4 +236,158 @@ describe( 'flow definition schema v1', () => {
 		};
 		expect( validate( flow ) ).toBe( true );
 	} );
+
+	describe( 'publishable condition groups (finding: empty groups)', () => {
+		const rule = {
+			kind: 'rule',
+			left: { kind: 'field', ref: 'order.payment_method' },
+			operator: 'equals',
+			right: { kind: 'literal', value: 'cod' },
+		};
+
+		it( 'rejects an empty top-level group', () => {
+			expect(
+				validate( {
+					...baseFlow(),
+					conditions: { kind: 'group', mode: 'all', children: [] },
+				} )
+			).toBe( false );
+		} );
+
+		it( 'rejects an empty nested group', () => {
+			expect(
+				validate( {
+					...baseFlow(),
+					conditions: {
+						kind: 'group',
+						mode: 'any',
+						children: [
+							rule,
+							{ kind: 'group', mode: 'all', children: [] },
+						],
+					},
+				} )
+			).toBe( false );
+		} );
+
+		it( 'rejects an empty filter condition group', () => {
+			const filter = ( children: unknown[] ) => ( {
+				kind: 'filter',
+				source: { kind: 'field', ref: 'order.items' },
+				condition: { kind: 'group', mode: 'all', children },
+			} );
+			expect( validate( withPayload( filter( [] ) ) ) ).toBe( false );
+			expect( validate( withPayload( filter( [ rule ] ) ) ) ).toBe(
+				true
+			);
+		} );
+
+		it( 'keeps conditions: null as the unconditional form', () => {
+			expect( validate( { ...baseFlow(), conditions: null } ) ).toBe(
+				true
+			);
+		} );
+	} );
+
+	describe( 'recursive reserved keys in configuration JSON', () => {
+		// JSON.parse creates own "__proto__" properties, exactly like a decoded import.
+		const parsed = ( json: string ): unknown => JSON.parse( json );
+
+		it.each( [ '__proto__', 'constructor', 'prototype' ] )(
+			'rejects %p at any depth in literal values, default values and options',
+			( key ) => {
+				const nested = parsed(
+					`{"outer":[{"ok":1},{"${ key }":{"polluted":true}}]}`
+				);
+
+				expect(
+					validate(
+						withPayload( { kind: 'literal', value: nested } )
+					)
+				).toBe( false );
+
+				expect(
+					validate(
+						withPayload( {
+							kind: 'field',
+							ref: 'order.billing.phone',
+							on_missing: 'default',
+							default_value: nested,
+						} )
+					)
+				).toBe( false );
+
+				const flow = baseFlow() as unknown as {
+					trigger: { options: unknown };
+				};
+				flow.trigger.options = { filter: nested };
+				expect( validate( flow ) ).toBe( false );
+			}
+		);
+
+		it( 'accepts legitimate nested objects and arrays, including numeric and look-alike keys', () => {
+			const value = parsed(
+				'{"0":"zero","1042":{"items":[1,[2,{"1043":null}],{}]},"":[],' +
+					'"constructor_name":"x","__proto__x":"y","prototypes":[true,false]}'
+			);
+
+			expect(
+				validate( withPayload( { kind: 'literal', value } ) )
+			).toBe( true );
+
+			const flow = baseFlow() as unknown as {
+				trigger: { options: unknown };
+			};
+			flow.trigger.options = { mapping: value };
+			expect( validate( flow ) ).toBe( true );
+		} );
+	} );
+
+	describe( 'numeric precision contract (ADR-0009)', () => {
+		const literal = ( value: unknown ) =>
+			validate( withPayload( { kind: 'literal', value } ) );
+
+		it( 'accepts integers up to the JavaScript safe boundary', () => {
+			expect( literal( Number.MAX_SAFE_INTEGER ) ).toBe( true );
+			expect( literal( Number.MIN_SAFE_INTEGER ) ).toBe( true );
+			expect( literal( 0 ) ).toBe( true );
+		} );
+
+		it( 'rejects integers beyond the safe boundary', () => {
+			expect( literal( Number.MAX_SAFE_INTEGER + 1 ) ).toBe( false );
+			expect( literal( Number.MIN_SAFE_INTEGER - 1 ) ).toBe( false );
+			expect( literal( [ 1, { id: 2 ** 60 } ] ) ).toBe( false );
+		} );
+
+		it( 'rejects fractional numbers at any depth', () => {
+			expect( literal( 0.5 ) ).toBe( false );
+			expect( literal( { total: 849.0 + 0.01 } ) ).toBe( false );
+
+			const flow = baseFlow() as unknown as {
+				trigger: { options: Record< string, unknown > };
+			};
+			flow.trigger.options = { threshold: 500.5 };
+			expect( validate( flow ) ).toBe( false );
+		} );
+
+		it( 'carries decimals and large identifiers as exact strings', () => {
+			expect(
+				literal( {
+					total: '849.00',
+					id: '9223372036854775807',
+					negative: '-0.01',
+				} )
+			).toBe( true );
+		} );
+
+		it( 'mirrors the PHP FlowSchema safe-integer constants', () => {
+			const jsonValue = (
+				schema as unknown as {
+					$defs: { jsonValue: { minimum: number; maximum: number } };
+				}
+			 ).$defs.jsonValue;
+			expect( jsonValue.maximum ).toBe( Number.MAX_SAFE_INTEGER );
+			expect( jsonValue.minimum ).toBe( Number.MIN_SAFE_INTEGER );
+		} );
+	} );
 } );

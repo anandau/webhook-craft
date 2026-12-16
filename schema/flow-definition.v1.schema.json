@@ -2,7 +2,7 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "https://wpvibes.com/schemas/webhook-craft/flow-definition.v1.schema.json",
 	"title": "Webhook Craft flow definition, schema version 1",
-	"description": "Structural contract for a complete (publishable) flow definition. Shared by the admin UI, REST API and agent adapters. Semantic rules (registered IDs, reference scopes, type compatibility, duplicate object keys, total node count, depth, evaluation budget, encoded sizes) are enforced by the authoritative PHP validator. Caps mirror WPVibes\\WebhookCraft\\Domain\\Flow\\FlowSchema.",
+	"description": "Structural contract for a complete (publishable) flow definition. Incomplete drafts are not validated by this schema (ADR-0007). Shared by the admin UI, REST API and agent adapters. Semantic rules (registered IDs, reference scopes, type compatibility, duplicate object-node keys, total node count, depth, evaluation budget, encoded sizes, number lexical form) are enforced by the authoritative PHP validator. Caps mirror WPVibes\\WebhookCraft\\Domain\\Flow\\FlowSchema.",
 	"type": "object",
 	"additionalProperties": false,
 	"required": [
@@ -21,7 +21,7 @@
 			"$ref": "#/$defs/trigger"
 		},
 		"conditions": {
-			"description": "null means unconditional. Published flows never contain empty groups.",
+			"description": "null means unconditional. A group must have at least one child in a publishable definition.",
 			"oneOf": [
 				{
 					"type": "null"
@@ -70,12 +70,49 @@
 				]
 			}
 		},
+		"jsonKey": {
+			"description": "Key inside configuration JSON (literal values, default values, options). Any string except the reserved prototype keys.",
+			"type": "string",
+			"maxLength": 256,
+			"not": {
+				"enum": [
+					"__proto__",
+					"constructor",
+					"prototype"
+				]
+			}
+		},
+		"jsonValue": {
+			"description": "Configuration JSON value, checked recursively. Numbers must be integers in the JavaScript safe range; fractional values and large identifiers are strings (ADR-0009). Object keys must not be reserved prototype keys at any depth.",
+			"type": [
+				"null",
+				"boolean",
+				"integer",
+				"string",
+				"array",
+				"object"
+			],
+			"minimum": -9007199254740991,
+			"maximum": 9007199254740991,
+			"items": {
+				"$ref": "#/$defs/jsonValue"
+			},
+			"propertyNames": {
+				"$ref": "#/$defs/jsonKey"
+			},
+			"additionalProperties": {
+				"$ref": "#/$defs/jsonValue"
+			}
+		},
 		"options": {
 			"description": "Options are validated against the registered definition's options schema by the server.",
 			"type": "object",
 			"maxProperties": 32,
 			"propertyNames": {
 				"$ref": "#/$defs/objectKey"
+			},
+			"additionalProperties": {
+				"$ref": "#/$defs/jsonValue"
 			}
 		},
 		"trigger": {
@@ -131,7 +168,8 @@
 					]
 				},
 				"default_value": {
-					"description": "Any JSON value, including null. Required when on_missing is default."
+					"description": "Any configuration JSON value, including null. Required when on_missing is default.",
+					"$ref": "#/$defs/jsonValue"
 				}
 			},
 			"if": {
@@ -207,7 +245,9 @@
 				"kind": {
 					"const": "literal"
 				},
-				"value": true
+				"value": {
+					"$ref": "#/$defs/jsonValue"
+				}
 			},
 			"unevaluatedProperties": false
 		},
@@ -373,6 +413,7 @@
 			"unevaluatedProperties": false
 		},
 		"conditionGroup": {
+			"description": "Publishable groups have at least one child. Drafts may hold empty groups; they are not validated by this schema.",
 			"type": "object",
 			"additionalProperties": false,
 			"required": [
@@ -402,7 +443,8 @@
 								"$ref": "#/$defs/conditionRule"
 							}
 						]
-					}
+					},
+					"minItems": 1
 				}
 			}
 		},
