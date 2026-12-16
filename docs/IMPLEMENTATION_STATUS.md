@@ -1,6 +1,6 @@
 # Implementation status
 
-Status: specification v2 prepared; implementation not started. No repository, dependency install, PHP/JS build, integration test, real endpoint or provider session has been executed.
+Status (16 December 2026): V2 specification committed to the private repository `anandau/webhook-craft`; all ten documentation files verified readable. Issues #1–#9 track Phases 0–8. Phase 0 (#1) is the first implementation task, pending review of its eventual implementation. No dependency install, PHP/JS build, integration test, real endpoint or provider session has been executed.
 
 - [ ] Phase 0: Foundation
 - [ ] Phase 1: Core engine
