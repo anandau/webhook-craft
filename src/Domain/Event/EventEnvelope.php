@@ -28,7 +28,14 @@ final class EventEnvelope {
 	public const MAX_CONTEXT_ENTRIES = 16;
 	public const MAX_KEY_LENGTH      = 191;
 
-	private const UUID_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
+	/**
+	 * Proposed engineering defaults (ADR-0003): the byte length of one context value's
+	 * canonical text, and of all context keys plus values together.
+	 */
+	public const MAX_CONTEXT_VALUE_BYTES = 256;
+	public const MAX_CONTEXT_BYTES       = 2048;
+
+	private const UUID_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/';
 
 	/**
 	 * Source entities.
@@ -127,7 +134,8 @@ final class EventEnvelope {
 	}
 
 	/**
-	 * Validates context: bounded, simple-ID keys, scalar or null non-missing values.
+	 * Validates context: bounded entry count, simple-ID keys, scalar or null non-missing
+	 * values, a per-value byte limit and an aggregate byte limit.
 	 *
 	 * @param array<int|string, mixed> $context Context.
 	 * @return array<string, DataValue>
@@ -138,13 +146,24 @@ final class EventEnvelope {
 			throw new InvalidArgumentException( 'webhook_craft_context_too_large' );
 		}
 
+		$total_bytes = 0;
 		foreach ( $context as $key => $value ) {
 			if ( ! is_string( $key ) || ! StableId::is_simple( $key ) ) {
 				throw new InvalidArgumentException( 'webhook_craft_invalid_context_key' );
 			}
 
-			if ( ! $value instanceof DataValue || $value->is_missing() || is_array( $value->raw() ) ) {
+			if ( ! $value instanceof DataValue || $value->is_missing() || $value->is_container() ) {
 				throw new InvalidArgumentException( 'webhook_craft_invalid_context_value' );
+			}
+
+			$value_bytes = self::scalar_bytes( $value );
+			if ( $value_bytes > self::MAX_CONTEXT_VALUE_BYTES ) {
+				throw new InvalidArgumentException( 'webhook_craft_context_value_too_large' );
+			}
+
+			$total_bytes += strlen( $key ) + $value_bytes;
+			if ( $total_bytes > self::MAX_CONTEXT_BYTES ) {
+				throw new InvalidArgumentException( 'webhook_craft_context_bytes_exceeded' );
 			}
 		}
 
@@ -154,5 +173,29 @@ final class EventEnvelope {
 		 * @var array<string, DataValue> $context
 		 */
 		return $context;
+	}
+
+	/**
+	 * Byte length of a scalar's canonical text: strings, decimals and datetimes as given,
+	 * integers as decimal digits, and booleans and null as `true`, `false` or `null`.
+	 *
+	 * @param DataValue $value Non-missing scalar value.
+	 */
+	private static function scalar_bytes( DataValue $value ): int {
+		$raw = $value->raw();
+
+		if ( is_string( $raw ) ) {
+			return strlen( $raw );
+		}
+
+		if ( is_int( $raw ) ) {
+			return strlen( (string) $raw );
+		}
+
+		if ( is_bool( $raw ) ) {
+			return $raw ? 4 : 5;
+		}
+
+		return 4;
 	}
 }

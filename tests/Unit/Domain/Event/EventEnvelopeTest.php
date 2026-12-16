@@ -85,6 +85,54 @@ final class EventEnvelopeTest extends TestCase {
 		new EventEnvelope( self::EVENT_ID, 'wp.post.published', $this->utc(), array(), $context );
 	}
 
+	public function test_accepts_a_context_value_at_the_byte_limit(): void {
+		$event = $this->with_context( array( 'note' => DataValue::string( str_repeat( 'a', EventEnvelope::MAX_CONTEXT_VALUE_BYTES ) ) ) );
+
+		self::assertSame( EventEnvelope::MAX_CONTEXT_VALUE_BYTES, strlen( (string) $event->context['note']->raw() ) );
+	}
+
+	public function test_rejects_a_context_value_over_the_byte_limit(): void {
+		$this->expectExceptionObject( new InvalidArgumentException( 'webhook_craft_context_value_too_large' ) );
+		$this->with_context( array( 'note' => DataValue::string( str_repeat( 'a', EventEnvelope::MAX_CONTEXT_VALUE_BYTES + 1 ) ) ) );
+	}
+
+	public function test_counts_multibyte_values_in_bytes_not_characters(): void {
+		// "é" is two bytes in UTF-8: 129 characters are 258 bytes.
+		$this->expectExceptionObject( new InvalidArgumentException( 'webhook_craft_context_value_too_large' ) );
+		$this->with_context( array( 'note' => DataValue::string( str_repeat( 'é', intdiv( EventEnvelope::MAX_CONTEXT_VALUE_BYTES, 2 ) + 1 ) ) ) );
+	}
+
+	public function test_applies_the_value_limit_to_decimals_and_datetimes_too(): void {
+		$this->expectExceptionObject( new InvalidArgumentException( 'webhook_craft_context_value_too_large' ) );
+		$this->with_context( array( 'amount' => DataValue::decimal( '1.' . str_repeat( '0', EventEnvelope::MAX_CONTEXT_VALUE_BYTES ) ) ) );
+	}
+
+	public function test_accepts_context_at_the_aggregate_byte_limit(): void {
+		$event = $this->with_context( $this->aggregate_context( 0 ) );
+
+		self::assertCount( 8, $event->context );
+	}
+
+	public function test_rejects_context_over_the_aggregate_byte_limit(): void {
+		$this->expectExceptionObject( new InvalidArgumentException( 'webhook_craft_context_bytes_exceeded' ) );
+		$this->with_context( $this->aggregate_context( 1 ) );
+	}
+
+	public function test_small_scalars_stay_well_inside_the_limits(): void {
+		$event = $this->with_context(
+			array(
+				'old_status' => DataValue::string( 'pending' ),
+				'paid'       => DataValue::boolean( false ),
+				'total'      => DataValue::decimal( '849.00' ),
+				'customer'   => DataValue::integer( PHP_INT_MAX ),
+				'paid_at'    => DataValue::null(),
+				'changed_at' => DataValue::datetime( '2026-12-16T06:00:00Z' ),
+			)
+		);
+
+		self::assertCount( 6, $event->context );
+	}
+
 	public function test_rejects_non_entity_objects(): void {
 		$this->expectException( InvalidArgumentException::class );
 		new EventEnvelope( self::EVENT_ID, 'wp.post.published', $this->utc(), array( new \stdClass() ) );
@@ -101,5 +149,33 @@ final class EventEnvelopeTest extends TestCase {
 
 		$this->expectException( InvalidArgumentException::class );
 		SampleReference::fixture( '../../etc/passwd' );
+	}
+
+	/**
+	 * Builds an envelope with the given context.
+	 *
+	 * @param array<string, DataValue> $context Context.
+	 */
+	private function with_context( array $context ): EventEnvelope {
+		return new EventEnvelope( self::EVENT_ID, 'wp.post.published', $this->utc(), array(), $context );
+	}
+
+	/**
+	 * Eight entries whose keys and values total exactly MAX_CONTEXT_BYTES plus $extra bytes.
+	 *
+	 * @param int $extra Extra bytes added to the last value.
+	 * @return array<string, DataValue>
+	 */
+	private function aggregate_context( int $extra ): array {
+		$keys    = array( 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h' );
+		$per_key = intdiv( EventEnvelope::MAX_CONTEXT_BYTES, count( $keys ) ) - 1;
+		$context = array();
+
+		foreach ( $keys as $index => $key ) {
+			$length          = $per_key + ( 7 === $index ? $extra : 0 );
+			$context[ $key ] = DataValue::string( str_repeat( 'x', $length ) );
+		}
+
+		return $context;
 	}
 }
