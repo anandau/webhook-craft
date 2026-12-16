@@ -1,6 +1,6 @@
 # ADR-0012: Flow validation architecture
 
-- Status: **Proposed** for acceptance with checkpoint 1A. Implemented in `Engine\Validation\FlowValidator`.
+- Status: **Proposed.** The independent 1A review recommends acceptance once its findings are addressed (amendments below). Implemented in `Engine\Validation\FlowValidator`.
 - Date: 2026-12-16
 - Relates to: ADR-0007 (structural and semantic split), ADR-0008, ADR-0009, ADR-0011.
 
@@ -59,3 +59,81 @@ ARCHITECTURE.md §7 requires that publishing validates the entire definition aga
 - Unknown IDs are always errors. A flow can only use registered capabilities. In 1A no transformer or operator is implemented yet, so a real catalog would reject every flow that uses them. This is intended: nothing half-supported passes.
 - New transformers in 1B must declare an `OptionSchema`-subset options schema, accurate `accepted_types` and `output_types`, and `validate_options()` for cross-field rules. The validator needs no change.
 - Endpoint policy beyond `https://` without a fragment (userinfo, unsafe hosts, DNS) remains Phase 2.
+
+## Amendments from the checkpoint 1A review (Proposed)
+
+### A. Operator operand contracts (finding 1)
+
+- `OperatorDefinition` declares:
+  - `left_types`;
+  - `right_types` (empty for unary operators);
+  - an `OperandRelation`:
+    - `none`: unary (`exists`, `is_null`, `is_empty`, `is_true`, `is_false`);
+    - `same_type`: both operands must be able to share a type (`equals`, `gt`, `starts_with`, …);
+    - `element_of`: the right operand is a list, and the left operand must be able to share a type with its elements (`in`, `not_in`);
+    - `independent`: each side is checked against its own types only.
+- Inconsistent contracts are rejected when the definition is created (`webhook_craft_invalid_operand_contract`).
+- Static classification uses `TypeCompatibility`, which is `always`, `runtime` or `never`. **Only `never` is a validation error**:
+  - `webhook_craft_operand_type_mismatch` at `/left` or `/right`;
+  - `webhook_craft_operands_incompatible` at the rule.
+- `runtime` covers cases where the evaluator (1B) must check the actual value and fail with a stable code instead of coercing: nullable fields, polymorphic transform outputs, lists with unknown elements, and empty literal lists.
+- Element types come from three sources: typed list fields (`item_type` or item schema), literal lists (the union of their item types), and map outputs (the body's type).
+
+### B. Bare `item` for scalar collections (finding 2)
+
+- `item` is the current element; `item.<field>` is a declared field of an object element; `index` is the zero-based position.
+- All three are invalid outside map/filter (`webhook_craft_reference_out_of_scope`) and always refer to the innermost map/filter. Root fields stay accessible.
+- `FieldDefinition` gains an optional `item_type` for lists. An item schema implies `object`. There is no new catalog abstraction.
+- Elements must match the declared type exactly. Null elements are not part of the v1 contract.
+- A list without a declaration has **unknown** elements:
+  - a bare `item` over it is rejected (`webhook_craft_item_type_unknown`);
+  - `item.<field>` needs an item schema (`webhook_craft_item_schema_unknown`);
+  - over a scalar list, `item.<field>` is `webhook_craft_item_not_object`.
+- At runtime a mismatching element is `webhook_craft_item_type_mismatch`. Nothing is coerced.
+- Templates accept a bare `item` when its type can be scalar.
+
+### C. Consistent resource limits (finding 3)
+
+- **Depth:**
+  - The root is depth 1, and every value, scalar or container, has the depth of its nesting level. This is identical in the decoder, the serializer and `JsonLimits`.
+  - Values are counted in document pre-order in both entry points.
+- **One set of value rules:** `JsonLimits` applies the decoder's value rules to directly constructed definitions with the same codes:
+  - depth 64 (`webhook_craft_json_too_deep`) and 20,000 values (`webhook_craft_json_too_many_values`);
+  - safe-integer range (`webhook_craft_json_number_out_of_range`);
+  - JSON-only value types (`webhook_craft_invalid_json_value` for decimal, datetime or missing).
+- **Size:** the §7.2 256 KiB limit applies to the **canonical compact serialization** for both entry points (`webhook_craft_config_too_large`). Whitespace in JSON text does not count. Raw input above the 1 MiB guard is rejected before parsing with the same code. *Interpretation of §7.2, proposed:* the architecture states the size, not the encoding; measuring the canonical form makes the limit independent of formatting.
+- **Allocation:** the serializer checks the unescaped length before escaping, so oversized text is rejected before any copy is made.
+- **URL and header byte limits:** the URL (2,048) and header values (2,048) are limited in **bytes** (`FlowSchema::MAX_URL_BYTES`, `MAX_HEADER_BYTES`). This is stricter than the schema's character count for non-ASCII text.
+
+### D. Provider boundary, memo and sensitivity (finding 4)
+
+- `supports()` and `resolve()` run inside a `Throwable` boundary. Any failure, including `TypeError` and `Error`, becomes `webhook_craft_provider_failed`.
+- The provider exception is **discarded**: no message, no chained previous exception. Evaluation exceptions no longer accept a cause.
+- The memo is private to the resolver: a `WeakMap` keyed by the per-event `ResolutionContext`, which now exposes only the event. Providers therefore cannot read or seed cached values.
+- Every read, fresh or memoized, is re-checked against the declared type and nullability. Trigger availability is checked on every read. `supports()` is cached per provider per event. Failures are never memoized.
+- **Sensitivity:**
+  - an element inherits the source collection's sensitivity;
+  - `item.<field>` takes the higher of the source's and the field's;
+  - `index` is structural and standard.
+  - The evaluation context keeps the maximum seen. In 1B/1C, derived values carry the maximum sensitivity of their inputs, and sensitivity never decreases within an evaluation.
+
+### E. Option schema declarations (finding 5)
+
+- `OptionSchema::assert_supported()` rejects:
+  - `null` keyword values and mistyped keyword values;
+  - negative counts, and minimums above maximums;
+  - list-shaped schema nodes and properties;
+  - invalid nested schemas;
+  - `required` that is not a unique list of declared names;
+  - duplicate enum entries, and enum entries that violate the rest of their node;
+  - defaults that fail their own node.
+- Deliberate differences from JSON Schema are listed in the class documentation:
+  - closed objects by default;
+  - single `type` names, and `integer` as the only numeric type;
+  - type-specific keywords only with their type;
+  - type-strict enums;
+  - code-point string lengths.
+
+### F. Review recommendation
+
+The review recommends accepting this validation architecture with amendments A–E, bare `item` support, innermost-scope semantics, and the resource limits as provisional defaults. The status stays Proposed until the product owner accepts it.

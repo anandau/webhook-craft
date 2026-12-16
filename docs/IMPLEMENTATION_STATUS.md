@@ -1,10 +1,10 @@
 # Implementation status
 
-Status (16 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is implemented on `feature/phase-1-core-engine` and awaits independent review in draft PR #11.** Checkpoints 1B and 1C have not started. Nothing is merged or deployed.
+Status (16 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is implemented on `feature/phase-1-core-engine`; the independent review's findings 1–7 are addressed and it awaits re-review in draft PR #11.** Checkpoints 1B and 1C have not started. Nothing is merged or deployed.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
 - [ ] Phase 1: Core engine (plan: `docs/PHASE_1_PLAN.md`)
-  - [ ] 1A: data resolution, validation, strict JSON, serialization, evaluation context (implemented, **review pending**, PR #11)
+  - [ ] 1A: data resolution, validation, strict JSON, serialization, evaluation context (implemented, review corrections applied, **re-review pending**, PR #11)
   - [ ] 1B: transformers, templates, conditions (not started)
   - [ ] 1C: payload compilation, iteration, trace, end-to-end fixture (not started)
 - [ ] Phase 2: Durable standalone vertical slice
@@ -19,7 +19,7 @@ Status (16 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 
 | Area | Delivered |
 |---|---|
-| Data resolution | `Domain\Contracts\DataProviderInterface` (`definition`, `supports`, `resolve`); `Domain\Data\ResolutionContext` (event and per-event memo); `Engine\Data\FieldReference` (root, `item.<field>`, `index`; nothing else); `Scope` (root or innermost element); `FieldResolver`: registry lookup, trigger provider scoping, contextual availability (`supports`), declared type and nullability checks, missing preserved, per-event memoization, one budget operation per resolution, sensitivity propagation, value-free trace entries; provider exceptions become `webhook_craft_provider_failed` with the cause attached. |
+| Data resolution | `Domain\Contracts\DataProviderInterface` (`definition`, `supports`, `resolve`); `Domain\Data\ResolutionContext` (the event only; the memo is private to the resolver); `Engine\Data\FieldReference` (root, bare `item`, `item.<field>`, `index`; nothing else); `Scope` (root or innermost element); `FieldResolver`: registry lookup, trigger provider scoping, contextual availability (`supports`), declared type and nullability checks, missing preserved, per-event memoization, one budget operation per resolution, sensitivity propagation, value-free trace entries; any provider `Throwable` becomes `webhook_craft_provider_failed`, with the provider exception discarded (no chain). |
 | Catalog | `Engine\Catalog\EngineCatalog` over four frozen registries (checked kind) and `FieldCatalog` (unique field IDs; provider IDs `item`/`index` reserved). |
 | Strict JSON decoding | `Engine\Json\StrictJsonDecoder` (ADR-0011): own bounded parser; duplicate keys rejected at any depth; numeric-string keys kept; `{}`/`[]` distinct; invalid UTF-8, BOM, lone surrogates and control characters rejected; integers only (no fraction, exponent, `-0` or out-of-range); byte, depth and value-count limits; stable codes with byte offsets. |
 | Typed serialization | `Engine\Json\JsonSerializer` (ADR-0008): writes from ordered entries without `json_encode`; empty containers, key order and numeric keys kept; exact integers; decimals and datetimes as strings; RFC 8259 escaping plus U+2028/2029; rejects missing, invalid UTF-8, excess depth and bytes (512 KiB payload, 256 KiB configuration). |
@@ -31,14 +31,26 @@ Status (16 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 
 Not in 1A, deliberately: transformer implementations, template interpolation, condition evaluation (1B); payload compilation, map/filter iteration, missing-value policy execution, redacted traces, the end-to-end fixture (1C); real WordPress/WooCommerce providers and triggers, REST, UI, persistence, queue, transport and AI (later phases). In tests, transformers and operators are stubs that carry definitions only.
 
+### Checkpoint 1A review corrections
+
+| # | Finding | Change | Evidence |
+|---|---|---|---|
+| 1 | Condition operands | `OperatorDefinition` declares left types, right types and an `OperandRelation` (`none`, `same_type`, `element_of`, `independent`). `OperandCompatibility` classifies each side and the relation as always, runtime or never; only never is an error (`operand_type_mismatch`, `operands_incompatible`). Element types come from typed list fields, literal lists and map outputs. | `OperandCompatibilityTest`; validator cases for `in`/`not_in`, same-type mismatch, right-type mismatch, ordered comparisons, nullable runtime checks; definition contract tests |
+| 2 | Scalar collection references | Bare `item` (`FieldReference::ELEMENT`); optional `item_type` on list fields (object implied by an item schema); `Scope` carries element type, schema and source sensitivity; the resolver and validator check element types and never coerce; templates accept a scalar `item`. | Resolver and validator tests for typed, untyped and object elements, out of scope, nested scopes, template use |
+| 3 | Consistent resource limits | Shared depth semantics (scalars count at their level) in decoder, serializer and `JsonLimits`; identical value, depth, number and type rules for JSON text and `DataValue` input with the same codes; 256 KiB on the canonical serialization for both, behind a 1 MiB raw-input guard; serializer checks size before escaping; URL and header values limited in bytes. | Boundary tests through both entry points (depth 64/65, 20,000/20,001 values, 262,144/262,145 canonical bytes, safe-integer bounds); serializer allocation tests; URL/header byte cases |
+| 4 | Provider boundary and sensitivity | `Throwable` boundary around `supports()` and `resolve()`; the provider exception is discarded, never chained; memo private to the resolver (WeakMap per event) and re-checked on every read; failures not memoized; elements inherit source sensitivity. | Failing providers (exception with chained cause, `TypeError`, `Error` in `supports()`), leak assertions on the whole exception string, memo isolation, sensitivity tests |
+| 5 | Option schema declarations | `assert_supported()` rejects null and mistyped keyword values, negative or contradictory bounds, malformed `required`, duplicate or contradictory enums, invalid nested schemas and defaults that fail their own node; differences from JSON Schema documented. | 29 malformed-declaration cases and a valid declaration with defaults and enums |
+| 6 | Strict parser assurance | Differential tests against ext/json: 300 generated documents (five flag sets), 1,800 mutations, hand-picked Unicode, surrogate, UTF-8, number, trailing and duplicate-spelling cases, pathological bounded inputs, decoder reuse. | `StrictJsonDecoderDifferentialTest` |
+| 7 | Architecture decisions | Review recommendations recorded in ADR-0010 (1B scheduling, outbound vs configuration JSON), ADR-0011 (assurance tests, input guard) and ADR-0012 (amendments A–E); plan and matrix updated. All remain **Proposed**. | `docs/adr/`, `docs/PHASE_1_PLAN.md` |
+
 ### Checkpoint 1A checks (GitHub Actions, PR #11)
 
 | Check | Result |
 |---|---|
 | JS lint, typecheck, Jest (50), build | ✅ |
 | PHPCS/WPCS and PHPCompatibilityWP | ✅ PHP 8.1 and 8.4 |
-| PHPStan level 8 | ✅ (one more deliberate negative-test argument is listed in `phpstan.neon.dist`) |
-| PHPUnit | ✅ see the PR description for the final count; all Phase 0 tests preserved |
+| PHPStan level 8 | ✅ (deliberate negative-test arguments are listed in `phpstan.neon.dist`; nothing else is suppressed) |
+| PHPUnit | ✅ 462 tests, 9,593 assertions on PHP 8.1 and 8.4 (all Phase 0 and earlier 1A tests preserved) |
 | wp-env activation matrix (3 environments, unauthorized-user check) | ✅ |
 | Local PHP | ⛔ not available on the development machine; PHP checks run in CI only |
 

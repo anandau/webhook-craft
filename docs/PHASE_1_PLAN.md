@@ -60,6 +60,7 @@ General rules for every transformer: deterministic for the same input, options a
 | `collection.join` | list of string, integer, decimal, boolean → string | `separator` (string, `""`) | null items: error | `webhook_craft_collection_item_not_scalar` | `["A","B"]`, `"\n"` → `"A\nB"`; nested lists or objects rejected |
 | `collection.count` | list → integer | none | — | — | `[a,b,c]` → `3` (elements, not quantity sum) |
 | `collection.first` / `collection.last` | list → any | none | empty list → **missing** | — | `[]` → missing |
+| `number.to_json_number` | decimal, integer → `json_number` (output-only) | none | missing: policy; null: type error | allowed only as the last step of a payload node; rejected in conditions, templates and before other transformers | `849.00` (decimal) → the JSON number token `849.00`; exact digits, never a PHP float (ADR-0010, subject to acceptance) |
 | `phone.normalize` | string → string | `region` (ISO 3166-1 alpha-2, required for national numbers), `format` (`E164`\|`digits`, `E164`) | null: type error | `webhook_craft_invalid_phone`, `webhook_craft_invalid_region` | `"9876543210"`, `IN` → `"+919876543210"`; needs a maintained libphonenumber port (dependency ADR in 1B; GPL compatibility to be confirmed) |
 
 ### Remaining MVP converters (Phase 4, with the WooCommerce pilot and full catalog)
@@ -83,8 +84,15 @@ General rules for every transformer: deterministic for the same input, options a
 
 All transformers are deterministic. Dynamic option references (`{"kind":"field",…}` in options) are **not** shipped in Phase 1: options are literal only, as §8 allows.
 
+## Decisions from the checkpoint 1A review (Proposed until product-owner acceptance)
+
+1. **Bare `item` is supported** for collections with a declared element type (ADR-0012 amendment B). `item`, `item.<field>` and `index` are only valid inside map/filter and refer to the innermost scope; root fields stay accessible. Lists without a declared element type reject a bare `item`.
+2. **Innermost scope semantics are kept.** Outer elements are not addressable inside a nested map/filter.
+3. **Operators declare both operands** (left types, right types, relation). Statically impossible combinations are publish errors; nullable or polymorphic combinations are checked at runtime by the 1B evaluator (ADR-0012 amendment A).
+4. **`number.to_json_number` moves to checkpoint 1B** (ADR-0010), in the table above. Outbound payloads may then contain fractional number tokens; configuration JSON keeps rejecting them. Outbound payloads are never round-tripped through the configuration decoder.
+5. **Resource limits stay provisional defaults** (`FlowSchema`). The 256 KiB configuration limit applies to the canonical serialization, with a 1 MiB raw-input guard (ADR-0012 amendment C).
+
 ## Open questions for review
 
-1. `phone.normalize` dependency choice and licence (1B ADR).
-2. Bare `item` references (the whole element of a scalar list) are not supported in 1A; `item.<field>` and `index` are. Needed only for future scalar-list maps (for example after `text.split`, Phase 4).
-3. In nested map/filter, `item` and `index` refer to the innermost scope only; outer item fields are not addressable. This keeps scope rules simple and matches §6.3.
+1. The `phone.normalize` dependency choice and its licence (1B ADR).
+2. Whether null elements in typed lists are needed. They are not part of the v1 contract; a list whose elements can be null would need an explicit declaration.

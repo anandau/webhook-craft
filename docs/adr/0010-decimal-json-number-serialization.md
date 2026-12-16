@@ -1,6 +1,6 @@
 # ADR-0010: Decimals as JSON numbers in outbound payloads
 
-- Status: **Proposed.** This is the Phase 1 evaluation that ADR-0009 requires. No AST, schema or serializer change is made in checkpoint 1A; any change waits for product-owner acceptance.
+- Status: **Proposed.** The independent 1A review recommends acceptance (see below); awaiting product-owner acceptance. This is the Phase 1 evaluation that ADR-0009 requires. No AST, schema or serializer change is made in checkpoint 1A.
 - Date: 2026-12-16
 - Relates to: ADR-0008 (serializer contract), ADR-0009 (numeric precision).
 
@@ -19,7 +19,7 @@ Internally, decimals are canonical strings (`"849.00"`), and the 1A serializer w
 
 ## Proposed decision (option C)
 
-- Add a transformer `number.to_json_number` (checkpoint 1B or Phase 4, after acceptance). Input: decimal or integer. Output: a new internal value type `json_number`, which holds the canonical decimal text.
+- Add a transformer `number.to_json_number` in **checkpoint 1B**, after acceptance. Input: decimal or integer. Output: a new internal value type `json_number`, which holds the canonical decimal text.
   - It is allowed only as the last step of a chain, and only in payload positions. Conditions, templates and other transformers reject it.
 - The serializer writes `json_number` as the canonical text without quotes. `"849.00"` becomes `849.00`: scale is preserved, there is no exponent, and there is no `-0` (ADR-0009 already rejects negative zero).
 - The default is unchanged: decimals are JSON strings unless a flow explicitly opts in.
@@ -33,9 +33,18 @@ Internally, decimals are canonical strings (`"849.00"`), and the 1A serializer w
   - fractional values are approximated (`0.1` is not exactly 0.1);
   - trailing zeros (`849.00`) are usually dropped, giving `849`.
 - The UI must say this next to the option. For money, string decimals or integer minor units remain the recommended forms.
-- Tests (when implemented): scale preservation, large magnitudes, negative values, rejection of `-0` and exponents, and that the bytes are identical across serialize, decode and serialize again.
+- Tests (when implemented): scale preservation, large magnitudes, negative values, rejection of `-0` and exponents, and exact expected bytes. These are compared as serialized bytes, never by decoding with the configuration decoder (see below).
 
 ## Consequences
 
 - The internal decimal-string representation (ADR-0009) is unchanged.
 - One new output-only value type and one transformer, both registry-validated. There are no new node members.
+
+## Independent review recommendation (checkpoint 1A review, 2026-12-16)
+
+The review recommends the following. The status stays Proposed until the product owner accepts it.
+
+- Accept the explicit `number.to_json_number` approach (option C), scheduled for checkpoint 1B, not Phase 4.
+- Keep decimal strings internally. Write numeric output from the canonical decimal text, never through a PHP float.
+- **Outbound and configuration JSON differ on purpose.** Compiled outbound payloads may contain fractional number tokens (`849.00`), while configuration JSON (flow definitions, imports, options) keeps rejecting them (ADR-0009, ADR-0011).
+- **Never round-trip outbound payloads through the configuration decoder.** It would reject a fractional token by design. Tests and diagnostics compare outbound payloads with a payload-specific check: either the exact serialized bytes, or a separate decoder mode that 1B defines for that purpose.
