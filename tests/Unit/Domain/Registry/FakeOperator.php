@@ -12,6 +12,7 @@ namespace WPVibes\WebhookCraft\Tests\Unit\Domain\Registry;
 use WPVibes\WebhookCraft\Domain\Contracts\ConditionOperatorInterface;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
+use WPVibes\WebhookCraft\Domain\Registry\OperandRelation;
 use WPVibes\WebhookCraft\Domain\Registry\OperatorDefinition;
 
 /**
@@ -23,7 +24,7 @@ final class FakeOperator implements ConditionOperatorInterface {
 	 * Definition.
 	 */
 	public function definition(): OperatorDefinition {
-		return new OperatorDefinition( 'equals', 'Equals', array( ValueType::STRING ), true );
+		return new OperatorDefinition( 'equals', 'Equals', array( ValueType::STRING ), OperandRelation::SAME_TYPE, array( ValueType::STRING ) );
 	}
 
 	/**

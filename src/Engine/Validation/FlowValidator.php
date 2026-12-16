@@ -20,7 +20,9 @@ use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
  * Authoritative validation of complete (publishable) flow definitions (ADR-0007, ADR-0012).
  *
  * Applies every structural rule of `schema/flow-definition.v1.schema.json` plus the semantic
- * rules JSON Schema cannot express, against a frozen catalog. Returns ordered, path-addressed
+ * rules JSON Schema cannot express, against a frozen catalog. JSON text and directly
+ * constructed definitions get identical value, depth, count and size limits: the 256 KiB
+ * configuration limit applies to the canonical compact serialization in both cases. Returns ordered, path-addressed
  * errors with stable codes and no values. Anything not explicitly supported is rejected.
  */
 final class FlowValidator {
@@ -42,7 +44,10 @@ final class FlowValidator {
 		try {
 			$definition = StrictJsonDecoder::for_configuration()->decode( $json );
 		} catch ( JsonDecodeException $e ) {
-			return new ValidationResult( array( new ValidationError( $e->getMessage(), '', $e->offset ) ) );
+			// The raw-input guard maps to the same code as the canonical-size limit.
+			$code = 'webhook_craft_json_too_large' === $e->getMessage() ? 'webhook_craft_config_too_large' : $e->getMessage();
+
+			return new ValidationResult( array( new ValidationError( $code, '', $e->offset ) ) );
 		}
 
 		return $this->validate( $definition );

@@ -82,13 +82,14 @@ final class JsonSerializer {
 			throw new JsonEncodeException( 'webhook_craft_json_missing_value', $path->to_pointer() );
 		}
 
+		// Every value, scalar or container, has the depth of its nesting level (root = 1).
+		if ( $depth > $this->max_depth ) {
+			throw new JsonEncodeException( 'webhook_craft_json_too_deep', $path->to_pointer() );
+		}
+
 		$type = $value->type();
 
 		if ( ValueType::LIST === $type || ValueType::OBJECT === $type ) {
-			if ( $depth > $this->max_depth ) {
-				throw new JsonEncodeException( 'webhook_craft_json_too_deep', $path->to_pointer() );
-			}
-
 			if ( ValueType::LIST === $type ) {
 				$this->append( '[', $path, $output );
 				foreach ( $value->list_items() as $index => $item ) {
@@ -106,6 +107,7 @@ final class JsonSerializer {
 			foreach ( $value->object_entries() as $index => $entry ) {
 				$member_path = $path->with( $entry[0] );
 				$separator   = $index > 0 ? ',' : '';
+				$this->reserve( strlen( $separator ) + strlen( $entry[0] ) + 3, $member_path, $output );
 				$this->append( $separator . $this->quote( $entry[0], $member_path ) . ':', $member_path, $output );
 				$this->write( $entry[1], $member_path, $depth + 1, $output );
 			}
@@ -135,7 +137,9 @@ final class JsonSerializer {
 		}
 
 		if ( is_string( $raw ) ) {
-			// Strings, decimals (canonical text) and datetimes (RFC3339 text).
+			// Strings, decimals (canonical text) and datetimes (RFC3339 text). The unescaped
+			// length is a lower bound, so oversized text is rejected before it is copied.
+			$this->reserve( strlen( $raw ) + 2, $path, $output );
 			$this->append( $this->quote( $raw, $path ), $path, $output );
 
 			return;
@@ -158,6 +162,20 @@ final class JsonSerializer {
 		}
 
 		$output .= $text;
+	}
+
+	/**
+	 * Rejects output that would exceed the limit before any text is built.
+	 *
+	 * @param int    $bytes  Minimum bytes about to be written.
+	 * @param Path   $path   Location, for errors.
+	 * @param string $output Output buffer.
+	 * @throws JsonEncodeException When the limit would be exceeded.
+	 */
+	private function reserve( int $bytes, Path $path, string $output ): void {
+		if ( strlen( $output ) + $bytes > $this->max_bytes ) {
+			throw new JsonEncodeException( 'webhook_craft_json_too_large', $path->to_pointer() );
+		}
 	}
 
 	/**

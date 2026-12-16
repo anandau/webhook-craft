@@ -149,6 +149,44 @@ final class FlowValidatorTest extends TestCase {
 			'value' => self::field( 'order.number' ),
 		);
 
+		// Bare item over a typed scalar list, in a field and a template; nested scopes.
+		$flow->payload->entries[] = (object) array(
+			'key'   => 'coupons',
+			'value' => (object) array(
+				'kind'   => 'map',
+				'source' => self::field( 'order.coupons' ),
+				'body'   => (object) array(
+					'kind'     => 'template',
+					'template' => '{{index}}:{{item}} for {{order.number}}',
+				),
+			),
+		);
+
+		$flow->payload->entries[5]->value->body->entries[] = (object) array(
+			'key'   => 'codes',
+			'value' => (object) array(
+				'kind'   => 'map',
+				'source' => self::field( 'order.coupons' ),
+				'body'   => self::field( 'item' ),
+			),
+		);
+
+		$flow->payload->entries[5]->value->body->entries[] = (object) array(
+			'key'   => 'line',
+			'value' => self::field( 'item' ),
+		);
+
+		// Operand contracts: list membership, nullable equality (runtime-checked), ordered comparison.
+		$flow->conditions = self::group(
+			array(
+				self::rule( self::field( 'order.status' ), 'in', self::literal( array( 'processing', 'completed' ) ) ),
+				self::rule( self::field( 'order.status' ), 'not_in', self::field( 'order.coupons' ) ),
+				self::rule( self::field( 'order.paid_at' ), 'equals', self::literal( null ) ),
+				self::rule( self::field( 'order.customer_id' ), 'gte', self::literal( 0 ) ),
+				self::rule( self::field( 'order.status' ), 'in', self::literal( array() ) ),
+			)
+		);
+
 		self::assertSame( array(), self::validate( $flow )->to_array() );
 	}
 
@@ -680,6 +718,89 @@ final class FlowValidatorTest extends TestCase {
 			'webhook_craft_invalid_header_name',
 			'/delivery/receiver_idempotency/header',
 		);
+		yield 'right operand of the wrong type' => array(
+			static function ( stdClass $flow ): void {
+				$flow->conditions->children[0] = self::rule( self::field( 'order.status' ), 'in', self::literal( 5 ) );
+			},
+			'webhook_craft_operand_type_mismatch',
+			'/conditions/children/0/right',
+		);
+		yield 'same-type operands that can never match' => array(
+			static function ( stdClass $flow ): void {
+				$flow->conditions->children[0]->right = self::literal( 5 );
+			},
+			'webhook_craft_operands_incompatible',
+			'/conditions/children/0',
+		);
+		yield 'membership in a literal list of another type' => array(
+			static function ( stdClass $flow ): void {
+				$flow->conditions->children[0] = self::rule( self::field( 'order.status' ), 'in', self::literal( array( 1, 2 ) ) );
+			},
+			'webhook_craft_operands_incompatible',
+			'/conditions/children/0',
+		);
+		yield 'membership in a typed list field of another type' => array(
+			static function ( stdClass $flow ): void {
+				$flow->conditions->children[0] = self::rule( self::field( 'order.id' ), 'not_in', self::field( 'order.coupons' ) );
+			},
+			'webhook_craft_operands_incompatible',
+			'/conditions/children/0',
+		);
+		yield 'ordered comparison of a string' => array(
+			static function ( stdClass $flow ): void {
+				$flow->conditions->children[0] = self::rule( self::field( 'order.status' ), 'gte', self::literal( 'a' ) );
+			},
+			'webhook_craft_operand_type_mismatch',
+			'/conditions/children/0/left',
+		);
+		yield 'bare item outside a collection' => array(
+			static function ( stdClass $flow ): void {
+				$flow->payload->entries[0]->value->ref = 'item';
+			},
+			'webhook_craft_reference_out_of_scope',
+			'/payload/entries/0/value/ref',
+		);
+		yield 'bare item over a list with undeclared elements' => array(
+			static function ( stdClass $flow ): void {
+				$flow->payload->entries[5]->value->source = self::field( 'order.notes' );
+				$flow->payload->entries[5]->value->body   = self::field( 'item' );
+			},
+			'webhook_craft_item_type_unknown',
+			'/payload/entries/5/value/body/ref',
+		);
+		yield 'item field over a scalar list' => array(
+			static function ( stdClass $flow ): void {
+				$flow->payload->entries[5]->value->source = self::field( 'order.coupons' );
+			},
+			'webhook_craft_item_not_object',
+			'/payload/entries/5/value/body/entries/0/value/ref',
+		);
+		yield 'bare item of objects in a template' => array(
+			static function ( stdClass $flow ): void {
+				$flow->payload->entries[6]->value->body->template = 'Item {{item}}';
+			},
+			'webhook_craft_template_reference_not_scalar',
+			'/payload/entries/6/value/body/template',
+		);
+		yield 'URL over the byte limit within the character limit' => array(
+			static function ( stdClass $flow ): void {
+				$flow->destination->url = 'https://example.com/' . str_repeat( 'é', 1100 );
+			},
+			'webhook_craft_invalid_url',
+			'/destination/url',
+		);
+		yield 'header value over the byte limit within the character limit' => array(
+			static function ( stdClass $flow ): void {
+				$flow->destination->headers = array(
+					(object) array(
+						'name'  => 'X-Note',
+						'value' => str_repeat( 'é', 1100 ),
+					),
+				);
+			},
+			'webhook_craft_invalid_header_value',
+			'/destination/headers/0/value',
+		);
 		yield 'wrong JSON type' => array(
 			static function ( stdClass $flow ): void {
 				$flow->payload->entries = new stdClass();
@@ -788,7 +909,7 @@ final class FlowValidatorTest extends TestCase {
 			return DataValue::object_from_entries( $entries );
 		};
 
-		self::assertTrue( $validator->validate( $with_literal( DataValue::integer( 9007199254740992 ) ) )->has( 'webhook_craft_number_out_of_range', '/payload/value' ) );
+		self::assertTrue( $validator->validate( $with_literal( DataValue::integer( 9007199254740992 ) ) )->has( 'webhook_craft_json_number_out_of_range', '/payload/value' ) );
 		self::assertTrue( $validator->validate( $with_literal( DataValue::decimal( '1.50' ) ) )->has( 'webhook_craft_invalid_json_value', '/payload/value' ) );
 		self::assertTrue( $validator->validate( $with_literal( DataValue::integer( 9007199254740991 ) ) )->is_valid() );
 	}
@@ -848,5 +969,115 @@ final class FlowValidatorTest extends TestCase {
 			array( 'webhook_craft_unknown_field', 'webhook_craft_out_of_range' ),
 			self::validate( $flow )->codes()
 		);
+	}
+
+	/**
+	 * Validates through both entry points: JSON text, and a DataValue decoded with relaxed
+	 * limits (so the configuration limits are applied only by the validator).
+	 *
+	 * @param string $json JSON text.
+	 * @return array{0: ValidationResult, 1: ValidationResult}
+	 */
+	private static function both_paths( string $json ): array {
+		$validator = new FlowValidator( ( new PilotCatalog() )->catalog );
+		$relaxed   = new StrictJsonDecoder( 16777216, 1000, 10000000, PHP_INT_MIN, PHP_INT_MAX );
+
+		return array( $validator->validate_json( $json ), $validator->validate( $relaxed->decode( $json ) ) );
+	}
+
+	/**
+	 * Asserts that both entry points agree on whether a code is reported.
+	 *
+	 * @param string $json     JSON text.
+	 * @param string $code     Code.
+	 * @param bool   $expected Whether the code is expected.
+	 */
+	private static function assert_both_paths( string $json, string $code, bool $expected ): void {
+		$results = self::both_paths( $json );
+
+		self::assertSame( $expected, $results[0]->has( $code ), 'JSON text: ' . $code );
+		self::assertSame( $expected, $results[1]->has( $code ), 'DataValue: ' . $code );
+	}
+
+	/**
+	 * The pilot flow with a replaced payload, as compact JSON.
+	 *
+	 * @param mixed $payload Payload node.
+	 */
+	private static function with_payload( mixed $payload ): string {
+		$flow          = self::pilot_flow();
+		$flow->payload = $payload;
+
+		return json_encode( $flow, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR );
+	}
+
+	public function test_depth_limit_is_the_same_for_both_entry_points(): void {
+		// Root (1) > payload (2) > literal value (3) > nested lists down to the limit.
+		$nested = static function ( int $levels ): mixed {
+			$value = 0;
+			for ( $level = 0; $level < $levels; $level++ ) {
+				$value = array( $value );
+			}
+
+			return $value;
+		};
+
+		self::assert_both_paths( self::with_payload( self::literal( $nested( 61 ) ) ), 'webhook_craft_json_too_deep', false );
+		self::assert_both_paths( self::with_payload( self::literal( $nested( 62 ) ) ), 'webhook_craft_json_too_deep', true );
+	}
+
+	public function test_value_count_limit_is_the_same_for_both_entry_points(): void {
+		$base  = StrictJsonDecoder::for_configuration()->decode( self::with_payload( self::literal( array() ) ) );
+		$count = self::count_values( $base );
+
+		self::assert_both_paths( self::with_payload( self::literal( array_fill( 0, 20000 - $count, 0 ) ) ), 'webhook_craft_json_too_many_values', false );
+		self::assert_both_paths( self::with_payload( self::literal( array_fill( 0, 20001 - $count, 0 ) ) ), 'webhook_craft_json_too_many_values', true );
+	}
+
+	public function test_canonical_size_limit_is_the_same_for_both_entry_points(): void {
+		$base    = self::with_payload( self::literal( '' ) );
+		$padding = 262144 - strlen( $base );
+
+		$exact = self::with_payload( self::literal( str_repeat( 'a', $padding ) ) );
+		self::assertSame( 262144, strlen( $exact ) );
+		self::assert_both_paths( $exact, 'webhook_craft_config_too_large', false );
+
+		$over = self::with_payload( self::literal( str_repeat( 'a', $padding + 1 ) ) );
+		self::assert_both_paths( $over, 'webhook_craft_config_too_large', true );
+
+		// Whitespace does not count: a pretty document above 256 KiB with a small canonical form is accepted.
+		$pretty = PilotCatalog::fixture( 'tests/Fixtures/flows/order-pilot.v1.json' ) . str_repeat( "\n", 300000 );
+		self::assertGreaterThan( 262144, strlen( $pretty ) );
+		self::assertTrue( ( new FlowValidator( ( new PilotCatalog() )->catalog ) )->validate_json( $pretty )->is_valid() );
+
+		// Raw input above the 1 MiB guard is rejected with the same code before parsing.
+		$huge = ( new FlowValidator( ( new PilotCatalog() )->catalog ) )->validate_json( str_repeat( ' ', 1048577 ) );
+		self::assertTrue( $huge->has( 'webhook_craft_config_too_large' ) );
+	}
+
+	public function test_number_limits_are_the_same_for_both_entry_points(): void {
+		self::assert_both_paths( self::with_payload( self::literal( 9007199254740991 ) ), 'webhook_craft_json_number_out_of_range', false );
+		self::assert_both_paths( self::with_payload( self::literal( 9007199254740992 ) ), 'webhook_craft_json_number_out_of_range', true );
+		self::assert_both_paths( self::with_payload( self::literal( -9007199254740992 ) ), 'webhook_craft_json_number_out_of_range', true );
+	}
+
+	/**
+	 * Counts values (scalars and containers) in pre-order.
+	 *
+	 * @param DataValue $value Value.
+	 */
+	private static function count_values( DataValue $value ): int {
+		$count = 1;
+		if ( ValueType::LIST === $value->type() ) {
+			foreach ( $value->list_items() as $item ) {
+				$count += self::count_values( $item );
+			}
+		} elseif ( ValueType::OBJECT === $value->type() ) {
+			foreach ( $value->object_entries() as $entry ) {
+				$count += self::count_values( $entry[1] );
+			}
+		}
+
+		return $count;
 	}
 }

@@ -12,34 +12,67 @@ namespace WPVibes\WebhookCraft\Domain\Registry;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
 
 /**
- * Describes a condition operator (ARCHITECTURE.md §9). Unary operators such as `exists`
- * declare `requiresRight = false`.
+ * Describes a condition operator (ARCHITECTURE.md §9, ADR-0012): accepted left operand types,
+ * accepted right operand types and how the two relate. Unary operators use
+ * `OperandRelation::NONE` and declare no right types.
  */
 final class OperatorDefinition implements DefinitionInterface {
 
 	/**
+	 * Accepted left operand types.
+	 *
+	 * @var list<ValueType>
+	 */
+	private readonly array $left_types;
+
+	/**
+	 * Accepted right operand types; empty for unary operators.
+	 *
+	 * @var list<ValueType>
+	 */
+	private readonly array $right_types;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param string $id             Stable single-segment ID, e.g. `not_equals`.
-	 * @param string $label          Translated label.
-	 * @param array  $operand_types  Accepted left operand types.
-	 * @param bool   $requires_right Whether a right operand is required.
-	 * @param int    $version        Implementation version.
-	 * @throws RegistryException When invalid.
+	 * @param string          $id          Stable single-segment ID, e.g. `not_equals`.
+	 * @param string          $label       Translated label.
+	 * @param array           $left_types  Accepted left operand types.
+	 * @param OperandRelation $relation    Relation between the operands.
+	 * @param array           $right_types Accepted right operand types; empty when unary.
+	 * @param int             $version     Implementation version.
+	 * @throws RegistryException When invalid or inconsistent.
 	 *
-	 * @phpstan-param list<ValueType> $operand_types
+	 * @phpstan-param list<ValueType> $left_types
+	 * @phpstan-param list<ValueType> $right_types
 	 */
 	public function __construct(
 		private readonly string $id,
 		private readonly string $label,
-		private readonly array $operand_types,
-		private readonly bool $requires_right,
+		array $left_types,
+		private readonly OperandRelation $relation,
+		array $right_types = array(),
 		private readonly int $version = 1
 	) {
 		DefinitionGuard::simple_id( $id );
 		DefinitionGuard::label( $label );
-		DefinitionGuard::type_list( $operand_types );
+		DefinitionGuard::type_list( $left_types );
 		DefinitionGuard::version( $version );
+
+		if ( OperandRelation::NONE === $relation ) {
+			if ( array() !== $right_types ) {
+				throw RegistryException::because( 'webhook_craft_invalid_operand_contract' );
+			}
+		} else {
+			DefinitionGuard::type_list( $right_types );
+
+			if ( OperandRelation::ELEMENT_OF === $relation && array( ValueType::LIST ) !== $right_types ) {
+				throw RegistryException::because( 'webhook_craft_invalid_operand_contract' );
+			}
+		}
+
+		$this->left_types  = $left_types;
+		$this->right_types = $right_types;
 	}
 
 	/**
@@ -53,7 +86,14 @@ final class OperatorDefinition implements DefinitionInterface {
 	 * Whether a right operand is required.
 	 */
 	public function requires_right(): bool {
-		return $this->requires_right;
+		return OperandRelation::NONE !== $this->relation;
+	}
+
+	/**
+	 * Relation between the operands.
+	 */
+	public function relation(): OperandRelation {
+		return $this->relation;
 	}
 
 	/**
@@ -61,8 +101,17 @@ final class OperatorDefinition implements DefinitionInterface {
 	 *
 	 * @return list<ValueType>
 	 */
-	public function operand_types(): array {
-		return $this->operand_types;
+	public function left_types(): array {
+		return $this->left_types;
+	}
+
+	/**
+	 * Accepted right operand types; empty for unary operators.
+	 *
+	 * @return list<ValueType>
+	 */
+	public function right_types(): array {
+		return $this->right_types;
 	}
 
 	/**
@@ -72,11 +121,12 @@ final class OperatorDefinition implements DefinitionInterface {
 	 */
 	public function to_array(): array {
 		return array(
-			'id'             => $this->id,
-			'label'          => $this->label,
-			'operand_types'  => DefinitionGuard::type_names( $this->operand_types ),
-			'requires_right' => $this->requires_right,
-			'version'        => $this->version,
+			'id'          => $this->id,
+			'label'       => $this->label,
+			'left_types'  => DefinitionGuard::type_names( $this->left_types ),
+			'relation'    => $this->relation->value,
+			'right_types' => DefinitionGuard::type_names( $this->right_types ),
+			'version'     => $this->version,
 		);
 	}
 }

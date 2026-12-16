@@ -9,7 +9,9 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Engine\Data;
 
-use Exception;
+use Throwable;
+use WeakMap;
+use WPVibes\WebhookCraft\Domain\Contracts\DataProviderInterface;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\FieldDefinition;
 use WPVibes\WebhookCraft\Domain\Data\Path;
@@ -21,15 +23,27 @@ use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationContext;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationException;
 
 /**
- * Resolves field references through the provider registry (ARCHITECTURE.md §6.3).
+ * Resolves field references through the provider registry (ARCHITECTURE.md §6.3, ADR-0012).
  *
- * Root fields are resolved once per event and memoized in the ResolutionContext; provider
- * results are checked against the declared type and nullability. `item.*` and `index` are
- * read from the current element scope. Missing stays missing; null, false, zero and empty
- * values are returned unchanged. Every resolution consumes one budget operation and records
- * the field's sensitivity.
+ * - Root fields are resolved once per event. The memo is private to this resolver and keyed
+ *   by the ResolutionContext, so providers cannot read or poison it; every result (fresh or
+ *   memoized) is checked against the declared type and nullability before it is returned.
+ * - Provider callbacks (`supports()`, `resolve()`) run inside an error boundary: any
+ *   Throwable becomes `webhook_craft_provider_failed`. The provider's message and exception
+ *   are discarded, never chained, so no provider text reaches errors or logs.
+ * - `item`, `item.*` and `index` are read from the innermost element scope. Elements inherit
+ *   the source collection's sensitivity; `item.<field>` takes the higher of the source's and
+ *   the field's sensitivity; `index` is structural and standard.
+ * - Missing stays missing; null, false, zero and empty values are returned unchanged.
  */
 final class FieldResolver {
+
+	/**
+	 * Per-event memo: resolved values and provider availability by event context.
+	 *
+	 * @var WeakMap<ResolutionContext, array{values: array<string, DataValue>, supports: array<string, bool>}>
+	 */
+	private WeakMap $memo;
 
 	/**
 	 * Constructor.
@@ -37,6 +51,7 @@ final class FieldResolver {
 	 * @param EngineCatalog $catalog Catalog.
 	 */
 	public function __construct( private readonly EngineCatalog $catalog ) {
+		$this->memo = new WeakMap();
 	}
 
 	/**
@@ -60,13 +75,13 @@ final class FieldResolver {
 
 		if ( FieldReference::ROOT === $reference->kind ) {
 			$resolved = $this->resolve_root( $reference->field_id, $resolution, $path );
+		} elseif ( ! $scope->is_element() ) {
+			throw new EvaluationException( 'webhook_craft_reference_out_of_scope', $path );
+		} elseif ( FieldReference::ELEMENT === $reference->kind ) {
+			$resolved = self::resolve_element( $scope, $path );
 		} elseif ( FieldReference::ITEM === $reference->kind ) {
-			$resolved = $this->resolve_item( $reference->field_id, $scope, $path );
+			$resolved = self::resolve_item( $reference->field_id, $scope, $path );
 		} else {
-			if ( ! $scope->is_element() ) {
-				throw new EvaluationException( 'webhook_craft_reference_out_of_scope', $path );
-			}
-
 			$resolved = new ResolvedValue( DataValue::integer( $scope->index() ), Sensitivity::STANDARD );
 		}
 
@@ -88,12 +103,21 @@ final class FieldResolver {
 	}
 
 	/**
+	 * Number of root fields memoized for an event.
+	 *
+	 * @param ResolutionContext $resolution Event context.
+	 */
+	public function memoized_count( ResolutionContext $resolution ): int {
+		return isset( $this->memo[ $resolution ] ) ? count( $this->memo[ $resolution ]['values'] ) : 0;
+	}
+
+	/**
 	 * Resolves a root field, memoized per event.
 	 *
 	 * @param string            $field_id   Field ID.
 	 * @param ResolutionContext $resolution Resolution context.
 	 * @param Path              $path       Location.
-	 * @throws EvaluationException When unknown, unavailable or mistyped.
+	 * @throws EvaluationException When unknown, unavailable, failing or mistyped.
 	 */
 	private function resolve_root( string $field_id, ResolutionContext $resolution, Path $path ): ResolvedValue {
 		$field    = $this->catalog->fields()->field( $field_id );
@@ -108,44 +132,103 @@ final class FieldResolver {
 			throw new EvaluationException( 'webhook_craft_unknown_trigger', $path );
 		}
 
-		if ( ! in_array( $provider->definition()->id(), $trigger->provider_ids(), true ) ) {
+		$provider_id = $provider->definition()->id();
+		if ( ! in_array( $provider_id, $trigger->provider_ids(), true ) ) {
 			throw new EvaluationException( 'webhook_craft_field_not_available_for_trigger', $path );
 		}
 
-		$value = $resolution->remembered( $field_id );
+		$memo = $this->memo[ $resolution ] ?? array(
+			'values'   => array(),
+			'supports' => array(),
+		);
 
-		if ( null === $value ) {
-			if ( ! $provider->supports( $resolution->event ) ) {
-				throw new EvaluationException( 'webhook_craft_provider_unavailable', $path );
-			}
-
-			try {
-				$value = $provider->resolve( $field_id, $resolution );
-			} catch ( Exception $e ) {
-				// Provider errors are mapped to one safe code; the cause stays attached for diagnostics.
-				throw new EvaluationException( 'webhook_craft_provider_failed', $path, $e );
-			}
-
-			self::assert_declared_type( $value, $field, $path );
-			$resolution->remember( $field_id, $value );
+		if ( ! isset( $memo['supports'][ $provider_id ] ) ) {
+			$memo['supports'][ $provider_id ] = self::provider_supports( $provider, $resolution, $path );
+			$this->memo[ $resolution ]        = $memo;
 		}
+
+		if ( ! $memo['supports'][ $provider_id ] ) {
+			throw new EvaluationException( 'webhook_craft_provider_unavailable', $path );
+		}
+
+		$value = $memo['values'][ $field_id ] ?? null;
+		if ( null === $value ) {
+			$value                       = self::provider_value( $provider, $field_id, $resolution, $path );
+			$memo['values'][ $field_id ] = $value;
+			$this->memo[ $resolution ]   = $memo;
+		}
+
+		// Checked on every return, so a memoized value can never bypass the declaration.
+		self::assert_declared_type( $value, $field, $path );
 
 		return new ResolvedValue( $value, $field->sensitivity() );
 	}
 
 	/**
-	 * Resolves a field of the current element.
+	 * Calls `supports()` inside the error boundary.
 	 *
-	 * @param string $field_id Item field ID.
-	 * @param Scope  $scope    Scope.
-	 * @param Path   $path     Location.
-	 * @throws EvaluationException When out of scope, undeclared or mistyped.
+	 * @param DataProviderInterface $provider   Provider.
+	 * @param ResolutionContext     $resolution Context.
+	 * @param Path                  $path       Location.
+	 * @throws EvaluationException When the provider throws.
 	 */
-	private function resolve_item( string $field_id, Scope $scope, Path $path ): ResolvedValue {
-		if ( ! $scope->is_element() ) {
-			throw new EvaluationException( 'webhook_craft_reference_out_of_scope', $path );
+	private static function provider_supports( DataProviderInterface $provider, ResolutionContext $resolution, Path $path ): bool {
+		try {
+			return $provider->supports( $resolution->event );
+		} catch ( Throwable ) {
+			// The provider's exception is deliberately discarded: no message or chain is kept.
+			throw new EvaluationException( 'webhook_craft_provider_failed', $path );
+		}
+	}
+
+	/**
+	 * Calls `resolve()` inside the error boundary.
+	 *
+	 * @param DataProviderInterface $provider   Provider.
+	 * @param string                $field_id   Field ID.
+	 * @param ResolutionContext     $resolution Context.
+	 * @param Path                  $path       Location.
+	 * @throws EvaluationException When the provider throws, including TypeError.
+	 */
+	private static function provider_value( DataProviderInterface $provider, string $field_id, ResolutionContext $resolution, Path $path ): DataValue {
+		try {
+			return $provider->resolve( $field_id, $resolution );
+		} catch ( Throwable ) {
+			// The provider's exception is deliberately discarded: no message or chain is kept.
+			throw new EvaluationException( 'webhook_craft_provider_failed', $path );
+		}
+	}
+
+	/**
+	 * Resolves the bare `item`: the current element, checked against the declared element type.
+	 *
+	 * @param Scope $scope Element scope.
+	 * @param Path  $path  Location.
+	 * @throws EvaluationException When the element type is unknown or does not match.
+	 */
+	private static function resolve_element( Scope $scope, Path $path ): ResolvedValue {
+		$type = $scope->item_type();
+		if ( null === $type ) {
+			throw new EvaluationException( 'webhook_craft_item_type_unknown', $path );
 		}
 
+		$item = $scope->item();
+		if ( $item->is_missing() || $item->type() !== $type ) {
+			throw new EvaluationException( 'webhook_craft_item_type_mismatch', $path );
+		}
+
+		return new ResolvedValue( $item, $scope->sensitivity() );
+	}
+
+	/**
+	 * Resolves a declared field of the current object element.
+	 *
+	 * @param string $field_id Item field ID.
+	 * @param Scope  $scope    Element scope.
+	 * @param Path   $path     Location.
+	 * @throws EvaluationException When undeclared or mistyped.
+	 */
+	private static function resolve_item( string $field_id, Scope $scope, Path $path ): ResolvedValue {
 		if ( ! $scope->has_item_schema() ) {
 			throw new EvaluationException( 'webhook_craft_item_schema_unknown', $path );
 		}
@@ -163,11 +246,11 @@ final class FieldResolver {
 		$value = $item->object_get( $field_id );
 		self::assert_declared_type( $value, $field, $path );
 
-		return new ResolvedValue( $value, $field->sensitivity() );
+		return new ResolvedValue( $value, Sensitivity::highest( $scope->sensitivity(), $field->sensitivity() ) );
 	}
 
 	/**
-	 * Checks a provider value against its declaration. Missing is always allowed.
+	 * Checks a value against its declaration. Missing is always allowed.
 	 *
 	 * @param DataValue       $value Value.
 	 * @param FieldDefinition $field Declaration.

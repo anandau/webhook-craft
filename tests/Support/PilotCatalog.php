@@ -22,6 +22,7 @@ use WPVibes\WebhookCraft\Domain\Data\Sensitivity;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
 use WPVibes\WebhookCraft\Domain\Event\EntityReference;
 use WPVibes\WebhookCraft\Domain\Event\EventEnvelope;
+use WPVibes\WebhookCraft\Domain\Registry\OperandRelation;
 use WPVibes\WebhookCraft\Domain\Registry\OperatorDefinition;
 use WPVibes\WebhookCraft\Domain\Registry\ProviderDefinition;
 use WPVibes\WebhookCraft\Domain\Registry\Registry;
@@ -63,14 +64,14 @@ final class PilotCatalog {
 	 * @param bool                             $order_supported    Whether the order provider supports events.
 	 * @param array<string, DataValue>         $overrides          Replacement values by field ID.
 	 * @param array<int, TransformerInterface> $extra_transformers Additional transformers.
-	 * @param bool                             $order_fails        Whether the order provider throws.
+	 * @param string|null                      $order_failure      Failure mode of the order provider (see SyntheticProvider).
 	 */
-	public function __construct( bool $order_supported = true, array $overrides = array(), array $extra_transformers = array(), bool $order_fails = false ) {
+	public function __construct( bool $order_supported = true, array $overrides = array(), array $extra_transformers = array(), ?string $order_failure = null ) {
 		$values = array_merge( self::sample_values(), $overrides );
 
 		$this->providers = array(
 			'event' => new SyntheticProvider( self::event_definition(), self::only( $values, 'event.' ) ),
-			'order' => new SyntheticProvider( self::order_definition(), self::only( $values, 'order.' ), $order_supported, $order_fails ),
+			'order' => new SyntheticProvider( self::order_definition(), self::only( $values, 'order.' ), $order_supported, $order_failure ),
 			'post'  => new SyntheticProvider( self::post_definition(), array() ),
 		);
 
@@ -198,7 +199,8 @@ final class PilotCatalog {
 				new FieldDefinition( 'order.billing.phone', 'Billing phone', ValueType::STRING, false, $personal ),
 				new FieldDefinition( 'order.billing.email', 'Billing email', ValueType::STRING, false, $personal ),
 				new FieldDefinition( 'order.shipping.phone', 'Shipping phone', ValueType::STRING, true, $personal ),
-				new FieldDefinition( 'order.coupons', 'Coupons', ValueType::LIST, false, $standard ),
+				new FieldDefinition( 'order.coupons', 'Coupon codes', ValueType::LIST, false, $standard, '', null, ValueType::STRING ),
+				new FieldDefinition( 'order.notes', 'Order notes (untyped list)', ValueType::LIST, false, $standard ),
 				new FieldDefinition( 'order.items', 'Line items', ValueType::LIST, false, $standard, '', self::item_schema() ),
 			)
 		);
@@ -284,11 +286,16 @@ final class PilotCatalog {
 	private static function operators(): array {
 		$scalars = array( ValueType::STRING, ValueType::INTEGER, ValueType::DECIMAL, ValueType::BOOLEAN, ValueType::DATETIME, ValueType::NULL );
 		$any     = array_merge( $scalars, array( ValueType::OBJECT, ValueType::LIST ) );
+		$list    = array( ValueType::LIST );
+		$ordered = array( ValueType::INTEGER, ValueType::DECIMAL, ValueType::DATETIME );
 
 		return array(
-			new StubOperator( new OperatorDefinition( 'equals', 'Equals', $scalars, true ) ),
-			new StubOperator( new OperatorDefinition( 'not_equals', 'Does not equal', $scalars, true ) ),
-			new StubOperator( new OperatorDefinition( 'exists', 'Exists', $any, false ) ),
+			new StubOperator( new OperatorDefinition( 'equals', 'Equals', $scalars, OperandRelation::SAME_TYPE, $scalars ) ),
+			new StubOperator( new OperatorDefinition( 'not_equals', 'Does not equal', $scalars, OperandRelation::SAME_TYPE, $scalars ) ),
+			new StubOperator( new OperatorDefinition( 'gte', 'At least', $ordered, OperandRelation::SAME_TYPE, $ordered ) ),
+			new StubOperator( new OperatorDefinition( 'in', 'Is one of', $scalars, OperandRelation::ELEMENT_OF, $list ) ),
+			new StubOperator( new OperatorDefinition( 'not_in', 'Is not one of', $scalars, OperandRelation::ELEMENT_OF, $list ) ),
+			new StubOperator( new OperatorDefinition( 'exists', 'Exists', $any, OperandRelation::NONE ) ),
 		);
 	}
 

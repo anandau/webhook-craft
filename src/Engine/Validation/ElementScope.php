@@ -10,19 +10,25 @@ declare(strict_types=1);
 namespace WPVibes\WebhookCraft\Engine\Validation;
 
 use WPVibes\WebhookCraft\Domain\Data\FieldDefinition;
+use WPVibes\WebhookCraft\Domain\Data\ValueType;
 
 /**
- * Marks that validation is inside a map body or filter condition, with the element fields
- * when the source list declares them.
+ * Marks that validation is inside a map body or filter condition, with what is statically
+ * known about the elements of the source list: their possible types and, for objects, their
+ * declared fields.
  */
 final class ElementScope {
 
 	/**
 	 * Constructor.
 	 *
-	 * @param list<FieldDefinition>|null $item_schema Element fields, or null when unknown.
+	 * @param list<ValueType>|null       $element_types Possible element types, or null when unknown.
+	 * @param list<FieldDefinition>|null $item_schema   Element fields, or null when not declared.
 	 */
-	public function __construct( public readonly ?array $item_schema ) {
+	public function __construct(
+		public readonly ?array $element_types,
+		public readonly ?array $item_schema
+	) {
 	}
 
 	/**

@@ -21,6 +21,9 @@ use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
  * `-0`) within a configured range, and enforces byte, depth and value-count limits before
  * and during parsing. It never normalizes or truncates input. Errors are stable codes with a
  * byte offset.
+ *
+ * Depth: the document root is depth 1 and every value, scalar or container, has the depth of
+ * its nesting level (shared with JsonSerializer and JsonLimits).
  */
 final class StrictJsonDecoder {
 
@@ -96,10 +99,13 @@ final class StrictJsonDecoder {
 
 	/**
 	 * Decoder for flow configuration and imports: ADR-0009 safe integers and FlowSchema limits.
+	 *
+	 * The byte limit here is the raw-input guard (1 MiB); the 256 KiB configuration limit is
+	 * applied by FlowValidator to the canonical serialization, the same for every entry point.
 	 */
 	public static function for_configuration(): self {
 		return new self(
-			FlowSchema::MAX_CONFIG_BYTES,
+			FlowSchema::MAX_CONFIG_INPUT_BYTES,
 			FlowSchema::MAX_JSON_DEPTH,
 			FlowSchema::MAX_JSON_VALUES,
 			FlowSchema::MIN_SAFE_JSON_INTEGER,

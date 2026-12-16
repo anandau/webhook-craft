@@ -210,6 +210,214 @@ final class OptionSchemaTest extends TestCase {
 	}
 
 	/**
+	 * Malformed declarations: each property schema is placed under a valid object root.
+	 *
+	 * @return iterable<string, array{array<int|string, mixed>}>
+	 */
+	public static function malformed_property_schemas(): iterable {
+		yield 'null type' => array( array( 'type' => null ) );
+		yield 'type list' => array( array( 'type' => array( 'string', 'null' ) ) );
+		yield 'null minLength' => array(
+			array(
+				'type'      => 'string',
+				'minLength' => null,
+			),
+		);
+		yield 'string maxLength' => array(
+			array(
+				'type'      => 'string',
+				'maxLength' => '10',
+			),
+		);
+		yield 'negative minLength' => array(
+			array(
+				'type'      => 'string',
+				'minLength' => -1,
+			),
+		);
+		yield 'negative maxItems' => array(
+			array(
+				'type'     => 'array',
+				'maxItems' => -1,
+			),
+		);
+		yield 'minLength above maxLength' => array(
+			array(
+				'type'      => 'string',
+				'minLength' => 5,
+				'maxLength' => 2,
+			),
+		);
+		yield 'minimum above maximum' => array(
+			array(
+				'type'    => 'integer',
+				'minimum' => 10,
+				'maximum' => 1,
+			),
+		);
+		yield 'minItems above maxItems' => array(
+			array(
+				'type'     => 'array',
+				'minItems' => 3,
+				'maxItems' => 2,
+			),
+		);
+		yield 'null additionalProperties' => array(
+			array(
+				'type'                 => 'object',
+				'additionalProperties' => null,
+			),
+		);
+		yield 'null properties' => array(
+			array(
+				'type'       => 'object',
+				'properties' => null,
+			),
+		);
+		yield 'list-shaped properties' => array(
+			array(
+				'type'       => 'object',
+				'properties' => array( array( 'type' => 'string' ) ),
+			),
+		);
+		yield 'invalid nested property schema' => array(
+			array(
+				'type'       => 'object',
+				'properties' => array( 'inner' => array( 'type' => 'decimal' ) ),
+			),
+		);
+		yield 'nested property schema not a map' => array(
+			array(
+				'type'       => 'object',
+				'properties' => array( 'inner' => 'string' ),
+			),
+		);
+		yield 'invalid items schema' => array(
+			array(
+				'type'  => 'array',
+				'items' => array( 'maxLength' => 2 ),
+			),
+		);
+		yield 'required not a list' => array(
+			array(
+				'type'       => 'object',
+				'properties' => array( 'a' => array() ),
+				'required'   => array( 'x' => 'a' ),
+			),
+		);
+		yield 'required duplicates' => array(
+			array(
+				'type'       => 'object',
+				'properties' => array( 'a' => array() ),
+				'required'   => array( 'a', 'a' ),
+			),
+		);
+		yield 'required non-string' => array(
+			array(
+				'type'       => 'object',
+				'properties' => array( 'a' => array() ),
+				'required'   => array( 1 ),
+			),
+		);
+		yield 'null enum' => array( array( 'enum' => null ) );
+		yield 'duplicate enum entries' => array( array( 'enum' => array( 'a', 'a' ) ) );
+		yield 'enum entry violating its type' => array(
+			array(
+				'type' => 'string',
+				'enum' => array( 'a', 1 ),
+			),
+		);
+		yield 'enum entry violating its bounds' => array(
+			array(
+				'type'      => 'string',
+				'maxLength' => 2,
+				'enum'      => array( 'ab', 'abc' ),
+			),
+		);
+		yield 'float enum entry' => array( array( 'enum' => array( 1.5 ) ) );
+		yield 'default of the wrong type' => array(
+			array(
+				'type'    => 'integer',
+				'default' => '5',
+			),
+		);
+		yield 'default out of range' => array(
+			array(
+				'type'    => 'integer',
+				'maximum' => 10,
+				'default' => 11,
+			),
+		);
+		yield 'default not in enum' => array(
+			array(
+				'type'    => 'string',
+				'enum'    => array( 'E164', 'digits' ),
+				'default' => 'e164',
+			),
+		);
+		yield 'float default' => array( array( 'default' => 0.5 ) );
+		yield 'null description' => array( array( 'description' => null ) );
+		yield 'unknown nested keyword' => array( array( 'format' => 'email' ) );
+	}
+
+	/**
+	 * Covers malformed property declarations.
+	 *
+	 * @param array<int|string, mixed> $property Property schema.
+	 */
+	#[DataProvider( 'malformed_property_schemas' )]
+	public function test_rejects_malformed_property_declarations( array $property ): void {
+		$this->expectExceptionObject( RegistryException::because( 'webhook_craft_unsupported_option_schema' ) );
+		OptionSchema::assert_supported(
+			array(
+				'type'       => 'object',
+				'properties' => array( 'option' => $property ),
+			)
+		);
+	}
+
+	public function test_accepts_valid_declarations_with_defaults_and_enums(): void {
+		$schema = array(
+			'type'                 => 'object',
+			'additionalProperties' => false,
+			'description'          => 'Phone options.',
+			'properties'           => array(
+				'region'    => array(
+					'type'      => 'string',
+					'minLength' => 2,
+					'maxLength' => 2,
+					'default'   => 'IN',
+				),
+				'format'    => array(
+					'type'    => 'string',
+					'enum'    => array( 'E164', 'digits' ),
+					'default' => 'E164',
+				),
+				'mode'      => array( 'enum' => array( null, 1, 'one', true ) ),
+				'scale'     => array(
+					'type'    => 'integer',
+					'minimum' => 0,
+					'maximum' => 0,
+					'default' => 0,
+				),
+				'tags'      => array(
+					'type'     => 'array',
+					'minItems' => 0,
+					'maxItems' => 3,
+					'items'    => array( 'type' => 'string' ),
+					'default'  => array( 'a' ),
+				),
+				'value'     => array( 'default' => array( 'nested' => array( 1, null ) ) ),
+				'empty_any' => array(),
+			),
+			'required'             => array( 'region' ),
+		);
+
+		OptionSchema::assert_supported( $schema );
+		self::assertSame( array(), OptionSchema::validate( $schema, StrictJsonDecoder::for_configuration()->decode( '{"region":"IN","mode":"one","tags":[]}' ), Path::root() ) );
+	}
+
+	/**
 	 * Covers unsupported schemas.
 	 *
 	 * @param array<int|string, mixed> $schema Schema.

@@ -57,6 +57,14 @@ final class FlowSchema {
 	 * Engine resource limits (ADR-0011, ADR-0012). Proposed engineering defaults.
 	 */
 	public const MAX_JSON_DEPTH        = 64;
+
+	/**
+	 * Raw JSON input accepted before decoding: a whitespace guard. The configuration limit
+	 * (MAX_CONFIG_BYTES) applies to the canonical compact serialization, identically for JSON
+	 * input and for directly constructed definitions (ADR-0012).
+	 */
+	public const MAX_CONFIG_INPUT_BYTES = 1048576;
+
 	public const MAX_JSON_VALUES       = 20000;
 	public const MAX_VALIDATION_ERRORS = 50;
 	public const MAX_EVALUATION_DEPTH  = 32;

@@ -146,6 +146,31 @@ final class JsonSerializerTest extends TestCase {
 		$serializer->serialize( DataValue::string( '123456789' ) );
 	}
 
+	public function test_scalars_count_at_their_own_depth(): void {
+		$serializer = new JsonSerializer( 1024, 2 );
+
+		self::assertSame( '[1]', $serializer->serialize( DataValue::list_of( array( DataValue::integer( 1 ) ) ) ) );
+
+		$this->expectExceptionObject( new JsonEncodeException( 'webhook_craft_json_too_deep', '/0/0' ) );
+		$serializer->serialize( DataValue::list_of( array( DataValue::list_of( array( DataValue::integer( 1 ) ) ) ) ) );
+	}
+
+	public function test_rejects_oversized_strings_before_escaping_them(): void {
+		$serializer = new JsonSerializer( 100, 8 );
+		$value      = DataValue::object_of( array( 'note' => DataValue::string( str_repeat( '"', 1000000 ) ) ) );
+
+		try {
+			$serializer->serialize( $value );
+			self::fail( 'Serialized an oversized string.' );
+		} catch ( JsonEncodeException $e ) {
+			self::assertSame( 'webhook_craft_json_too_large', $e->getMessage() );
+			self::assertSame( '/note', $e->pointer );
+		}
+
+		$this->expectExceptionObject( new JsonEncodeException( 'webhook_craft_json_too_large', '/' . str_repeat( 'k', 200 ) ) );
+		$serializer->serialize( DataValue::object_of( array( str_repeat( 'k', 200 ) => DataValue::null() ) ) );
+	}
+
 	public function test_enforces_the_depth_limit(): void {
 		$serializer = new JsonSerializer( 1024, 2 );
 		$nested     = DataValue::list_of( array( DataValue::list_of( array() ) ) );

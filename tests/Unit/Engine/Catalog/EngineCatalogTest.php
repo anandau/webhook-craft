@@ -16,6 +16,7 @@ use WPVibes\WebhookCraft\Domain\Contracts\DataProviderInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\TransformerInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\TriggerInterface;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
+use WPVibes\WebhookCraft\Domain\Data\Sensitivity;
 use WPVibes\WebhookCraft\Domain\Registry\Registry;
 use WPVibes\WebhookCraft\Domain\Registry\RegistryException;
 use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
@@ -64,7 +65,7 @@ final class EngineCatalogTest extends TestCase {
 	}
 
 	public function test_element_scope_without_schema(): void {
-		$scope = Scope::element( DataValue::string( 'x' ), 3, null );
+		$scope = Scope::element( DataValue::string( 'x' ), 3, null, null, Sensitivity::STANDARD );
 
 		self::assertTrue( $scope->is_element() );
 		self::assertSame( 3, $scope->index() );

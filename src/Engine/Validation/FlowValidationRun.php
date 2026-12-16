@@ -23,6 +23,7 @@ use WPVibes\WebhookCraft\Domain\Validation\ValidationResult;
 use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
 use WPVibes\WebhookCraft\Engine\Data\FieldReference;
 use WPVibes\WebhookCraft\Engine\Json\JsonEncodeException;
+use WPVibes\WebhookCraft\Engine\Json\JsonLimits;
 use WPVibes\WebhookCraft\Engine\Json\JsonSerializer;
 use WPVibes\WebhookCraft\Engine\Payload\TemplateParser;
 
@@ -106,6 +107,15 @@ final class FlowValidationRun {
 	 * @param DataValue $definition Definition.
 	 */
 	public function run( DataValue $definition ): ValidationResult {
+		// Same value rules and limits as the strict decoder, for every entry point.
+		$violation = JsonLimits::for_configuration()->first_violation( $definition );
+		if ( null !== $violation ) {
+			$this->errors[] = new ValidationError( $violation['code'], $violation['pointer'] );
+
+			return new ValidationResult( $this->errors );
+		}
+
+		// The 256 KiB configuration limit applies to the canonical compact serialization.
 		try {
 			JsonSerializer::for_configuration()->serialize( $definition );
 		} catch ( JsonEncodeException $e ) {
@@ -250,7 +260,7 @@ final class FlowValidationRun {
 		$type = null;
 
 		if ( 'literal' === $kind && isset( $members['value'] ) ) {
-			$type = $this->json_value( $members['value'], $path->with( 'value' ), 1 );
+			$type = $this->json_value( $members['value'], $path->with( 'value' ) );
 		} elseif ( 'field' === $kind && isset( $members['ref'] ) ) {
 			$reference = $this->string_value( $members['ref'], $path->with( 'ref' ) );
 			$type      = null === $reference ? null : $this->reference( $reference, $path->with( 'ref' ), $element );
@@ -301,9 +311,7 @@ final class FlowValidationRun {
 				$this->error( 'webhook_craft_field_not_available_for_trigger', $path );
 			}
 
-			$type = new StaticType( array( $field->type() ), $field->item_schema() );
-
-			return $field->is_nullable() ? $type->with( ValueType::NULL ) : $type;
+			return StaticType::of_field( $field );
 		}
 
 		if ( null === $element ) {
@@ -314,6 +322,22 @@ final class FlowValidationRun {
 
 		if ( FieldReference::INDEX === $reference->kind ) {
 			return StaticType::of( ValueType::INTEGER );
+		}
+
+		if ( FieldReference::ELEMENT === $reference->kind ) {
+			if ( null === $element->element_types || array() === $element->element_types ) {
+				$this->error( 'webhook_craft_item_type_unknown', $path );
+
+				return null;
+			}
+
+			return new StaticType( $element->element_types, $element->item_schema );
+		}
+
+		if ( null !== $element->element_types && ! in_array( ValueType::OBJECT, $element->element_types, true ) ) {
+			$this->error( 'webhook_craft_item_not_object', $path );
+
+			return null;
 		}
 
 		if ( null === $element->item_schema ) {
@@ -329,9 +353,7 @@ final class FlowValidationRun {
 			return null;
 		}
 
-		$type = new StaticType( array( $field->type() ), $field->item_schema() );
-
-		return $field->is_nullable() ? $type->with( ValueType::NULL ) : $type;
+		return StaticType::of_field( $field );
 	}
 
 	/**
@@ -460,21 +482,22 @@ final class FlowValidationRun {
 		}
 
 		$item_schema = $source?->item_schema();
-		$inner       = new ElementScope( $item_schema );
+		$inner       = new ElementScope( $source?->element_types(), $item_schema );
 
 		if ( 'map' === $kind ) {
+			$body = null;
 			if ( isset( $members['body'] ) ) {
-				$this->node( $members['body'], $path->with( 'body' ), $depth + 1, $inner, false, $in_condition );
+				$body = $this->node( $members['body'], $path->with( 'body' ), $depth + 1, $inner, false, $in_condition );
 			}
 
-			return StaticType::of( ValueType::LIST );
+			return new StaticType( array( ValueType::LIST ), null, $body?->types() );
 		}
 
 		if ( isset( $members['condition'] ) ) {
 			$this->group( $members['condition'], $path->with( 'condition' ), 1, $depth, $inner );
 		}
 
-		return new StaticType( array( ValueType::LIST ), $item_schema );
+		return new StaticType( array( ValueType::LIST ), $item_schema, $source?->element_types() );
 	}
 
 	/**
@@ -576,8 +599,8 @@ final class FlowValidationRun {
 		}
 
 		if ( $has_default ) {
-			$default = $this->json_value( $members['default_value'], $path->with( 'default_value' ), 1 );
-			if ( null !== $type && null !== $default ) {
+			$default = $this->json_value( $members['default_value'], $path->with( 'default_value' ) );
+			if ( null !== $type ) {
 				foreach ( $default->types() as $default_type ) {
 					$type = $type->with( $default_type );
 				}
@@ -699,9 +722,10 @@ final class FlowValidationRun {
 			$left = $this->node( $members['left'], $path->with( 'left' ), $node_depth + 1, $element, false, true );
 		}
 
+		$right     = null;
 		$has_right = isset( $members['right'] );
 		if ( $has_right ) {
-			$this->node( $members['right'], $path->with( 'right' ), $node_depth + 1, $element, false, true );
+			$right = $this->node( $members['right'], $path->with( 'right' ), $node_depth + 1, $element, false, true );
 		}
 
 		if ( null === $operator ) {
@@ -718,8 +742,20 @@ final class FlowValidationRun {
 			$this->error( 'webhook_craft_operator_takes_no_right', $path->with( 'right' ) );
 		}
 
-		if ( null !== $left && ! $left->compatible_with( $definition->operand_types() ) ) {
+		// Only statically impossible combinations are errors; RUNTIME cases are checked by
+		// the evaluator (1B) against the actual values.
+		$compatibility = OperandCompatibility::check( $definition, $left, $has_right ? $right : null );
+
+		if ( TypeCompatibility::NEVER === $compatibility['left'] ) {
 			$this->error( 'webhook_craft_operand_type_mismatch', $path->with( 'left' ) );
+		}
+
+		if ( $has_right && TypeCompatibility::NEVER === $compatibility['right'] ) {
+			$this->error( 'webhook_craft_operand_type_mismatch', $path->with( 'right' ) );
+		}
+
+		if ( $has_right && TypeCompatibility::NEVER === $compatibility['relation'] ) {
+			$this->error( 'webhook_craft_operands_incompatible', $path );
 		}
 	}
 
@@ -743,7 +779,7 @@ final class FlowValidationRun {
 
 		if ( isset( $members['url'] ) ) {
 			$url = $this->string_value( $members['url'], $path->with( 'url' ) );
-			if ( null !== $url && ( self::characters( $url ) > FlowSchema::MAX_URL_BYTES || 1 !== preg_match( self::URL_PATTERN, $url ) ) ) {
+			if ( null !== $url && ( strlen( $url ) > FlowSchema::MAX_URL_BYTES || 1 !== preg_match( self::URL_PATTERN, $url ) ) ) {
 				$this->error( 'webhook_craft_invalid_url', $path->with( 'url' ) );
 			}
 		}
@@ -801,7 +837,7 @@ final class FlowValidationRun {
 
 			if ( isset( $members['value'] ) ) {
 				$text = $this->string_value( $members['value'], $header_path->with( 'value' ) );
-				if ( null !== $text && ( self::characters( $text ) > FlowSchema::MAX_HEADER_BYTES || 1 === preg_match( '/[\r\n]/', $text ) ) ) {
+				if ( null !== $text && ( strlen( $text ) > FlowSchema::MAX_HEADER_BYTES || 1 === preg_match( '/[\r\n]/', $text ) ) ) {
 					$this->error( 'webhook_craft_invalid_header_value', $header_path->with( 'value' ) );
 				}
 			}
@@ -956,7 +992,7 @@ final class FlowValidationRun {
 				continue;
 			}
 
-			$this->json_value( $entry[1], $key_path, 1 );
+			$this->json_value( $entry[1], $key_path );
 			$options[ $entry[0] ] = $entry[1];
 		}
 
@@ -970,31 +1006,29 @@ final class FlowValidationRun {
 	}
 
 	/**
-	 * Validates configuration JSON recursively (ADR-0007, ADR-0009) and returns its type.
+	 * Checks configuration JSON keys recursively (ADR-0007) and returns its static type.
+	 *
+	 * Value types, numbers and depth are already enforced for the whole definition by
+	 * JsonLimits; this adds the reserved-key and key-length rules and infers the element
+	 * types of literal lists.
 	 *
 	 * @param DataValue $value Value.
 	 * @param Path      $path  Location.
-	 * @param int       $depth Depth.
 	 */
-	private function json_value( DataValue $value, Path $path, int $depth ): ?StaticType {
-		if ( $depth > FlowSchema::MAX_JSON_DEPTH ) {
-			$this->error( 'webhook_craft_json_too_deep', $path );
-
-			return null;
-		}
-
+	private function json_value( DataValue $value, Path $path ): StaticType {
 		$type = $value->type();
 
-		if ( ValueType::INTEGER === $type ) {
-			$integer = $value->raw();
-			if ( ! is_int( $integer ) || $integer < FlowSchema::MIN_SAFE_JSON_INTEGER || $integer > FlowSchema::MAX_SAFE_JSON_INTEGER ) {
-				$this->error( 'webhook_craft_number_out_of_range', $path );
-			}
-		} elseif ( ValueType::LIST === $type ) {
+		if ( ValueType::LIST === $type ) {
+			$element_types = array();
 			foreach ( $value->list_items() as $index => $item ) {
-				$this->json_value( $item, $path->with( $index ), $depth + 1 );
+				$this->json_value( $item, $path->with( $index ) );
+				$element_types[] = $item->type();
 			}
-		} elseif ( ValueType::OBJECT === $type ) {
+
+			return new StaticType( array( ValueType::LIST ), null, $element_types );
+		}
+
+		if ( ValueType::OBJECT === $type ) {
 			foreach ( $value->object_entries() as $entry ) {
 				$member_path = $path->with( $entry[0] );
 				if ( in_array( $entry[0], FlowSchema::RESERVED_KEYS, true ) ) {
@@ -1002,12 +1036,8 @@ final class FlowValidationRun {
 				} elseif ( self::characters( $entry[0] ) > FlowSchema::MAX_KEY_CHARACTERS ) {
 					$this->error( 'webhook_craft_invalid_key', $member_path );
 				}
-				$this->json_value( $entry[1], $member_path, $depth + 1 );
+				$this->json_value( $entry[1], $member_path );
 			}
-		} elseif ( ! in_array( $type, array( ValueType::NULL, ValueType::BOOLEAN, ValueType::STRING ), true ) ) {
-			$this->error( 'webhook_craft_invalid_json_value', $path );
-
-			return null;
 		}
 
 		return StaticType::of( $type );

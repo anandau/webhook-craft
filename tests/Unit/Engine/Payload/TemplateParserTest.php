@@ -63,7 +63,6 @@ final class TemplateParserTest extends TestCase {
 		yield 'expression' => array( '{{order.total * 2}}', 'webhook_craft_template_invalid_reference' );
 		yield 'call' => array( '{{order.number()}}', 'webhook_craft_template_invalid_reference' );
 		yield 'brackets' => array( '{{order.items[0]}}', 'webhook_craft_template_invalid_reference' );
-		yield 'bare item' => array( '{{item}}', 'webhook_craft_template_invalid_reference' );
 		yield 'deep item' => array( '{{item.a.b}}', 'webhook_craft_template_invalid_reference' );
 		yield 'single segment' => array( '{{order}}', 'webhook_craft_template_invalid_reference' );
 		yield 'nested open' => array( '{{order.{{x}}', 'webhook_craft_template_invalid_reference' );
@@ -80,6 +79,9 @@ final class TemplateParserTest extends TestCase {
 		self::assertSame( 'name', FieldReference::parse( 'item.name' )->field_id );
 		self::assertSame( FieldReference::ITEM, FieldReference::parse( 'item.name' )->kind );
 		self::assertSame( FieldReference::INDEX, FieldReference::parse( 'index' )->kind );
+		self::assertSame( FieldReference::ELEMENT, FieldReference::parse( 'item' )->kind );
+		self::assertTrue( FieldReference::parse( 'item' )->is_scoped() );
+		self::assertSame( array( 'r:item', 't: (#', 'r:index', 't:)' ), $this->segments( '{{item}} (#{{index}})' ) );
 		self::assertTrue( FieldReference::parse( 'index' )->is_scoped() );
 		self::assertFalse( FieldReference::parse( 'order.number' )->is_scoped() );
 	}
