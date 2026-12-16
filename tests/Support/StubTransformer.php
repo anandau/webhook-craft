@@ -48,7 +48,7 @@ final class StubTransformer implements TransformerInterface {
 	 */
 	public function validate_options( array $options ): void {
 		if ( null !== $this->reject_with ) {
-			throw new InvalidArgumentException( $this->reject_with );
+			throw new InvalidArgumentException( $this->reject_with ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Test double; the code is asserted, never output.
 		}
 	}
 

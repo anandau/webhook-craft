@@ -112,7 +112,7 @@ final class EvaluationContext {
 	 * @param Sensitivity $sensitivity Sensitivity.
 	 */
 	public function note_sensitivity( Sensitivity $sensitivity ): void {
-		$this->sensitivity = $this->sensitivity->max( $sensitivity );
+		$this->sensitivity = Sensitivity::highest( $this->sensitivity, $sensitivity );
 	}
 
 	/**

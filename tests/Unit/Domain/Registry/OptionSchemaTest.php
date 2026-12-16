@@ -93,8 +93,10 @@ final class OptionSchemaTest extends TestCase {
 	/**
 	 * Covers invalid options.
 	 *
-	 * @param string       $json     Options JSON.
-	 * @param list<string> $expected Expected code@pointer list.
+	 * @param string $json     Options JSON.
+	 * @param array  $expected Expected code@pointer list.
+	 *
+	 * @phpstan-param list<string> $expected
 	 */
 	#[DataProvider( 'invalid_options' )]
 	public function test_rejects_invalid_options( string $json, array $expected ): void {

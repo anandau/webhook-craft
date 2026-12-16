@@ -171,9 +171,11 @@ final class OptionSchema {
 	 * Rejects type-specific keywords used on another type.
 	 *
 	 * @param array<int|string, mixed> $schema   Schema node.
-	 * @param list<string>             $keywords Keywords.
+	 * @param array                    $keywords Keywords.
 	 * @param bool                     $allowed  Whether they are allowed here.
 	 * @throws RegistryException When a keyword is misplaced.
+	 *
+	 * @phpstan-param list<string> $keywords
 	 */
 	private static function assert_keywords_for( array $schema, array $keywords, bool $allowed ): void {
 		if ( $allowed ) {
@@ -193,7 +195,9 @@ final class OptionSchema {
 	 * @param array<int|string, mixed> $schema Schema node.
 	 * @param DataValue                $value  Value.
 	 * @param Path                     $path   Location.
-	 * @param list<ValidationError>    $errors Collected errors.
+	 * @param array                    $errors Collected errors.
+	 *
+	 * @phpstan-param list<ValidationError> $errors
 	 */
 	private static function check( array $schema, DataValue $value, Path $path, array &$errors ): void {
 		$type = $schema['type'] ?? null;
@@ -262,7 +266,9 @@ final class OptionSchema {
 	 * @param array<int|string, mixed> $schema Schema node.
 	 * @param DataValue                $value  Object value.
 	 * @param Path                     $path   Location.
-	 * @param list<ValidationError>    $errors Collected errors.
+	 * @param array                    $errors Collected errors.
+	 *
+	 * @phpstan-param list<ValidationError> $errors
 	 */
 	private static function check_object( array $schema, DataValue $value, Path $path, array &$errors ): void {
 		$properties = isset( $schema['properties'] ) && is_array( $schema['properties'] ) ? $schema['properties'] : array();
@@ -294,22 +300,22 @@ final class OptionSchema {
 	/**
 	 * Whether a value strictly equals one enum entry (type and value).
 	 *
-	 * @param DataValue         $value Value.
-	 * @param array<int, mixed> $enum  Allowed scalars.
+	 * @param DataValue         $value   Value.
+	 * @param array<int, mixed> $allowed Allowed scalars.
 	 */
-	private static function in_enum( DataValue $value, array $enum ): bool {
+	private static function in_enum( DataValue $value, array $allowed ): bool {
 		if ( $value->is_container() ) {
 			return false;
 		}
 
 		$raw = $value->raw();
-		foreach ( $enum as $allowed ) {
-			$same_kind = ( null === $allowed && ValueType::NULL === $value->type() )
-				|| ( is_string( $allowed ) && ValueType::STRING === $value->type() )
-				|| ( is_int( $allowed ) && ValueType::INTEGER === $value->type() )
-				|| ( is_bool( $allowed ) && ValueType::BOOLEAN === $value->type() );
+		foreach ( $allowed as $candidate ) {
+			$same_kind = ( null === $candidate && ValueType::NULL === $value->type() )
+				|| ( is_string( $candidate ) && ValueType::STRING === $value->type() )
+				|| ( is_int( $candidate ) && ValueType::INTEGER === $value->type() )
+				|| ( is_bool( $candidate ) && ValueType::BOOLEAN === $value->type() );
 
-			if ( $same_kind && $allowed === $raw ) {
+			if ( $same_kind && $candidate === $raw ) {
 				return true;
 			}
 		}

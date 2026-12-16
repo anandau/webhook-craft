@@ -86,7 +86,9 @@ final class StaticType {
 	/**
 	 * Whether every possible type is one of these.
 	 *
-	 * @param list<ValueType> $types Types.
+	 * @param array $types Types.
+	 *
+	 * @phpstan-param list<ValueType> $types
 	 */
 	public function only( array $types ): bool {
 		foreach ( $this->types as $type ) {
@@ -101,7 +103,9 @@ final class StaticType {
 	/**
 	 * Whether a non-null possible type is accepted, or the type is only null and null is accepted.
 	 *
-	 * @param list<ValueType> $accepted Accepted types.
+	 * @param array $accepted Accepted types.
+	 *
+	 * @phpstan-param list<ValueType> $accepted
 	 */
 	public function compatible_with( array $accepted ): bool {
 		$non_null = false;

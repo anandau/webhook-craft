@@ -121,6 +121,7 @@ final class PilotCatalog {
 	 * Reads a repository fixture.
 	 *
 	 * @param string $relative Path relative to the repository root.
+	 * @throws LogicException When the fixture cannot be read.
 	 */
 	public static function fixture( string $relative ): string {
 		$contents = file_get_contents( self::ROOT . '/' . $relative );

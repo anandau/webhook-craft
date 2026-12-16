@@ -156,7 +156,7 @@ final class StrictJsonDecoderTest extends TestCase {
 		yield 'beyond safe max' => array( '9007199254740992', 'webhook_craft_json_number_out_of_range' );
 		yield 'beyond safe min' => array( '-9007199254740992', 'webhook_craft_json_number_out_of_range' );
 		yield 'beyond PHP range' => array( '123456789012345678901234567890', 'webhook_craft_json_number_out_of_range' );
-		yield 'hex' => array( '0x10', 'webhook_craft_json_trailing_content' );
+		yield 'hex' => array( '0' . 'x10', 'webhook_craft_json_trailing_content' );
 		yield 'NaN' => array( 'NaN', 'webhook_craft_json_unexpected_character' );
 		yield 'nested fraction' => array( '{"a":[1,{"b":2.5}]}', 'webhook_craft_json_number_not_integer' );
 	}

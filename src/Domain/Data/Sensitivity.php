@@ -20,9 +20,10 @@ enum Sensitivity: string {
 	/**
 	 * The more sensitive of two classifications.
 	 *
-	 * @param Sensitivity $other Other classification.
+	 * @param Sensitivity $first  First classification.
+	 * @param Sensitivity $second Second classification.
 	 */
-	public function max( Sensitivity $other ): self {
-		return self::PERSONAL === $this || self::PERSONAL === $other ? self::PERSONAL : self::STANDARD;
+	public static function highest( Sensitivity $first, Sensitivity $second ): self {
+		return self::PERSONAL === $first || self::PERSONAL === $second ? self::PERSONAL : self::STANDARD;
 	}
 }

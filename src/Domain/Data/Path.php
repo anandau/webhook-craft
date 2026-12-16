@@ -69,7 +69,7 @@ final class Path {
 	public function to_pointer(): string {
 		$pointer = '';
 		foreach ( $this->segments as $segment ) {
-			$pointer .= '/' . strtr( (string) $segment, array( '~' => '~0', '/' => '~1' ) );
+			$pointer .= '/' . str_replace( array( '~', '/' ), array( '~0', '~1' ), (string) $segment );
 		}
 
 		return $pointer;

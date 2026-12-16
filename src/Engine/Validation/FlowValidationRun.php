@@ -1029,11 +1029,14 @@ final class FlowValidationRun {
 	/**
 	 * Checks that an object has exactly the allowed members and all required ones.
 	 *
-	 * @param DataValue    $value    Value.
-	 * @param Path         $path     Location.
-	 * @param list<string> $required Required members.
-	 * @param list<string> $optional Optional members.
+	 * @param DataValue $value    Value.
+	 * @param Path      $path     Location.
+	 * @param array     $required Required members.
+	 * @param array     $optional Optional members.
 	 * @return array<string, DataValue>|null Present allowed members, or null when not an object.
+	 *
+	 * @phpstan-param list<string> $required
+	 * @phpstan-param list<string> $optional
 	 */
 	private function members( DataValue $value, Path $path, array $required, array $optional ): ?array {
 		if ( ValueType::OBJECT !== $value->type() ) {
@@ -1100,9 +1103,11 @@ final class FlowValidationRun {
 	/**
 	 * Enumerated string value, or null after reporting an error.
 	 *
-	 * @param DataValue    $value   Value.
-	 * @param Path         $path    Location.
-	 * @param list<string> $allowed Allowed values.
+	 * @param DataValue $value   Value.
+	 * @param Path      $path    Location.
+	 * @param array     $allowed Allowed values.
+	 *
+	 * @phpstan-param list<string> $allowed
 	 */
 	private function enum_value( DataValue $value, Path $path, array $allowed ): ?string {
 		$text = $this->string_value( $value, $path );

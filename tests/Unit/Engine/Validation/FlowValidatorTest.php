@@ -96,8 +96,10 @@ final class FlowValidatorTest extends TestCase {
 	/**
 	 * A group.
 	 *
-	 * @param list<stdClass> $children Children.
-	 * @param string         $mode     Mode.
+	 * @param array  $children Children.
+	 * @param string $mode     Mode.
+	 *
+	 * @phpstan-param list<stdClass> $children
 	 */
 	private static function group( array $children, string $mode = 'all' ): stdClass {
 		return (object) array(
