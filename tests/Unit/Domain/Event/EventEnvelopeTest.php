@@ -86,9 +86,10 @@ final class EventEnvelopeTest extends TestCase {
 	}
 
 	public function test_accepts_a_context_value_at_the_byte_limit(): void {
-		$event = $this->with_context( array( 'note' => DataValue::string( str_repeat( 'a', EventEnvelope::MAX_CONTEXT_VALUE_BYTES ) ) ) );
+		$note  = str_repeat( 'a', EventEnvelope::MAX_CONTEXT_VALUE_BYTES );
+		$event = $this->with_context( array( 'note' => DataValue::string( $note ) ) );
 
-		self::assertSame( EventEnvelope::MAX_CONTEXT_VALUE_BYTES, strlen( (string) $event->context['note']->raw() ) );
+		self::assertSame( $note, $event->context['note']->raw() );
 	}
 
 	public function test_rejects_a_context_value_over_the_byte_limit(): void {
