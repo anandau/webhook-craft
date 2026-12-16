@@ -1,0 +1,153 @@
+{
+	"schema_version": 1,
+	"trigger": {
+		"id": "wc.order.submitted",
+		"options": {}
+	},
+	"conditions": {
+		"kind": "group",
+		"mode": "all",
+		"children": [
+			{
+				"kind": "rule",
+				"left": {
+					"kind": "field",
+					"ref": "order.status"
+				},
+				"operator": "not_equals",
+				"right": {
+					"kind": "literal",
+					"value": "checkout-draft"
+				}
+			}
+		]
+	},
+	"payload": {
+		"kind": "object",
+		"entries": [
+			{
+				"key": "order_number",
+				"value": {
+					"kind": "field",
+					"ref": "order.number"
+				}
+			},
+			{
+				"key": "customer_name",
+				"value": {
+					"kind": "field",
+					"ref": "order.billing.full_name",
+					"transforms": [
+						{
+							"id": "text.trim",
+							"options": {}
+						},
+						{
+							"id": "text.default",
+							"options": {
+								"value": "Customer"
+							}
+						}
+					]
+				}
+			},
+			{
+				"key": "phone",
+				"value": {
+					"kind": "field",
+					"ref": "order.billing.phone",
+					"transforms": [
+						{
+							"id": "phone.normalize",
+							"options": {
+								"region": "IN",
+								"format": "E164"
+							}
+						}
+					]
+				}
+			},
+			{
+				"key": "total",
+				"value": {
+					"kind": "field",
+					"ref": "order.total"
+				}
+			},
+			{
+				"key": "currency",
+				"value": {
+					"kind": "field",
+					"ref": "order.currency"
+				}
+			},
+			{
+				"key": "items",
+				"value": {
+					"kind": "map",
+					"source": {
+						"kind": "field",
+						"ref": "order.items"
+					},
+					"body": {
+						"kind": "object",
+						"entries": [
+							{
+								"key": "name",
+								"value": {
+									"kind": "field",
+									"ref": "item.name"
+								}
+							},
+							{
+								"key": "qty",
+								"value": {
+									"kind": "field",
+									"ref": "item.quantity"
+								}
+							}
+						]
+					}
+				}
+			},
+			{
+				"key": "product_summary",
+				"value": {
+					"kind": "map",
+					"source": {
+						"kind": "field",
+						"ref": "order.items"
+					},
+					"body": {
+						"kind": "template",
+						"template": "{{item.name}} × {{item.quantity}}"
+					},
+					"transforms": [
+						{
+							"id": "collection.join",
+							"options": {
+								"separator": "\n"
+							}
+						}
+					]
+				}
+			}
+		]
+	},
+	"destination": {
+		"url": "https://example.com/webhook",
+		"method": "POST",
+		"body_format": "json",
+		"headers": [],
+		"query": [],
+		"authentication": {
+			"type": "none"
+		},
+		"timeout_seconds": 15
+	},
+	"delivery": {
+		"max_attempts": 5,
+		"retry_mode": "safe_only",
+		"missing_value_policy": "error"
+	}
+}

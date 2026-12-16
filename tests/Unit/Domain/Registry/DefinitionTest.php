@@ -1,0 +1,128 @@
+<?php
+/**
+ * Definition and stable ID tests.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Tests\Unit\Domain\Registry;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use WPVibes\WebhookCraft\Domain\Data\FieldDefinition;
+use WPVibes\WebhookCraft\Domain\Data\Sensitivity;
+use WPVibes\WebhookCraft\Domain\Data\ValueType;
+use WPVibes\WebhookCraft\Domain\Registry\OperatorDefinition;
+use WPVibes\WebhookCraft\Domain\Registry\ProviderDefinition;
+use WPVibes\WebhookCraft\Domain\Registry\RegistryException;
+use WPVibes\WebhookCraft\Domain\Registry\StableId;
+use WPVibes\WebhookCraft\Domain\Registry\TransformerDefinition;
+use WPVibes\WebhookCraft\Domain\Registry\TriggerDefinition;
+
+/**
+ * Covers stable ID grammar and definition validation.
+ */
+final class DefinitionTest extends TestCase {
+
+	/**
+	 * Namespaced ID cases.
+	 *
+	 * @return iterable<string, array{string, bool}>
+	 */
+	public static function namespaced_ids(): iterable {
+		yield 'trigger' => array( 'wc.order.submitted', true );
+		yield 'transformer' => array( 'phone.normalize', true );
+		yield 'underscore' => array( 'number.minor_units', true );
+		yield 'single segment' => array( 'equals', false );
+		yield 'uppercase' => array( 'Text.trim', false );
+		yield 'empty segment' => array( 'text..trim', false );
+		yield 'leading digit' => array( '1text.trim', false );
+		yield 'hyphen' => array( 'text.strip-html', false );
+		yield 'call syntax' => array( 'text.trim()', false );
+		yield 'too long' => array( 'a.' . str_repeat( 'b', 99 ), false );
+	}
+
+	#[DataProvider( 'namespaced_ids' )]
+	public function test_namespaced_id_grammar( string $id, bool $valid ): void {
+		self::assertSame( $valid, StableId::is_namespaced( $id ) );
+	}
+
+	public function test_simple_id_grammar(): void {
+		self::assertTrue( StableId::is_simple( 'not_equals' ) );
+		self::assertFalse( StableId::is_simple( 'text.trim' ) );
+		self::assertFalse( StableId::is_simple( '' ) );
+	}
+
+	public function test_provider_rejects_fields_outside_its_namespace(): void {
+		$this->expectExceptionObject( RegistryException::because( 'webhook_craft_field_outside_provider' ) );
+		new ProviderDefinition(
+			'order',
+			'Order',
+			array( new FieldDefinition( 'post.title', 'Title', ValueType::STRING, false, Sensitivity::STANDARD ) )
+		);
+	}
+
+	public function test_provider_rejects_duplicate_fields(): void {
+		$field = new FieldDefinition( 'order.number', 'Order number', ValueType::STRING, false, Sensitivity::STANDARD );
+
+		$this->expectExceptionObject( RegistryException::because( 'webhook_craft_duplicate_field_id' ) );
+		new ProviderDefinition( 'order', 'Order', array( $field, $field ) );
+	}
+
+	public function test_item_schema_only_on_lists(): void {
+		$item = new FieldDefinition( 'name', 'Name', ValueType::STRING, false, Sensitivity::STANDARD );
+
+		$this->expectExceptionObject( RegistryException::because( 'webhook_craft_item_schema_requires_list' ) );
+		new FieldDefinition( 'order.items', 'Items', ValueType::OBJECT, false, Sensitivity::STANDARD, '', array( $item ) );
+	}
+
+	public function test_order_items_catalog_projection(): void {
+		$items = new FieldDefinition(
+			'order.items',
+			'Line items',
+			ValueType::LIST,
+			false,
+			Sensitivity::STANDARD,
+			'Stored line item facts at order time.',
+			array(
+				new FieldDefinition( 'name', 'Name', ValueType::STRING, false, Sensitivity::STANDARD ),
+				new FieldDefinition( 'quantity', 'Quantity', ValueType::INTEGER, false, Sensitivity::STANDARD ),
+				new FieldDefinition( 'sku', 'SKU', ValueType::STRING, true, Sensitivity::STANDARD ),
+			)
+		);
+		$phone = new FieldDefinition( 'order.billing.phone', 'Billing phone', ValueType::STRING, true, Sensitivity::PERSONAL );
+
+		$provider = new ProviderDefinition( 'order', 'Order', array( $items, $phone ) );
+		$data     = $provider->to_array();
+
+		self::assertSame( 'array', $data['fields'][0]['type'] );
+		self::assertSame( 'quantity', $data['fields'][0]['item_schema'][1]['id'] );
+		self::assertTrue( $data['fields'][0]['item_schema'][2]['nullable'] );
+		self::assertSame( 'personal', $data['fields'][1]['sensitivity'] );
+	}
+
+	public function test_trigger_definition_validates_providers_and_source(): void {
+		$trigger = new TriggerDefinition( 'wp.post.published', 'Post published', 'Non-publish to publish transition.', 'wordpress', array( 'event', 'site', 'post' ) );
+		self::assertSame( array( 'event', 'site', 'post' ), $trigger->provider_ids() );
+
+		$this->expectExceptionObject( RegistryException::because( 'webhook_craft_invalid_provider_list' ) );
+		new TriggerDefinition( 'wp.post.published', 'Post published', '', 'wordpress', array( 'post', 'post' ) );
+	}
+
+	public function test_transformer_requires_types(): void {
+		$this->expectExceptionObject( RegistryException::because( 'webhook_craft_invalid_type_list' ) );
+		new TransformerDefinition( 'text.trim', 'Trim', '', 'text', array(), array( ValueType::STRING ) );
+	}
+
+	public function test_operator_ids_are_single_segment(): void {
+		$this->expectExceptionObject( RegistryException::because( 'webhook_craft_invalid_stable_id' ) );
+		new OperatorDefinition( 'cond.equals', 'Equals', array( ValueType::STRING ), true );
+	}
+
+	public function test_labels_must_not_be_blank(): void {
+		$this->expectExceptionObject( RegistryException::because( 'webhook_craft_invalid_label' ) );
+		new OperatorDefinition( 'equals', '   ', array( ValueType::STRING ), true );
+	}
+}

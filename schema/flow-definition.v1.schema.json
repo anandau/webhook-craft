@@ -1,0 +1,627 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://wpvibes.com/schemas/webhook-craft/flow-definition.v1.schema.json",
+	"title": "Webhook Craft flow definition, schema version 1",
+	"description": "Structural contract for a complete (publishable) flow definition. Shared by the admin UI, REST API and agent adapters. Semantic rules (registered IDs, reference scopes, type compatibility, duplicate object keys, total node count, depth, evaluation budget, encoded sizes) are enforced by the authoritative PHP validator. Caps mirror WPVibes\\WebhookCraft\\Domain\\Flow\\FlowSchema.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": [
+		"schema_version",
+		"trigger",
+		"conditions",
+		"payload",
+		"destination",
+		"delivery"
+	],
+	"properties": {
+		"schema_version": {
+			"const": 1
+		},
+		"trigger": {
+			"$ref": "#/$defs/trigger"
+		},
+		"conditions": {
+			"description": "null means unconditional. Published flows never contain empty groups.",
+			"oneOf": [
+				{
+					"type": "null"
+				},
+				{
+					"$ref": "#/$defs/conditionGroup"
+				}
+			]
+		},
+		"payload": {
+			"$ref": "#/$defs/node"
+		},
+		"destination": {
+			"$ref": "#/$defs/destination"
+		},
+		"delivery": {
+			"$ref": "#/$defs/delivery"
+		}
+	},
+	"$defs": {
+		"namespacedId": {
+			"type": "string",
+			"maxLength": 100,
+			"pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+		},
+		"simpleId": {
+			"type": "string",
+			"maxLength": 100,
+			"pattern": "^[a-z][a-z0-9_]*$"
+		},
+		"fieldRef": {
+			"description": "Catalog field ID (order.billing.phone), scoped item field (item.name) or the scoped index.",
+			"type": "string",
+			"maxLength": 100,
+			"pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+		},
+		"objectKey": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 256,
+			"not": {
+				"enum": [
+					"__proto__",
+					"constructor",
+					"prototype"
+				]
+			}
+		},
+		"options": {
+			"description": "Options are validated against the registered definition's options schema by the server.",
+			"type": "object",
+			"maxProperties": 32,
+			"propertyNames": {
+				"$ref": "#/$defs/objectKey"
+			}
+		},
+		"trigger": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"id",
+				"options"
+			],
+			"properties": {
+				"id": {
+					"$ref": "#/$defs/namespacedId"
+				},
+				"options": {
+					"$ref": "#/$defs/options"
+				}
+			}
+		},
+		"transform": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"id",
+				"options"
+			],
+			"properties": {
+				"id": {
+					"$ref": "#/$defs/namespacedId"
+				},
+				"options": {
+					"$ref": "#/$defs/options"
+				}
+			}
+		},
+		"nodeCommon": {
+			"description": "Members shared by every node kind.",
+			"type": "object",
+			"properties": {
+				"transforms": {
+					"type": "array",
+					"maxItems": 12,
+					"items": {
+						"$ref": "#/$defs/transform"
+					}
+				},
+				"on_missing": {
+					"description": "error (default), null, omit (object entries only; checked semantically) or default (requires default_value).",
+					"enum": [
+						"error",
+						"null",
+						"omit",
+						"default"
+					]
+				},
+				"default_value": {
+					"description": "Any JSON value, including null. Required when on_missing is default."
+				}
+			},
+			"if": {
+				"type": "object",
+				"properties": {
+					"on_missing": {
+						"const": "default"
+					}
+				},
+				"required": [
+					"on_missing"
+				]
+			},
+			"then": {
+				"type": "object",
+				"properties": {
+					"default_value": true
+				},
+				"required": [
+					"default_value"
+				]
+			},
+			"else": {
+				"not": {
+					"type": "object",
+					"properties": {
+						"default_value": true
+					},
+					"required": [
+						"default_value"
+					]
+				}
+			}
+		},
+		"node": {
+			"oneOf": [
+				{
+					"$ref": "#/$defs/literalNode"
+				},
+				{
+					"$ref": "#/$defs/fieldNode"
+				},
+				{
+					"$ref": "#/$defs/templateNode"
+				},
+				{
+					"$ref": "#/$defs/objectNode"
+				},
+				{
+					"$ref": "#/$defs/arrayNode"
+				},
+				{
+					"$ref": "#/$defs/mapNode"
+				},
+				{
+					"$ref": "#/$defs/filterNode"
+				}
+			]
+		},
+		"literalNode": {
+			"description": "Exact JSON value. Presence of 'value' is required, so an explicit null literal is distinct from a missing value.",
+			"type": "object",
+			"allOf": [
+				{
+					"$ref": "#/$defs/nodeCommon"
+				}
+			],
+			"required": [
+				"kind",
+				"value"
+			],
+			"properties": {
+				"kind": {
+					"const": "literal"
+				},
+				"value": true
+			},
+			"unevaluatedProperties": false
+		},
+		"fieldNode": {
+			"type": "object",
+			"allOf": [
+				{
+					"$ref": "#/$defs/nodeCommon"
+				}
+			],
+			"required": [
+				"kind",
+				"ref"
+			],
+			"properties": {
+				"kind": {
+					"const": "field"
+				},
+				"ref": {
+					"$ref": "#/$defs/fieldRef"
+				}
+			},
+			"unevaluatedProperties": false
+		},
+		"templateNode": {
+			"description": "Scalar string interpolation of {{field.id}} tokens. No expressions, conditionals or loops.",
+			"type": "object",
+			"allOf": [
+				{
+					"$ref": "#/$defs/nodeCommon"
+				}
+			],
+			"required": [
+				"kind",
+				"template"
+			],
+			"properties": {
+				"kind": {
+					"const": "template"
+				},
+				"template": {
+					"type": "string",
+					"maxLength": 4096
+				}
+			},
+			"unevaluatedProperties": false
+		},
+		"objectNode": {
+			"description": "Ordered entries. An empty entries list produces {}. Duplicate keys are rejected semantically.",
+			"type": "object",
+			"allOf": [
+				{
+					"$ref": "#/$defs/nodeCommon"
+				}
+			],
+			"required": [
+				"kind",
+				"entries"
+			],
+			"properties": {
+				"kind": {
+					"const": "object"
+				},
+				"entries": {
+					"type": "array",
+					"maxItems": 256,
+					"items": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"key",
+							"value"
+						],
+						"properties": {
+							"key": {
+								"$ref": "#/$defs/objectKey"
+							},
+							"value": {
+								"$ref": "#/$defs/node"
+							}
+						}
+					}
+				}
+			},
+			"unevaluatedProperties": false
+		},
+		"arrayNode": {
+			"description": "Ordered items. An empty items list produces [].",
+			"type": "object",
+			"allOf": [
+				{
+					"$ref": "#/$defs/nodeCommon"
+				}
+			],
+			"required": [
+				"kind",
+				"items"
+			],
+			"properties": {
+				"kind": {
+					"const": "array"
+				},
+				"items": {
+					"type": "array",
+					"maxItems": 256,
+					"items": {
+						"$ref": "#/$defs/node"
+					}
+				}
+			},
+			"unevaluatedProperties": false
+		},
+		"mapNode": {
+			"description": "Evaluates body once per source list element with scoped item and index.",
+			"type": "object",
+			"allOf": [
+				{
+					"$ref": "#/$defs/nodeCommon"
+				}
+			],
+			"required": [
+				"kind",
+				"source",
+				"body"
+			],
+			"properties": {
+				"kind": {
+					"const": "map"
+				},
+				"source": {
+					"$ref": "#/$defs/node"
+				},
+				"body": {
+					"$ref": "#/$defs/node"
+				}
+			},
+			"unevaluatedProperties": false
+		},
+		"filterNode": {
+			"description": "Keeps source list elements whose scoped condition matches, preserving order.",
+			"type": "object",
+			"allOf": [
+				{
+					"$ref": "#/$defs/nodeCommon"
+				}
+			],
+			"required": [
+				"kind",
+				"source",
+				"condition"
+			],
+			"properties": {
+				"kind": {
+					"const": "filter"
+				},
+				"source": {
+					"$ref": "#/$defs/node"
+				},
+				"condition": {
+					"$ref": "#/$defs/conditionGroup"
+				}
+			},
+			"unevaluatedProperties": false
+		},
+		"conditionGroup": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"kind",
+				"mode",
+				"children"
+			],
+			"properties": {
+				"kind": {
+					"const": "group"
+				},
+				"mode": {
+					"enum": [
+						"all",
+						"any"
+					]
+				},
+				"children": {
+					"type": "array",
+					"maxItems": 50,
+					"items": {
+						"oneOf": [
+							{
+								"$ref": "#/$defs/conditionGroup"
+							},
+							{
+								"$ref": "#/$defs/conditionRule"
+							}
+						]
+					}
+				}
+			}
+		},
+		"conditionRule": {
+			"description": "Unary operators (exists, is_null, is_empty, is_true, is_false) omit right; the server checks arity against the operator registry.",
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"kind",
+				"left",
+				"operator"
+			],
+			"properties": {
+				"kind": {
+					"const": "rule"
+				},
+				"left": {
+					"$ref": "#/$defs/node"
+				},
+				"operator": {
+					"$ref": "#/$defs/simpleId"
+				},
+				"right": {
+					"$ref": "#/$defs/node"
+				}
+			}
+		},
+		"headerName": {
+			"description": "RFC 7230 token. Hop-by-hop and auth-colliding names are rejected semantically.",
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 256,
+			"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+		},
+		"destination": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"url",
+				"method",
+				"body_format",
+				"headers",
+				"query",
+				"authentication",
+				"timeout_seconds"
+			],
+			"properties": {
+				"url": {
+					"description": "Static HTTPS URL. Userinfo, fragments and unsafe hosts are rejected by the endpoint policy. Encrypted at rest.",
+					"type": "string",
+					"maxLength": 2048,
+					"pattern": "^https://[^\\s#]+$"
+				},
+				"method": {
+					"enum": [
+						"POST",
+						"PUT",
+						"PATCH",
+						"DELETE",
+						"GET"
+					]
+				},
+				"body_format": {
+					"enum": [
+						"json",
+						"form",
+						"text",
+						"none"
+					]
+				},
+				"headers": {
+					"type": "array",
+					"maxItems": 64,
+					"items": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"name",
+							"value"
+						],
+						"properties": {
+							"name": {
+								"$ref": "#/$defs/headerName"
+							},
+							"value": {
+								"type": "string",
+								"maxLength": 2048,
+								"pattern": "^[^\\r\\n]*$"
+							}
+						}
+					}
+				},
+				"query": {
+					"type": "array",
+					"maxItems": 64,
+					"items": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"key",
+							"value"
+						],
+						"properties": {
+							"key": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"value": {
+								"$ref": "#/$defs/node"
+							}
+						}
+					}
+				},
+				"authentication": {
+					"oneOf": [
+						{
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"type"
+							],
+							"properties": {
+								"type": {
+									"const": "none"
+								}
+							}
+						},
+						{
+							"description": "References a vault credential. Exports carry an unresolved alias, never a secret.",
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"type",
+								"credential"
+							],
+							"properties": {
+								"type": {
+									"enum": [
+										"bearer",
+										"basic",
+										"api_key_header"
+									]
+								},
+								"credential": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 100
+								}
+							}
+						}
+					]
+				},
+				"timeout_seconds": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 30
+				}
+			},
+			"allOf": [
+				{
+					"if": {
+						"properties": {
+							"method": {
+								"const": "GET"
+							}
+						}
+					},
+					"then": {
+						"properties": {
+							"body_format": {
+								"const": "none"
+							}
+						}
+					}
+				}
+			]
+		},
+		"delivery": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"max_attempts",
+				"retry_mode",
+				"missing_value_policy"
+			],
+			"properties": {
+				"max_attempts": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 8
+				},
+				"retry_mode": {
+					"enum": [
+						"safe_only",
+						"at_least_once"
+					]
+				},
+				"missing_value_policy": {
+					"description": "Flow-wide default for nodes without on_missing.",
+					"enum": [
+						"error",
+						"null"
+					]
+				},
+				"receiver_idempotency": {
+					"description": "Administrator assertion that the receiver honours this idempotency header.",
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"header"
+					],
+					"properties": {
+						"header": {
+							"$ref": "#/$defs/headerName"
+						}
+					}
+				}
+			}
+		}
+	}
+}

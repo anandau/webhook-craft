@@ -1,0 +1,18 @@
+{
+	"order_number": "1042",
+	"customer_name": "ramesh sharma",
+	"phone": "+919876543210",
+	"total": "849.00",
+	"currency": "INR",
+	"items": [
+		{
+			"name": "Ker Sangri Pickle",
+			"qty": 2
+		},
+		{
+			"name": "Lahsun Chutney",
+			"qty": 1
+		}
+	],
+	"product_summary": "Ker Sangri Pickle × 2\nLahsun Chutney × 1"
+}
