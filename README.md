@@ -2,7 +2,7 @@
 
 A WPVibes product. An AI-ready, WordPress-native outbound webhook builder and data transformation engine.
 
-**Status:** Phase 0 (foundation) is under review on `feature/phase-0-foundation` (draft PR #10). No installable plugin is available yet. See `docs/IMPLEMENTATION_STATUS.md` and `docs/DEVELOPMENT.md`.
+**Status:** Phase 0 (foundation) is complete and accepted (PR #10). Phase 1 has not started. No installable release is available yet. See `docs/IMPLEMENTATION_STATUS.md` and `docs/DEVELOPMENT.md`.
 
 ## Development
 

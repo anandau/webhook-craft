@@ -1,6 +1,6 @@
 # ADR-0003: Event capture timing
 
-- Status: Proposed. Implementation starts in Phase 2 (WordPress) and Phase 4 (WooCommerce). The Phase 0 review recommends acceptance; awaiting product-owner approval.
+- Status: Accepted 2026-12-16 as part of the Phase 0 architectural baseline (final review of PR #10 at `70d7899`). Implementation starts in Phase 2 (WordPress) and Phase 4 (WooCommerce). The envelope limits are accepted engineering defaults that may be revised after the Phase 4 measurements. The pilot-dependent open questions below stay open.
 - Date: 2026-12-16
 
 ## Decision (restating ARCHITECTURE.md §3, §6, §11.2 for review)
@@ -27,6 +27,6 @@
 - Whether any pilot field is filled in by hooks that run after the capture hook. If so, that needs a dedicated adapter with the correct timing, not a silent switch to deferred capture.
 - The p95 capture overhead target (< 100 ms) has not been measured yet.
 
-## Review recommendation (awaiting product-owner acceptance)
+## Accepted decision
 
 Preserve synchronous, bounded event capture and asynchronous, durable delivery.

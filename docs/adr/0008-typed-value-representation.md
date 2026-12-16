@@ -1,6 +1,6 @@
 # ADR-0008: Typed value representation (objects and datetimes)
 
-- Status: Proposed. Implemented in Phase 0 `DataValue`. Needs product-owner acceptance before Phase 1's serializer depends on it.
+- Status: Accepted 2026-12-16 as part of the Phase 0 architectural baseline (final review of PR #10 at `70d7899`). Implemented in Phase 0 `DataValue`. Accepted with a Phase 1 requirement for the duplicate-key policy (below).
 - Date: 2026-12-16
 - Origin: Phase 0 review findings 1 (typed object representation) and 2 (strict datetime validation).
 
@@ -29,7 +29,11 @@ The Phase 1 compiler/serializer must:
 - Emit an empty object as `{}` and an empty list as `[]`.
 - Emit decimals as JSON strings exactly as stored (`"849.00"`) and integers as JSON integers (ADR-0009).
 - Decode JSON with objects as `stdClass` (never `assoc = true`), and turn each property into an entry with `(string) $key`. Decoders reject JSON floats and do not use `JSON_BIGINT_AS_STRING`, so an oversized integer is rejected instead of turning into a string (ADR-0009).
-- **Known limitation:** `ext/json` keeps the last of two duplicate keys in a JSON text without reporting it. Duplicate keys in payload *object nodes* are detectable, because the AST stores entries as a list (ADR-0007). Duplicate keys inside imported *literal JSON values* need a strict JSON tokenizer. Phase 1 must decide whether to add one or document last-wins for literals.
+- **Known limitation:** `ext/json` keeps the last of two duplicate keys in a JSON text without reporting it. Duplicate keys in payload *object nodes* are detectable, because the AST stores entries as a list (ADR-0007). Duplicate keys inside imported *literal JSON values* need a duplicate-aware decoder.
+
+## Phase 1 requirement: duplicate keys in imported JSON
+
+Required at acceptance. Phase 1 must set a **deliberate** duplicate-key policy for all imported JSON: flow definitions, literal values, default values, options and sample data. The **preferred policy is to reject** any JSON object that repeats a key, at any depth, with a stable error code naming the path but not the values. Silent last-wins (the `ext/json` default) is not acceptable as an implicit behaviour. Because `ext/json` cannot report duplicates, rejection needs either a small duplicate-detecting tokenizer/validator that runs before `json_decode`, or an equivalent bounded parser. Its cost, input-size bounds and test cases are part of the Phase 1 plan. The browser's `JSON.parse` is also last-wins, so the server stays authoritative for imports.
 
 ## Decision: datetimes
 

@@ -1,6 +1,6 @@
 # ADR-0005: AI and agent exposure
 
-- Status: Proposed. Abilities are Phase 6; the AI Client is Phase 7. Nothing is exposed in Phase 0. The Phase 0 review recommends acceptance; awaiting product-owner approval.
+- Status: Accepted 2026-12-16 as part of the Phase 0 architectural baseline (final review of PR #10 at `70d7899`). Abilities are Phase 6; the AI Client is Phase 7. Nothing is exposed in Phase 0.
 - Date: 2026-12-16
 
 ## Decision
@@ -15,6 +15,6 @@
 - Exact public metadata flags for Abilities API and MCP adapter registration must be checked against pinned versions in Phase 6.
 - The provider, privacy and cost disclosure wording for Phase 7.
 
-## Review recommendation (awaiting product-owner acceptance)
+## Accepted decision
 
 Preserve optional, permission-controlled AI integration: off by default, feature-detected, read-only and synthetic-data abilities first, and no send, replay, credential or activation abilities.

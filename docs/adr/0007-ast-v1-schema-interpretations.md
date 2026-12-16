@@ -1,6 +1,6 @@
 # ADR-0007: AST v1 schema interpretations
 
-- Status: Proposed. The Phase 0 review recommends acceptance; awaiting product-owner approval before Phase 1 depends on it.
+- Status: Accepted 2026-12-16 as part of the Phase 0 architectural baseline (final review of PR #10 at `70d7899`). The delivery header rename is applied to ARCHITECTURE.md §10.
 - Date: 2026-12-16
 
 ## Context
@@ -15,8 +15,8 @@ ARCHITECTURE.md §7 defines AST v1 by example and prose. Turning that into `sche
 4. **Authentication shape:** `{ "type": "none" }` or `{ "type": "bearer" | "basic" | "api_key_header", "credential": "<id or export alias>" }`. Inline secrets cannot pass the schema. The architecture names the types (Bearer, Basic, API key in a named header) but not the JSON members.
 5. **ID grammar:** namespaced IDs (`wc.order.submitted`, `text.trim`) match `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`. Operator IDs are single-segment (`not_equals`). Field references also allow `item.*` and `index`. The maximum length is 100, matching `trigger_id VARCHAR(100)`.
 6. **Configuration JSON is checked recursively.** Literal `value`, `default_value` and every options value use `$defs/jsonValue`. It rejects the reserved keys `__proto__`, `constructor` and `prototype` at **any depth**, allows any other key (including `""`, `"0"` and look-alikes such as `constructor_name`), and limits numbers to safe integers (ADR-0009). Legitimate nested objects and arrays are preserved.
-7. **Bounds not specified in the architecture:** object keys 1–256 chars; template 4096 chars; header name 256 chars; options objects at most 32 properties; object entries and array items at most 256 each, the same as the 256-node total. These are proposed defaults.
-8. **`X-Payload-Engine-Delivery-Id`** in §10 looks like a leftover from the product's earlier name. **Proposed replacement: `X-Webhook-Craft-Delivery-Id`**, as the Phase 0 review recommends. Phase 0 sends no headers. ARCHITECTURE.md is not edited until the product owner approves the change.
+7. **Bounds not specified in the architecture:** object keys 1–256 chars; template 4096 chars; header name 256 chars; options objects at most 32 properties; object entries and array items at most 256 each, the same as the 256-node total. These are accepted engineering defaults and may be revised after measurement.
+8. **Delivery header name.** `X-Payload-Engine-Delivery-Id` in §10 was a leftover from the product's earlier name (Payload Engine). **Accepted: `X-Webhook-Craft-Delivery-Id`.** The product owner approved the change with the Phase 0 acceptance, and ARCHITECTURE.md §10 now names the new header. Phase 0 sends no headers; Phase 2 implements it.
 
 ## Structural checks (JSON Schema) versus semantic checks (PHP validator)
 

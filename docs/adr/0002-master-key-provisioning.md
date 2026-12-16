@@ -1,6 +1,6 @@
 # ADR-0002: Master key provisioning
 
-- Status: Proposed. Phase 0 implements only the readiness check. The Phase 0 review recommends acceptance; awaiting product-owner approval.
+- Status: Accepted 2026-12-16 as part of the Phase 0 architectural baseline (final review of PR #10 at `70d7899`). Phase 0 implements only the readiness check. Key rotation is deferred to Phase 2.
 - Date: 2026-12-16
 
 ## Context
@@ -20,7 +20,7 @@ Destination URLs, drafts, request plans and credentials must be encrypted at res
 - A lower-friction provisioning option for managed hosts before commercial launch (§19).
 - Backup and restore documentation: a database backup is useless without the external key.
 
-## Review recommendations (awaiting product-owner acceptance)
+## Accepted decisions
 
 1. Preserve external master-key provisioning (constant or environment variable, no database or salt fallback) for the MVP.
 2. Address key rotation during Phase 2.

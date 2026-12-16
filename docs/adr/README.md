@@ -4,16 +4,16 @@ Short records of decisions that refine or clarify `ARCHITECTURE.md`. ADRs do not
 change the architecture: anything that departs from it is marked **Proposed** and needs
 product-owner approval.
 
-Following the Phase 0 review, every ADR below is **Proposed**. The review recommends accepting the listed decisions, but none is approved until the product owner says so.
+**All nine ADRs were accepted on 2026-12-16 as the architectural baseline** at Phase 0 final acceptance (review of PR #10 at `70d7899`). Platform floors stay provisional, and deferred decisions stay deferred, as each ADR records. A later change to an accepted ADR needs a new or superseding ADR.
 
-| ADR | Title | Status | Phase 0 review recommendation |
-|---|---|---|---|
-| [0001](0001-platform-compatibility-and-toolchain.md) | Platform compatibility and toolchain | Proposed; floors provisional | Keep PHP 8.1 / WP 6.6 floors and WooCommerce 9.0 as the optional floor; keep Jest (no Vitest in Phase 0); defer DataViews to Phase 3; no runtime mbstring |
-| [0002](0002-master-key-provisioning.md) | Master key provisioning | Proposed | Keep external key provisioning for the MVP; key rotation in Phase 2 |
-| [0003](0003-event-capture.md) | Event capture timing | Proposed | Synchronous bounded capture and asynchronous durable delivery; envelope byte limits |
-| [0004](0004-outbox-and-retry-semantics.md) | Outbox and retry semantics | Proposed | Conservative retry semantics |
-| [0005](0005-ai-and-agent-exposure.md) | AI and agent exposure | Proposed | Optional, permission-controlled AI integration |
-| [0006](0006-release-packaging.md) | Release packaging | Proposed | No change |
-| [0007](0007-ast-v1-schema-interpretations.md) | AST v1 schema interpretations | Proposed | Publish-only schema with non-empty groups and recursive reserved keys; `X-Webhook-Craft-Delivery-Id` proposed instead of `X-Payload-Engine-Delivery-Id` |
-| [0008](0008-typed-value-representation.md) | Typed value representation (objects and datetimes) | Proposed | Entry-list objects with string keys; strict RFC3339 |
-| [0009](0009-numeric-precision-contract.md) | Numeric precision contract | Proposed | Safe-integer configuration numbers; decimals and large IDs as strings; no floats |
+| ADR | Title | Status | Accepted decision | Deferred or carried forward |
+|---|---|---|---|---|
+| [0001](0001-platform-compatibility-and-toolchain.md) | Platform compatibility and toolchain | Accepted | PHP 8.1 / WP 6.6 floors (provisional); WooCommerce 9.0 optional floor; Jest retained; no runtime mbstring | Floors confirmed before release; DataViews evaluation in Phase 3 |
+| [0002](0002-master-key-provisioning.md) | Master key provisioning | Accepted | External key (constant or environment variable), no fallback | Key rotation in Phase 2; managed-host provisioning before launch |
+| [0003](0003-event-capture.md) | Event capture timing | Accepted | Synchronous bounded capture, asynchronous durable delivery; envelope limits | Pilot trigger semantics; p95 measurement (Phase 4) |
+| [0004](0004-outbox-and-retry-semantics.md) | Outbox and retry semantics | Accepted | Conservative retry (`safe_only` default, no exactly-once) | Pause behaviour, retention, Action Scheduler bundling (Phase 2) |
+| [0005](0005-ai-and-agent-exposure.md) | AI and agent exposure | Accepted | Optional, permission-controlled, off by default | Ability metadata (Phase 6); disclosures (Phase 7) |
+| [0006](0006-release-packaging.md) | Release packaging | Accepted | Clean-checkout zip build; no dev files shipped | Release-branch question, LICENSE and readme.txt (Phase 5) |
+| [0007](0007-ast-v1-schema-interpretations.md) | AST v1 schema interpretations | Accepted | Publish-only structural schema; `X-Webhook-Craft-Delivery-Id` (applied to ARCHITECTURE.md §10) | Semantic validator (Phase 1); draft validator (Phase 3) |
+| [0008](0008-typed-value-representation.md) | Typed value representation | Accepted | String-keyed entry objects; strict RFC3339 | **Phase 1:** duplicate-key policy for imported JSON (prefer rejection) |
+| [0009](0009-numeric-precision-contract.md) | Numeric precision contract | Accepted | Decimal strings internally; safe-integer configuration numbers; no floats | **Phase 1:** evaluate explicit, precision-safe decimal-as-JSON-number serialization |

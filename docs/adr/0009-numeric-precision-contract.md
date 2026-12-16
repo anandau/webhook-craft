@@ -1,6 +1,6 @@
 # ADR-0009: Numeric precision contract
 
-- Status: Proposed. Phase 0 implements the value-level and schema-level parts. Needs product-owner acceptance.
+- Status: Accepted 2026-12-16 as part of the Phase 0 architectural baseline (final review of PR #10 at `70d7899`). Phase 0 implements the value-level and schema-level parts. Accepted with a clarification on decimal serialization (below).
 - Date: 2026-12-16
 - Origin: Phase 0 review finding 4.
 
@@ -44,7 +44,16 @@ Export writes exactly what was stored: integers as integers within the safe rang
 ## Implications
 
 - This is a **restriction, not an AST redesign**. Every architecture example already complies. The cost is that authors write `"0.5"` plus `type.decimal` instead of `0.5`, which the architecture already requires for money.
-- If a future receiver needs a literal fractional JSON number in the payload, it is produced by an explicit decimal-to-number transform with a documented precision policy. That would be a new transform ADR, not a relaxation of this contract.
+- The internal decimal-string representation is accepted. It does not decide how decimals appear in *outbound payloads*; see the Phase 1 requirement below.
+
+## Phase 1 requirement: decimals as JSON numbers
+
+Clarification recorded at acceptance. External APIs may require fractional numeric payloads (`"amount": 849.00`) rather than strings. Phase 1 must evaluate **explicit, precision-safe serialization of decimal values as JSON numbers**, without changing the internal representation:
+
+- The mechanism must be explicit per value, for example a node option or a dedicated transform. The default stays a JSON string.
+- The serializer writes the canonical decimal text directly as a JSON number token (`849.00` from `"849.00"`), with no PHP `float`, so no rounding. The scale is kept or set explicitly by a preceding `number.round`. Note that `json_encode()` cannot do this, because it would go through a float.
+- The design must document receiver-side precision (JavaScript and most JSON parsers read numbers as IEEE doubles), the round-trip expectations, and the tests: scale preservation, large magnitudes, negative values, no `-0`, and no exponent notation.
+- Configuration JSON stays integer-only (this ADR). The requirement concerns compiled payload output only.
 
 ## Evidence (Phase 0 tests)
 

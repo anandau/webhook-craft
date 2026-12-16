@@ -1,6 +1,6 @@
 # ADR-0006: Release packaging
 
-- Status: Proposed. The release build is Phase 5. Phase 0 defines the plan and `.distignore`.
+- Status: Accepted 2026-12-16 as part of the Phase 0 architectural baseline (final review of PR #10 at `70d7899`). The release build is Phase 5. Phase 0 defines the plan and `.distignore`. The open questions below are deferred to Phase 5.
 - Date: 2026-12-16
 
 ## Decision

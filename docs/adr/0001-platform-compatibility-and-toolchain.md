@@ -1,6 +1,6 @@
 # ADR-0001: Platform compatibility and toolchain
 
-- Status: Proposed. This toolchain is in use on the Phase 0 branch. The Phase 0 review recommends accepting the decisions listed under "Review recommendations"; they await product-owner approval. The platform floors stay provisional (ARCHITECTURE.md §2).
+- Status: Accepted 2026-12-16 as part of the Phase 0 architectural baseline (final review of PR #10 at `70d7899`). The platform floors stay **provisional** (ARCHITECTURE.md §2) and must be confirmed against the real test matrix before release. The DataViews evaluation is deferred to Phase 3.
 - Date: 2026-12-16
 
 ## Context
@@ -48,9 +48,9 @@ ARCHITECTURE.md §2 and §2.1 set provisional floors (PHP 8.1, WordPress 6.6, op
 - Domain exceptions carry stable error codes and are never echoed, so `EscapeOutput.ExceptionNotEscaped` is excluded for `src/Domain` and `src/Infrastructure/Security`.
 - WPCS 3 requires long `array()` syntax, and the code follows it.
 
-**Jest vs Vitest:** `@wordpress/scripts` 38 changed `test-unit-js` to run Vitest. The architecture specifies Jest, so we use `wp-scripts test-unit-jest` with the upstream legacy combination above. Upstream says this path is maintained but gets no new features. **Proposed: retain Jest.** There is no Vitest migration in Phase 0. A later migration would need its own ADR and approval.
+**Jest vs Vitest:** `@wordpress/scripts` 38 changed `test-unit-js` to run Vitest. The architecture specifies Jest, so we use `wp-scripts test-unit-jest` with the upstream legacy combination above. Upstream says this path is maintained but gets no new features. **Accepted: retain Jest.** There is no Vitest migration in Phase 0. A later migration would need its own ADR and approval.
 
-**DataViews:** `@wordpress/dataviews` 22.3.0 exposes a `./wp` entry for use as a WordPress script. Phase 0 does not depend on it. Whether a public `wp-dataviews` handle exists and works on the WordPress 6.6 floor must be checked in Phase 3 against a real 6.6 install. Until then, the native `@wordpress/components` fallback is the plan of record. **Proposed: defer the DataViews evaluation to Phase 3.**
+**DataViews:** `@wordpress/dataviews` 22.3.0 exposes a `./wp` entry for use as a WordPress script. Phase 0 does not depend on it. Whether a public `wp-dataviews` handle exists and works on the WordPress 6.6 floor must be checked in Phase 3 against a real 6.6 install. Until then, the native `@wordpress/components` fallback is the plan of record. **Accepted: defer the DataViews evaluation to Phase 3.**
 
 **Optional APIs:** the Abilities API (`wp_register_ability`) and the AI Client (`wp_ai_client_prompt`) are only feature-detected, with `function_exists`, for the health screen. Nothing requires them.
 
@@ -65,7 +65,7 @@ ARCHITECTURE.md §2 and §2.1 set provisional floors (PHP 8.1, WordPress 6.6, op
 
 Integer width: the plugin assumes 64-bit PHP integers for IDs (ADR-0009). 32-bit PHP is not tested.
 
-## Review recommendations (awaiting product-owner acceptance)
+## Accepted decisions
 
 1. Retain PHP 8.1 and WordPress 6.6 as the provisional minimum versions.
 2. Retain WooCommerce 9.0 as the optional integration floor. CI verifies activation with 9.0.0 on WordPress 6.6 and with the latest WooCommerce on the latest WordPress.
