@@ -59,4 +59,9 @@
 	<rule ref="WordPress.WP.AlternativeFunctions">
 		<exclude-pattern>*/tests/*</exclude-pattern>
 	</rule>
+
+	<!-- Tests use lowercase source identifiers such as "wordpress", which are IDs, not prose. -->
+	<rule ref="WordPress.WP.CapitalPDangit">
+		<exclude-pattern>*/tests/*</exclude-pattern>
+	</rule>
 </ruleset>

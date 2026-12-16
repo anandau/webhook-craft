@@ -29,10 +29,12 @@ final class TriggerDefinition implements DefinitionInterface {
 	 * @param string               $label          Translated label.
 	 * @param string               $description    Machine-stable description of the event semantics.
 	 * @param string               $source         Source integration ID, e.g. `wordpress`.
-	 * @param list<string>         $provider_ids   Provider IDs in scope.
+	 * @param array                $provider_ids   Provider IDs in scope.
 	 * @param array<string, mixed> $options_schema JSON Schema for trigger options.
 	 * @param int                  $version        Implementation version.
 	 * @throws RegistryException When invalid.
+	 *
+	 * @phpstan-param list<string> $provider_ids
 	 */
 	public function __construct(
 		private readonly string $id,

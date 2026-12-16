@@ -24,13 +24,16 @@ final class TransformerDefinition implements DefinitionInterface {
 	 * @param string                     $label           Translated label.
 	 * @param string                     $description     Machine-stable description.
 	 * @param string                     $category        Category ID, e.g. `text`.
-	 * @param list<ValueType>            $accepted_types  Accepted input types.
-	 * @param list<ValueType>            $output_types    Possible output types.
+	 * @param array                      $accepted_types  Accepted input types.
+	 * @param array                      $output_types    Possible output types.
 	 * @param array<string, mixed>       $options_schema  JSON Schema for options.
 	 * @param bool                       $accepts_missing Whether missing input is passed to the transformer.
 	 * @param list<array<string, mixed>> $examples        Synthetic examples only.
 	 * @param int                        $version         Implementation version.
 	 * @throws RegistryException When invalid.
+	 *
+	 * @phpstan-param list<ValueType> $accepted_types
+	 * @phpstan-param list<ValueType> $output_types
 	 */
 	public function __construct(
 		private readonly string $id,

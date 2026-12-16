@@ -31,9 +31,11 @@ final class ProviderDefinition implements DefinitionInterface {
 	 *
 	 * @param string                $id      Stable provider ID, e.g. `order` (single segment).
 	 * @param string                $label   Translated label.
-	 * @param list<FieldDefinition> $fields  Root fields.
+	 * @param array                 $fields  Root fields.
 	 * @param int                   $version Implementation version.
 	 * @throws RegistryException When invalid.
+	 *
+	 * @phpstan-param list<FieldDefinition> $fields
 	 */
 	public function __construct(
 		private readonly string $id,

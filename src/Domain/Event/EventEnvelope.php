@@ -50,12 +50,14 @@ final class EventEnvelope {
 	 * @param string                   $event_id       Lowercase UUID.
 	 * @param string                   $trigger_id     Stable trigger ID.
 	 * @param DateTimeImmutable        $occurred_at    Occurrence time; must have a zero UTC offset.
-	 * @param list<EntityReference>    $entities       Source entity references.
+	 * @param array                    $entities       Source entity references.
 	 * @param array<string, DataValue> $context        Small typed scalar context.
 	 * @param string|null              $dedupe_key     Adapter-provided occurrence identity, if any.
 	 * @param string|null              $correlation_id Correlation ID (lowercase UUID), if any.
 	 * @param bool                     $is_sample      Whether this is a preview sample.
 	 * @throws InvalidArgumentException When invalid.
+	 *
+	 * @phpstan-param list<EntityReference> $entities
 	 */
 	public function __construct(
 		public readonly string $event_id,

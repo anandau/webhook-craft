@@ -87,8 +87,10 @@ final class DefinitionGuard {
 	/**
 	 * Serializes a list of value types.
 	 *
-	 * @param list<ValueType> $types Types.
+	 * @param array $types Types.
 	 * @return list<string>
+	 *
+	 * @phpstan-param list<ValueType> $types
 	 */
 	public static function type_names( array $types ): array {
 		return array_map( static fn ( ValueType $type ): string => $type->value, $types );

@@ -38,7 +38,9 @@ final class Registry {
 	/**
 	 * Constructor.
 	 *
-	 * @param class-string<T> $accepts Interface every entry must implement.
+	 * @param string $accepts Interface every entry must implement.
+	 *
+	 * @phpstan-param class-string<T> $accepts
 	 */
 	public function __construct( private readonly string $accepts ) {
 	}
