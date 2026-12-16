@@ -49,17 +49,7 @@ jobs:
           extensions: mbstring, sodium, json, tokenizer
           coverage: none
           tools: composer:v2
-      # composer.lock is not yet committed (no local PHP was available in Phase 0; see
-      # docs/IMPLEMENTATION_STATUS.md). The floor job publishes the resolved lock for review.
-      - run: composer update --no-interaction --no-progress --prefer-dist
-        if: hashFiles('composer.lock') == ''
       - run: composer install --no-interaction --no-progress --prefer-dist
-        if: hashFiles('composer.lock') != ''
-      - uses: actions/upload-artifact@v4
-        if: matrix.php == '8.1' && hashFiles('composer.lock') != ''
-        with:
-          name: composer-lock
-          path: composer.lock
       - run: composer lint:php
       - run: composer analyse
       - run: composer test:php
@@ -97,7 +87,7 @@ jobs:
           coverage: none
       - run: npm ci
       - run: npm run build
-      - run: composer update --no-dev --no-interaction --no-progress --prefer-dist
+      - run: composer install --no-dev --no-interaction --no-progress --prefer-dist
       - name: Select WordPress and PHP versions
         run: |
           echo '{"core": ${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}, "phpVersion": "${{ matrix.php }}"}' > .wp-env.override.json

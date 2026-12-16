@@ -17,8 +17,8 @@ ARCHITECTURE.md §2 and §2.1 set provisional floors (PHP 8.1, WordPress 6.6, op
 |---|---|---|
 | Node.js | 22.22.3 | `@wordpress/scripts` 38 requires `^22.22.2 \|\| ^24.15.0 \|\| >=26` |
 | npm | 10.9.8 | |
-| PHP / Composer | **not installed** | PHP checks did not run locally; see IMPLEMENTATION_STATUS |
-| Docker | **not installed** | wp-env activation checks did not run locally |
+| PHP / Composer | **not installed** | PHP checks run in CI (PHP 8.1 and 8.4); `composer.lock` was resolved there |
+| Docker | **not installed** | wp-env activation checks run in CI |
 
 **npm packages, pinned exactly (package-lock.json committed):**
 
