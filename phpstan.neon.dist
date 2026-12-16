@@ -14,7 +14,7 @@ parameters:
 		-
 			identifier: argument.type
 			path: tests/Unit/Domain/Data/DataValueTest.php
-			count: 2
+			count: 1
 		-
 			identifier: argument.type
 			path: tests/Unit/Domain/Event/EventEnvelopeTest.php

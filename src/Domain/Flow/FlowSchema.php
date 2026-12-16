@@ -43,6 +43,14 @@ final class FlowSchema {
 	public const DEFAULT_TIMEOUT_SECONDS = 15;
 
 	/**
+	 * Largest magnitude of a JSON number in configuration (ADR-0009): the JavaScript safe
+	 * integer range, so definitions round-trip losslessly through the admin UI. Fractional
+	 * configuration numbers are not allowed; use decimal strings with `type.decimal`.
+	 */
+	public const MAX_SAFE_JSON_INTEGER = 9007199254740991;
+	public const MIN_SAFE_JSON_INTEGER = -9007199254740991;
+
+	/**
 	 * Object keys rejected everywhere to prevent prototype pollution in JavaScript consumers.
 	 */
 	public const RESERVED_KEYS = array( '__proto__', 'constructor', 'prototype' );

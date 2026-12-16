@@ -31,7 +31,7 @@ final class StableId {
 	 */
 	public static function is_namespaced( string $id ): bool {
 		return strlen( $id ) <= self::MAX_LENGTH
-			&& 1 === preg_match( '/^' . self::SEGMENT . '(\.' . self::SEGMENT . ')+$/', $id );
+			&& 1 === preg_match( '/^' . self::SEGMENT . '(\.' . self::SEGMENT . ')+\z/', $id );
 	}
 
 	/**
@@ -41,6 +41,6 @@ final class StableId {
 	 */
 	public static function is_simple( string $id ): bool {
 		return strlen( $id ) <= self::MAX_LENGTH
-			&& 1 === preg_match( '/^' . self::SEGMENT . '$/', $id );
+			&& 1 === preg_match( '/^' . self::SEGMENT . '\z/', $id );
 	}
 }
