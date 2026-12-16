@@ -112,6 +112,8 @@ jobs:
             # wp-env consumes a bare --version flag, so install the pinned release package by URL.
             npx wp-env run cli wp plugin install "https://downloads.wordpress.org/plugin/woocommerce.${{ matrix.woocommerce }}.zip" --activate
           fi
+          # Older WooCommerce releases redirect the first admin request to the setup wizard.
+          npx wp-env run cli wp transient delete _wc_activation_redirect || true
       - name: Activate, verify, deactivate, reactivate
         run: |
           npx wp-env run cli wp plugin deactivate webhook-craft || true
@@ -128,10 +130,15 @@ jobs:
           curl -sf -c jar -b 'wordpress_test_cookie=WP+Cookie+check' \
             --data-urlencode 'log=admin' --data-urlencode 'pwd=password' \
             --data-urlencode 'testcookie=1' -o /dev/null "$base/wp-login.php"
-          curl -sf -b jar "$base/wp-admin/admin.php?page=webhook-craft" -o page.html
-          grep -q 'id="webhook-craft-admin-root"' page.html
-          grep -q 'assets/build/index.js' page.html
-          grep -q 'window.webhookCraftBoot' page.html
+          status=$(curl -s -b jar -o page.html -w '%{http_code}' "$base/wp-admin/admin.php?page=webhook-craft")
+          echo "Plugin screen HTTP status: $status"
+          if [ "$status" != "200" ]; then
+            echo "::error::Plugin screen returned HTTP $status"
+            exit 1
+          fi
+          grep -q 'id="webhook-craft-admin-root"' page.html || { echo "::error::Missing: id=webhook-craft-admin-root"; exit 1; }
+          grep -q 'assets/build/index.js' page.html || { echo "::error::Missing: assets/build/index.js"; exit 1; }
+          grep -q 'window.webhookCraftBoot' page.html || { echo "::error::Missing: window.webhookCraftBoot"; exit 1; }
           # The bundle must not load on unrelated admin screens.
           curl -sf -b jar "$base/wp-admin/index.php" -o dashboard.html
           ! grep -q 'webhook-craft-admin-js' dashboard.html
