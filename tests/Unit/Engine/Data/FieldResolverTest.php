@@ -153,6 +153,19 @@ final class FieldResolverTest extends TestCase {
 		$this->assert_fails( 'webhook_craft_provider_unavailable', fn () => $this->resolve( $unsupported, 'order.number' ) );
 	}
 
+	public function test_provider_exceptions_become_one_safe_code(): void {
+		$failing = new PilotCatalog( true, array(), array(), true );
+
+		try {
+			$this->resolve( $failing, 'order.number' );
+			self::fail( 'Provider failure was not reported.' );
+		} catch ( EvaluationException $e ) {
+			self::assertSame( 'webhook_craft_provider_failed', $e->getMessage() );
+			self::assertStringNotContainsString( '9876543210', $e->getMessage() );
+			self::assertInstanceOf( \RuntimeException::class, $e->getPrevious(), 'The cause stays attached for diagnostics.' );
+		}
+	}
+
 	public function test_fields_outside_the_trigger_providers_are_unavailable(): void {
 		$pilot = new PilotCatalog();
 

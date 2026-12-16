@@ -14,6 +14,7 @@
 | D10 | Free/Pro separation later; no execution metering in plugin | Commercial hypothesis; not final pricing |
 | D11 | Versioned AST v1 publish schema; typed values (entry-list objects, strict RFC3339); numeric precision contract | Accepted (ADR-0007, ADR-0008, ADR-0009); Phase 1 duplicate-key policy and decimal-as-number serialization pending |
 | D12 | Delivery identifier header `X-Webhook-Craft-Delivery-Id` (replaces legacy `X-Payload-Engine-Delivery-Id`) | Accepted (ADR-0007); ARCHITECTURE.md §10 updated |
+| D13 | Phase 1 is delivered in reviewed checkpoints 1A, 1B and 1C (`docs/PHASE_1_PLAN.md`); strict JSON decoding, validation architecture and decimal-number serialization in ADR-0010 to ADR-0012 | Proposed with checkpoint 1A; awaiting review |
 
 ## Open decisions and blockers
 - Private repository `anandau/webhook-craft` initialized and V2 documentation committed. Development issues #1–#9 created. Phase 0 (foundation, issue #1) was completed and accepted on 2026-12-16 through PR #10; ADR-0001 to ADR-0009 form the accepted architectural baseline (`docs/adr/README.md`). Phase 1 has not started.

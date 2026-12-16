@@ -1,9 +1,12 @@
 # Implementation status
 
-Status (16 December 2026): **Phase 0 is complete and accepted.** The independent review of PR #10 at `70d7899` approved it after findings 1–8 were corrected, and PR #10 merges it into `main`. ADR-0001 to ADR-0009 are accepted as the architectural baseline. Every check (JS, PHP on 8.1 and 8.4, and WordPress activation with and without WooCommerce, including the unauthorized-user check) passes in GitHub Actions. Nothing is deployed. **Phase 1 has not started** and needs separate authorization.
+Status (16 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is implemented on `feature/phase-1-core-engine` and awaits independent review in draft PR #11.** Checkpoints 1B and 1C have not started. Nothing is merged or deployed.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
-- [ ] Phase 1: Core engine
+- [ ] Phase 1: Core engine (plan: `docs/PHASE_1_PLAN.md`)
+  - [ ] 1A: data resolution, validation, strict JSON, serialization, evaluation context (implemented, **review pending**, PR #11)
+  - [ ] 1B: transformers, templates, conditions (not started)
+  - [ ] 1C: payload compilation, iteration, trace, end-to-end fixture (not started)
 - [ ] Phase 2: Durable standalone vertical slice
 - [ ] Phase 3: React admin
 - [ ] Phase 4: WooCommerce pilot
@@ -11,6 +14,33 @@ Status (16 December 2026): **Phase 0 is complete and accepted.** The independent
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
+
+## Phase 1, checkpoint 1A: what exists
+
+| Area | Delivered |
+|---|---|
+| Data resolution | `Domain\Contracts\DataProviderInterface` (`definition`, `supports`, `resolve`); `Domain\Data\ResolutionContext` (event and per-event memo); `Engine\Data\FieldReference` (root, `item.<field>`, `index`; nothing else); `Scope` (root or innermost element); `FieldResolver`: registry lookup, trigger provider scoping, contextual availability (`supports`), declared type and nullability checks, missing preserved, per-event memoization, one budget operation per resolution, sensitivity propagation, value-free trace entries; provider exceptions become `webhook_craft_provider_failed` with the cause attached. |
+| Catalog | `Engine\Catalog\EngineCatalog` over four frozen registries (checked kind) and `FieldCatalog` (unique field IDs; provider IDs `item`/`index` reserved). |
+| Strict JSON decoding | `Engine\Json\StrictJsonDecoder` (ADR-0011): own bounded parser; duplicate keys rejected at any depth; numeric-string keys kept; `{}`/`[]` distinct; invalid UTF-8, BOM, lone surrogates and control characters rejected; integers only (no fraction, exponent, `-0` or out-of-range); byte, depth and value-count limits; stable codes with byte offsets. |
+| Typed serialization | `Engine\Json\JsonSerializer` (ADR-0008): writes from ordered entries without `json_encode`; empty containers, key order and numeric keys kept; exact integers; decimals and datetimes as strings; RFC 8259 escaping plus U+2028/2029; rejects missing, invalid UTF-8, excess depth and bytes (512 KiB payload, 256 KiB configuration). |
+| Validation | `Engine\Validation\FlowValidator` (ADR-0012): every v1 schema rule plus semantic rules (registered trigger, transformer and operator IDs; option schemas and `validate_options`; static type compatibility for transforms and operands; duplicate and reserved keys at any depth; reference validity and scope; template grammar; node, depth, transform, entry, condition and size limits; numeric contract; missing-value policy constraints). Ordered, path-addressed, value-free errors, capped at 50. |
+| Option schemas | `Domain\Registry\OptionSchema`: closed JSON Schema subset, enforced when trigger and transformer definitions are created. |
+| Templates | `Engine\Payload\TemplateParser`: grammar only (`{{ref}}`, `\{{` escape, unclosed tokens rejected). Interpolation is 1B. |
+| Evaluation context | `Engine\Evaluation\EvaluationContext` (clock read once and frozen, validated locale, timezone, highest sensitivity seen), `EvaluationBudget` (5,000 operations, depth 32, 500 elements per collection), `EvaluationException` (code and JSON Pointer), bounded value-free `EvaluationTrace`. |
+| Plan and ADRs | `docs/PHASE_1_PLAN.md` (checkpoints, acceptance criteria, transformer matrix); ADR-0010 (decimals as JSON numbers, proposed design, no AST change), ADR-0011 (strict decoding), ADR-0012 (validation architecture). All three are **Proposed**. |
+
+Not in 1A, deliberately: transformer implementations, template interpolation, condition evaluation (1B); payload compilation, map/filter iteration, missing-value policy execution, redacted traces, the end-to-end fixture (1C); real WordPress/WooCommerce providers and triggers, REST, UI, persistence, queue, transport and AI (later phases). In tests, transformers and operators are stubs that carry definitions only.
+
+### Checkpoint 1A checks (GitHub Actions, PR #11)
+
+| Check | Result |
+|---|---|
+| JS lint, typecheck, Jest (50), build | ✅ |
+| PHPCS/WPCS and PHPCompatibilityWP | ✅ PHP 8.1 and 8.4 |
+| PHPStan level 8 | ✅ (one more deliberate negative-test argument is listed in `phpstan.neon.dist`) |
+| PHPUnit | ✅ see the PR description for the final count; all Phase 0 tests preserved |
+| wp-env activation matrix (3 environments, unauthorized-user check) | ✅ |
+| Local PHP | ⛔ not available on the development machine; PHP checks run in CI only |
 
 ## Phase 0: what exists
 
@@ -65,9 +95,9 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Phase 1 considerations (required at Phase 0 acceptance)
 
-1. **Decimal serialization as JSON numbers (ADR-0009).** The internal decimal-string representation is accepted. Phase 1 must evaluate an explicit, precision-safe way to emit a decimal as a JSON number for receivers that require fractional numbers: opt-in per value, the canonical decimal text written directly as a number token, never through a PHP `float`, with documented receiver-precision caveats and tests.
-2. **Duplicate-key policy for imported JSON (ADR-0008).** Phase 1 must set a deliberate policy, preferably **rejecting** repeated keys at any depth with a stable error code, instead of the silent last-wins behaviour of `ext/json` and `JSON.parse`. This needs a duplicate-detecting check before decoding.
-3. Carried forward by design: the PHP semantic validator (duplicate object-node keys, totals and depth, scopes, registered IDs, number lexical form such as `1.0` or `1e3`) and the serializer that follows ADR-0008.
+1. **Decimal serialization as JSON numbers (ADR-0009):** evaluated in checkpoint 1A. ADR-0010 proposes an opt-in `number.to_json_number` output type written as exact digits; the default stays strings. **Awaiting product-owner acceptance**; no AST change has been made.
+2. **Duplicate-key policy for imported JSON (ADR-0008):** implemented in checkpoint 1A. The strict decoder (ADR-0011) rejects repeated keys at any depth with `webhook_craft_json_duplicate_key` and a byte offset. ADR-0011 is proposed for acceptance.
+3. **PHP semantic validator:** implemented in checkpoint 1A (ADR-0012). The serializer that follows ADR-0008 is implemented; payload compilation is 1C.
 
 ## Open issues and release blockers
 
@@ -78,4 +108,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phase 1 (core engine) is **not started** and awaits explicit authorization. It covers: resolver with fake providers, AST semantic validator, compiler, template interpolation, condition evaluator, the base transformers needed for §16 A (`text.trim`, `text.default`, `phone.normalize` via a maintained libphonenumber port, which needs a dependency ADR, and `collection.join`), the two considerations above, and a fixture test that compiles `order-pilot.v1.json` with `order-1042.synthetic.json` into exactly `order-pilot.payload.json`.
+Checkpoint 1B (transformers, template interpolation, conditions) starts only after checkpoint 1A is reviewed and accepted, followed by 1C (payload compilation, iteration, trace and the end-to-end fixture `order-pilot.v1.json` + `order-1042.synthetic.json` → `order-pilot.payload.json`). See `docs/PHASE_1_PLAN.md`.

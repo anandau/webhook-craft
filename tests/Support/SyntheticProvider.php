@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Tests\Support;
 
+use RuntimeException;
 use WPVibes\WebhookCraft\Domain\Contracts\DataProviderInterface;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\ResolutionContext;
@@ -34,11 +35,13 @@ final class SyntheticProvider implements DataProviderInterface {
 	 * @param ProviderDefinition       $definition Definition.
 	 * @param array<string, DataValue> $values     Values by field ID.
 	 * @param bool                     $supported  Whether the provider supports events.
+	 * @param bool                     $fails      Whether resolve() throws a platform-style error.
 	 */
 	public function __construct(
 		private readonly ProviderDefinition $definition,
 		private readonly array $values,
-		private readonly bool $supported = true
+		private readonly bool $supported = true,
+		private readonly bool $fails = false
 	) {
 	}
 
@@ -63,9 +66,14 @@ final class SyntheticProvider implements DataProviderInterface {
 	 *
 	 * @param string            $field_id Field ID.
 	 * @param ResolutionContext $context  Context.
+	 * @throws RuntimeException When configured to fail.
 	 */
 	public function resolve( string $field_id, ResolutionContext $context ): DataValue {
 		$this->calls[ $field_id ] = ( $this->calls[ $field_id ] ?? 0 ) + 1;
+
+		if ( $this->fails ) {
+			throw new RuntimeException( 'Platform error for customer 9876543210' );
+		}
 
 		return $this->values[ $field_id ] ?? DataValue::missing();
 	}

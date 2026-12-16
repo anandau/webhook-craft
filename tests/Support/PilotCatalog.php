@@ -63,13 +63,14 @@ final class PilotCatalog {
 	 * @param bool                             $order_supported    Whether the order provider supports events.
 	 * @param array<string, DataValue>         $overrides          Replacement values by field ID.
 	 * @param array<int, TransformerInterface> $extra_transformers Additional transformers.
+	 * @param bool                             $order_fails        Whether the order provider throws.
 	 */
-	public function __construct( bool $order_supported = true, array $overrides = array(), array $extra_transformers = array() ) {
+	public function __construct( bool $order_supported = true, array $overrides = array(), array $extra_transformers = array(), bool $order_fails = false ) {
 		$values = array_merge( self::sample_values(), $overrides );
 
 		$this->providers = array(
 			'event' => new SyntheticProvider( self::event_definition(), self::only( $values, 'event.' ) ),
-			'order' => new SyntheticProvider( self::order_definition(), self::only( $values, 'order.' ), $order_supported ),
+			'order' => new SyntheticProvider( self::order_definition(), self::only( $values, 'order.' ), $order_supported, $order_fails ),
 			'post'  => new SyntheticProvider( self::post_definition(), array() ),
 		);
 
