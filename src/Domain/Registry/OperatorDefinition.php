@@ -20,11 +20,11 @@ final class OperatorDefinition implements DefinitionInterface {
 	/**
 	 * Constructor.
 	 *
-	 * @param string          $id             Stable single-segment ID, e.g. `not_equals`.
-	 * @param string          $label          Translated label.
-	 * @param array           $operand_types  Accepted left operand types.
-	 * @param bool            $requires_right Whether a right operand is required.
-	 * @param int             $version        Implementation version.
+	 * @param string $id             Stable single-segment ID, e.g. `not_equals`.
+	 * @param string $label          Translated label.
+	 * @param array  $operand_types  Accepted left operand types.
+	 * @param bool   $requires_right Whether a right operand is required.
+	 * @param int    $version        Implementation version.
 	 * @throws RegistryException When invalid.
 	 *
 	 * @phpstan-param list<ValueType> $operand_types
