@@ -109,7 +109,8 @@ jobs:
           if [ "${{ matrix.woocommerce }}" = "latest" ]; then
             npx wp-env run cli wp plugin install woocommerce --activate
           else
-            npx wp-env run cli wp plugin install woocommerce --version=${{ matrix.woocommerce }} --activate
+            # wp-env consumes a bare --version flag, so install the pinned release package by URL.
+            npx wp-env run cli wp plugin install "https://downloads.wordpress.org/plugin/woocommerce.${{ matrix.woocommerce }}.zip" --activate
           fi
       - name: Activate, verify, deactivate, reactivate
         run: |
