@@ -16,6 +16,8 @@ use WPVibes\WebhookCraft\Domain\Data\ValueType;
  */
 final class DefinitionGuard {
 
+	public const MAX_LABEL_CHARACTERS = 191;
+
 	/**
 	 * Asserts a namespaced stable ID.
 	 *
@@ -41,13 +43,22 @@ final class DefinitionGuard {
 	}
 
 	/**
-	 * Asserts a non-empty, bounded label.
+	 * Asserts a non-empty, valid UTF-8 label of at most MAX_LABEL_CHARACTERS code points.
+	 *
+	 * Counts code points with PCRE, which is always part of PHP, so the runtime does not
+	 * depend on the optional mbstring extension (ADR-0001).
 	 *
 	 * @param string $label Label.
-	 * @throws RegistryException When empty or too long.
+	 * @throws RegistryException When empty, too long or not valid UTF-8.
 	 */
 	public static function label( string $label ): void {
-		if ( '' === trim( $label ) || mb_strlen( $label ) > 191 ) {
+		if ( '' === trim( $label ) ) {
+			throw RegistryException::because( 'webhook_craft_invalid_label' );
+		}
+
+		// Returns false for invalid UTF-8 under the u modifier.
+		$characters = preg_match_all( '/./su', $label );
+		if ( false === $characters || $characters > self::MAX_LABEL_CHARACTERS ) {
 			throw RegistryException::because( 'webhook_craft_invalid_label' );
 		}
 	}

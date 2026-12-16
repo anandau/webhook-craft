@@ -44,6 +44,12 @@ final class CoreBoundaryTest extends TestCase {
 		'eval(',
 	);
 
+	/**
+	 * Functions and classes from PHP extensions that a WordPress host may lack (ADR-0001).
+	 * PCRE, JSON, date and SPL are always part of PHP 8.1. Sodium is only feature-detected.
+	 */
+	private const OPTIONAL_EXTENSION_SYMBOLS = '/^(mb_|iconv|grapheme_|idn_to_|gmp_|ctype_|bc(add|sub|mul|div|mod|pow|powmod|sqrt|comp|scale)$|Normalizer$|NumberFormatter$|IntlDateFormatter$|Collator$|Transliterator$)/i';
+
 	public function test_domain_has_no_platform_dependencies(): void {
 		$files = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( self::ROOT . '/src/Domain' ) );
 		$count = 0;
@@ -78,6 +84,33 @@ final class CoreBoundaryTest extends TestCase {
 		self::assertSame( FlowSchema::MIN_ATTEMPTS, $defs['delivery']['properties']['max_attempts']['minimum'] );
 		self::assertSame( FlowSchema::MAX_TIMEOUT_SECONDS, $defs['destination']['properties']['timeout_seconds']['maximum'] );
 		self::assertSame( FlowSchema::RESERVED_KEYS, $defs['objectKey']['not']['enum'] );
+		self::assertSame( FlowSchema::RESERVED_KEYS, $defs['jsonKey']['not']['enum'] );
+		self::assertSame( FlowSchema::MAX_SAFE_JSON_INTEGER, $defs['jsonValue']['maximum'] );
+		self::assertSame( FlowSchema::MIN_SAFE_JSON_INTEGER, $defs['jsonValue']['minimum'] );
+		self::assertSame( 1, $defs['conditionGroup']['properties']['children']['minItems'] );
+		self::assertNotContains( 'number', $defs['jsonValue']['type'], 'Configuration numbers are integers only.' );
+	}
+
+	public function test_runtime_code_does_not_require_optional_extensions(): void {
+		$paths = array( self::ROOT . '/webhook-craft.php' );
+		$files = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( self::ROOT . '/src' ) );
+		foreach ( $files as $file ) {
+			if ( $file->isFile() && 'php' === $file->getExtension() ) {
+				$paths[] = $file->getPathname();
+			}
+		}
+
+		foreach ( $paths as $path ) {
+			foreach ( token_get_all( (string) file_get_contents( $path ) ) as $token ) {
+				if ( ! is_array( $token ) || T_STRING !== $token[0] ) {
+					continue;
+				}
+
+				self::assertDoesNotMatchRegularExpression( self::OPTIONAL_EXTENSION_SYMBOLS, $token[1], basename( $path ) . ' uses an optional extension symbol: ' . $token[1] );
+			}
+		}
+
+		self::assertGreaterThan( 20, count( $paths ) );
 	}
 
 	public function test_fixtures_preserve_object_versus_list_and_exact_types(): void {

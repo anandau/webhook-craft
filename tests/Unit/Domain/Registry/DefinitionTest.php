@@ -14,6 +14,7 @@ use PHPUnit\Framework\TestCase;
 use WPVibes\WebhookCraft\Domain\Data\FieldDefinition;
 use WPVibes\WebhookCraft\Domain\Data\Sensitivity;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
+use WPVibes\WebhookCraft\Domain\Registry\DefinitionGuard;
 use WPVibes\WebhookCraft\Domain\Registry\OperatorDefinition;
 use WPVibes\WebhookCraft\Domain\Registry\ProviderDefinition;
 use WPVibes\WebhookCraft\Domain\Registry\RegistryException;
@@ -42,6 +43,7 @@ final class DefinitionTest extends TestCase {
 		yield 'hyphen' => array( 'text.strip-html', false );
 		yield 'call syntax' => array( 'text.trim()', false );
 		yield 'too long' => array( 'a.' . str_repeat( 'b', 99 ), false );
+		yield 'trailing newline' => array( "text.trim\n", false );
 	}
 
 	#[DataProvider( 'namespaced_ids' )]
@@ -53,6 +55,7 @@ final class DefinitionTest extends TestCase {
 		self::assertTrue( StableId::is_simple( 'not_equals' ) );
 		self::assertFalse( StableId::is_simple( 'text.trim' ) );
 		self::assertFalse( StableId::is_simple( '' ) );
+		self::assertFalse( StableId::is_simple( "equals\n" ), 'A trailing newline must not pass the anchor.' );
 	}
 
 	public function test_provider_rejects_fields_outside_its_namespace(): void {
@@ -124,5 +127,24 @@ final class DefinitionTest extends TestCase {
 	public function test_labels_must_not_be_blank(): void {
 		$this->expectExceptionObject( RegistryException::because( 'webhook_craft_invalid_label' ) );
 		new OperatorDefinition( 'equals', '   ', array( ValueType::STRING ), true );
+	}
+
+	public function test_label_length_counts_code_points_without_mbstring(): void {
+		$limit = DefinitionGuard::MAX_LABEL_CHARACTERS;
+
+		// 191 two-byte characters (382 bytes) are within the limit.
+		$operator = new OperatorDefinition( 'equals', str_repeat( 'é', $limit ), array( ValueType::STRING ), true );
+		self::assertSame( str_repeat( 'é', $limit ), $operator->to_array()['label'] );
+
+		// Four-byte characters count once each.
+		new OperatorDefinition( 'equals', str_repeat( '😀', $limit ), array( ValueType::STRING ), true );
+
+		$this->expectExceptionObject( RegistryException::because( 'webhook_craft_invalid_label' ) );
+		new OperatorDefinition( 'equals', str_repeat( 'é', $limit + 1 ), array( ValueType::STRING ), true );
+	}
+
+	public function test_labels_must_be_valid_utf8(): void {
+		$this->expectExceptionObject( RegistryException::because( 'webhook_craft_invalid_label' ) );
+		new OperatorDefinition( 'equals', "Equals \xC3\x28", array( ValueType::STRING ), true );
 	}
 }
