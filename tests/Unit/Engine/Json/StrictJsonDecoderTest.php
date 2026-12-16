@@ -217,7 +217,7 @@ final class StrictJsonDecoderTest extends TestCase {
 	public function test_configuration_limits_reject_oversized_input(): void {
 		// The decoder's byte limit is the 1 MiB raw-input guard; the 256 KiB limit applies to
 		// the canonical form in FlowValidator.
-		self::assertSame( 262144, strlen( (string) $this->decode( '"' . str_repeat( 'a', 262144 ) . '"' )->raw() ) );
+		self::assertSame( str_repeat( 'a', 262144 ), $this->decode( '"' . str_repeat( 'a', 262144 ) . '"' )->raw() );
 		$this->assert_rejected( '"' . str_repeat( 'a', 1048575 ) . '"', 'webhook_craft_json_too_large', 0 );
 		$this->assert_rejected( str_repeat( '[', 65 ) . str_repeat( ']', 65 ), 'webhook_craft_json_too_deep' );
 		self::assertSame( ValueType::LIST, $this->decode( str_repeat( '[', 64 ) . str_repeat( ']', 64 ) )->type() );
