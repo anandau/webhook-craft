@@ -6,7 +6,9 @@ A WPVibes product. An AI-ready, WordPress-native outbound webhook builder and da
 
 ## Development
 
-The V2 specification is the source of truth. Import and review the complete development package before beginning Phase 0. Start with `START_HERE.md`, `AGENTS.md`, `ARCHITECTURE.md`, and the documents in `docs/` once committed.
+The V2 specification is the source of truth. The complete V2 development package is committed. Start with `START_HERE.md`, `AGENTS.md`, `ARCHITECTURE.md`, and the documents in `docs/`.
+
+First implementation task: [Phase 0 — Project foundation](https://github.com/anandau/webhook-craft/issues/1). The [development backlog](https://github.com/anandau/webhook-craft/issues) tracks Phases 0–8. Later phases require separate review and authorization.
 
 Implementation is milestone-based. Use a separate branch and pull request for each authorized phase. Record actual test results and blockers; do not deploy, publish, or send live webhooks without explicit approval.
 
