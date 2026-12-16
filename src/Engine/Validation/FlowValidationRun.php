@@ -1,0 +1,1182 @@
+<?php
+/**
+ * One flow validation pass.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Engine\Validation;
+
+use Exception;
+use InvalidArgumentException;
+use WPVibes\WebhookCraft\Domain\Data\DataValue;
+use WPVibes\WebhookCraft\Domain\Data\Path;
+use WPVibes\WebhookCraft\Domain\Data\ValueType;
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
+use WPVibes\WebhookCraft\Domain\Registry\OptionSchema;
+use WPVibes\WebhookCraft\Domain\Registry\StableId;
+use WPVibes\WebhookCraft\Domain\Registry\TriggerDefinition;
+use WPVibes\WebhookCraft\Domain\Validation\ValidationError;
+use WPVibes\WebhookCraft\Domain\Validation\ValidationResult;
+use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
+use WPVibes\WebhookCraft\Engine\Data\FieldReference;
+use WPVibes\WebhookCraft\Engine\Json\JsonEncodeException;
+use WPVibes\WebhookCraft\Engine\Json\JsonSerializer;
+use WPVibes\WebhookCraft\Engine\Payload\TemplateParser;
+
+/**
+ * Stateful traversal behind FlowValidator. One instance validates one definition.
+ *
+ * @internal
+ */
+final class FlowValidationRun {
+
+	private const NODE_MEMBERS = array(
+		'literal'  => array( 'value' ),
+		'field'    => array( 'ref' ),
+		'template' => array( 'template' ),
+		'object'   => array( 'entries' ),
+		'array'    => array( 'items' ),
+		'map'      => array( 'source', 'body' ),
+		'filter'   => array( 'source', 'condition' ),
+	);
+
+	private const NODE_COMMON = array( 'transforms', 'on_missing', 'default_value' );
+
+	private const MISSING_POLICIES      = array( 'error', 'null', 'omit', 'default' );
+	private const FLOW_MISSING_POLICIES = array( 'error', 'null' );
+	private const METHODS               = array( 'POST', 'PUT', 'PATCH', 'DELETE', 'GET' );
+	private const BODY_FORMATS          = array( 'json', 'form', 'text', 'none' );
+	private const AUTHENTICATION_TYPES  = array( 'none', 'bearer', 'basic', 'api_key_header' );
+	private const RETRY_MODES           = array( 'safe_only', 'at_least_once' );
+	private const CONDITION_MODES       = array( 'all', 'any' );
+
+	private const URL_PATTERN         = '/^https:\/\/[^\s#]+\z/';
+	private const HEADER_NAME_PATTERN = "/^[!#$%&'*+.^_`|~0-9A-Za-z-]+\\z/";
+	private const ERROR_CODE_PATTERN  = '/^webhook_craft_[a-z0-9_]+\z/';
+
+	/**
+	 * Collected errors.
+	 *
+	 * @var list<ValidationError>
+	 */
+	private array $errors = array();
+
+	/**
+	 * Whether the error limit was reached.
+	 *
+	 * @var bool
+	 */
+	private bool $overflow = false;
+
+	/**
+	 * Nodes seen.
+	 *
+	 * @var int
+	 */
+	private int $nodes = 0;
+
+	/**
+	 * Condition rules seen.
+	 *
+	 * @var int
+	 */
+	private int $rules = 0;
+
+	/**
+	 * The flow's trigger, when registered.
+	 *
+	 * @var TriggerDefinition|null
+	 */
+	private ?TriggerDefinition $trigger = null;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param EngineCatalog $catalog Catalog.
+	 */
+	public function __construct( private readonly EngineCatalog $catalog ) {
+	}
+
+	/**
+	 * Validates a definition.
+	 *
+	 * @param DataValue $definition Definition.
+	 */
+	public function run( DataValue $definition ): ValidationResult {
+		try {
+			JsonSerializer::for_configuration()->serialize( $definition );
+		} catch ( JsonEncodeException $e ) {
+			$code           = 'webhook_craft_json_too_large' === $e->getMessage() ? 'webhook_craft_config_too_large' : $e->getMessage();
+			$this->errors[] = new ValidationError( $code, $e->pointer );
+
+			return new ValidationResult( $this->errors );
+		}
+
+		$root = Path::root();
+
+		$members = $this->members(
+			$definition,
+			$root,
+			array( 'schema_version', 'trigger', 'conditions', 'payload', 'destination', 'delivery' ),
+			array()
+		);
+
+		if ( null === $members ) {
+			return new ValidationResult( $this->errors );
+		}
+
+		if ( isset( $members['schema_version'] ) ) {
+			$version = $members['schema_version'];
+			if ( ValueType::INTEGER !== $version->type() || FlowSchema::CURRENT_VERSION !== $version->raw() ) {
+				$this->error( 'webhook_craft_unsupported_schema_version', $root->with( 'schema_version' ) );
+			}
+		}
+
+		if ( isset( $members['trigger'] ) ) {
+			$this->trigger_member( $members['trigger'], $root->with( 'trigger' ) );
+		}
+
+		if ( isset( $members['conditions'] ) && ValueType::NULL !== $members['conditions']->type() ) {
+			$this->group( $members['conditions'], $root->with( 'conditions' ), 1, 0, null );
+		}
+
+		if ( isset( $members['payload'] ) ) {
+			$this->node( $members['payload'], $root->with( 'payload' ), 1, null, false, false );
+		}
+
+		if ( isset( $members['destination'] ) ) {
+			$this->destination( $members['destination'], $root->with( 'destination' ) );
+		}
+
+		if ( isset( $members['delivery'] ) ) {
+			$this->delivery( $members['delivery'], $root->with( 'delivery' ) );
+		}
+
+		if ( $this->nodes > FlowSchema::MAX_NODES ) {
+			$this->error( 'webhook_craft_too_many_nodes', $root );
+		}
+
+		if ( $this->rules > FlowSchema::MAX_CONDITION_RULES ) {
+			$this->error( 'webhook_craft_too_many_condition_rules', $root );
+		}
+
+		return new ValidationResult( $this->errors );
+	}
+
+	/**
+	 * Validates the trigger member and remembers the trigger definition.
+	 *
+	 * @param DataValue $value Trigger member.
+	 * @param Path      $path  Location.
+	 */
+	private function trigger_member( DataValue $value, Path $path ): void {
+		$members = $this->members( $value, $path, array( 'id', 'options' ), array() );
+		if ( null === $members ) {
+			return;
+		}
+
+		$id = isset( $members['id'] ) ? $this->string_value( $members['id'], $path->with( 'id' ) ) : null;
+		if ( null !== $id ) {
+			if ( ! StableId::is_namespaced( $id ) ) {
+				$this->error( 'webhook_craft_invalid_identifier', $path->with( 'id' ) );
+			} else {
+				$this->trigger = $this->catalog->trigger( $id );
+				if ( null === $this->trigger ) {
+					$this->error( 'webhook_craft_unknown_trigger', $path->with( 'id' ) );
+				}
+			}
+		}
+
+		if ( isset( $members['options'] ) ) {
+			$this->options( $members['options'], $path->with( 'options' ), $this->trigger?->options_schema() );
+		}
+	}
+
+	/**
+	 * Validates one payload or operand node and infers its static type.
+	 *
+	 * @param DataValue         $node         Node.
+	 * @param Path              $path         Location.
+	 * @param int               $depth        Node depth (1 for a top-level node).
+	 * @param ElementScope|null $element      Enclosing map/filter element, or null at root.
+	 * @param bool              $object_entry Whether the node is the value of an object entry.
+	 * @param bool              $in_condition Whether the node is a condition operand.
+	 */
+	private function node( DataValue $node, Path $path, int $depth, ?ElementScope $element, bool $object_entry, bool $in_condition ): ?StaticType {
+		++$this->nodes;
+
+		if ( $depth > FlowSchema::MAX_DEPTH ) {
+			$this->error( 'webhook_craft_node_too_deep', $path );
+
+			return null;
+		}
+
+		if ( ValueType::OBJECT !== $node->type() ) {
+			$this->error( 'webhook_craft_invalid_type', $path );
+
+			return null;
+		}
+
+		$kind_value = $node->object_get( 'kind' );
+		if ( $kind_value->is_missing() ) {
+			$this->error( 'webhook_craft_required_member', $path->with( 'kind' ) );
+
+			return null;
+		}
+
+		$kind = $this->string_value( $kind_value, $path->with( 'kind' ) );
+		if ( null === $kind ) {
+			return null;
+		}
+
+		if ( ! isset( self::NODE_MEMBERS[ $kind ] ) ) {
+			$this->error( 'webhook_craft_unknown_node_kind', $path->with( 'kind' ) );
+
+			return null;
+		}
+
+		$members = $this->members( $node, $path, array_merge( array( 'kind' ), self::NODE_MEMBERS[ $kind ] ), self::NODE_COMMON );
+		if ( null === $members ) {
+			return null;
+		}
+
+		if ( $in_condition && ( 'map' === $kind || 'filter' === $kind ) ) {
+			$this->error( 'webhook_craft_collection_node_in_condition', $path );
+		}
+
+		$type = null;
+
+		if ( 'literal' === $kind && isset( $members['value'] ) ) {
+			$type = $this->json_value( $members['value'], $path->with( 'value' ), 1 );
+		} elseif ( 'field' === $kind && isset( $members['ref'] ) ) {
+			$reference = $this->string_value( $members['ref'], $path->with( 'ref' ) );
+			$type      = null === $reference ? null : $this->reference( $reference, $path->with( 'ref' ), $element );
+		} elseif ( 'template' === $kind && isset( $members['template'] ) ) {
+			$type = $this->template( $members['template'], $path->with( 'template' ), $element );
+		} elseif ( 'object' === $kind && isset( $members['entries'] ) ) {
+			$type = $this->object_node( $members['entries'], $path->with( 'entries' ), $depth, $element, $in_condition );
+		} elseif ( 'array' === $kind && isset( $members['items'] ) ) {
+			$type = $this->array_node( $members['items'], $path->with( 'items' ), $depth, $element, $in_condition );
+		} elseif ( 'map' === $kind || 'filter' === $kind ) {
+			$type = $this->collection_node( $kind, $members, $path, $depth, $element, $in_condition );
+		}
+
+		if ( isset( $members['transforms'] ) ) {
+			$type = $this->transforms( $members['transforms'], $path->with( 'transforms' ), $type );
+		}
+
+		return $this->missing_policy( $members, $path, $object_entry, $type );
+	}
+
+	/**
+	 * Validates a field reference in its scope and returns the field's static type.
+	 *
+	 * @param string            $text    Reference text.
+	 * @param Path              $path    Location.
+	 * @param ElementScope|null $element Enclosing element scope.
+	 */
+	private function reference( string $text, Path $path, ?ElementScope $element ): ?StaticType {
+		try {
+			$reference = FieldReference::parse( $text );
+		} catch ( InvalidArgumentException $e ) {
+			$this->error( 'webhook_craft_invalid_reference', $path );
+
+			return null;
+		}
+
+		if ( FieldReference::ROOT === $reference->kind ) {
+			$field = $this->catalog->fields()->field( $reference->field_id );
+			if ( null === $field ) {
+				$this->error( 'webhook_craft_unknown_field', $path );
+
+				return null;
+			}
+
+			$provider = $this->catalog->fields()->provider( $reference->field_id );
+			if ( null !== $this->trigger && null !== $provider
+				&& ! in_array( $provider->definition()->id(), $this->trigger->provider_ids(), true ) ) {
+				$this->error( 'webhook_craft_field_not_available_for_trigger', $path );
+			}
+
+			$type = new StaticType( array( $field->type() ), $field->item_schema() );
+
+			return $field->is_nullable() ? $type->with( ValueType::NULL ) : $type;
+		}
+
+		if ( null === $element ) {
+			$this->error( 'webhook_craft_reference_out_of_scope', $path );
+
+			return null;
+		}
+
+		if ( FieldReference::INDEX === $reference->kind ) {
+			return StaticType::of( ValueType::INTEGER );
+		}
+
+		if ( null === $element->item_schema ) {
+			$this->error( 'webhook_craft_item_schema_unknown', $path );
+
+			return null;
+		}
+
+		$field = $element->field( $reference->field_id );
+		if ( null === $field ) {
+			$this->error( 'webhook_craft_unknown_item_field', $path );
+
+			return null;
+		}
+
+		$type = new StaticType( array( $field->type() ), $field->item_schema() );
+
+		return $field->is_nullable() ? $type->with( ValueType::NULL ) : $type;
+	}
+
+	/**
+	 * Validates a template's grammar and references.
+	 *
+	 * @param DataValue         $value   Template member.
+	 * @param Path              $path    Location.
+	 * @param ElementScope|null $element Enclosing element scope.
+	 */
+	private function template( DataValue $value, Path $path, ?ElementScope $element ): ?StaticType {
+		$template = $this->string_value( $value, $path );
+		if ( null === $template ) {
+			return null;
+		}
+
+		if ( self::characters( $template ) > FlowSchema::MAX_TEMPLATE_CHARACTERS ) {
+			$this->error( 'webhook_craft_template_too_long', $path );
+
+			return StaticType::of( ValueType::STRING );
+		}
+
+		try {
+			$segments = TemplateParser::parse( $template );
+		} catch ( InvalidArgumentException $e ) {
+			$this->error( $e->getMessage(), $path );
+
+			return StaticType::of( ValueType::STRING );
+		}
+
+		foreach ( $segments as $segment ) {
+			if ( TemplateParser::REFERENCE !== $segment['type'] ) {
+				continue;
+			}
+
+			$type = $this->reference( $segment['value'], $path, $element );
+			if ( null !== $type && $type->only( array( ValueType::OBJECT, ValueType::LIST ) ) ) {
+				$this->error( 'webhook_craft_template_reference_not_scalar', $path );
+			}
+		}
+
+		return StaticType::of( ValueType::STRING );
+	}
+
+	/**
+	 * Validates object node entries: keys, duplicates and values.
+	 *
+	 * @param DataValue         $value        Entries member.
+	 * @param Path              $path         Location.
+	 * @param int               $depth        Depth of the object node.
+	 * @param ElementScope|null $element      Enclosing element scope.
+	 * @param bool              $in_condition Whether inside a condition operand.
+	 */
+	private function object_node( DataValue $value, Path $path, int $depth, ?ElementScope $element, bool $in_condition ): StaticType {
+		$entries = $this->list_value( $value, $path );
+		if ( null !== $entries && count( $entries ) > FlowSchema::MAX_OBJECT_ENTRIES ) {
+			$this->error( 'webhook_craft_too_many_entries', $path );
+		}
+
+		$seen = array();
+		foreach ( $entries ?? array() as $index => $entry ) {
+			$entry_path = $path->with( $index );
+			$members    = $this->members( $entry, $entry_path, array( 'key', 'value' ), array() );
+			if ( null === $members ) {
+				continue;
+			}
+
+			$key = isset( $members['key'] ) ? $this->string_value( $members['key'], $entry_path->with( 'key' ) ) : null;
+			if ( null !== $key ) {
+				if ( in_array( $key, FlowSchema::RESERVED_KEYS, true ) ) {
+					$this->error( 'webhook_craft_reserved_key', $entry_path->with( 'key' ) );
+				} elseif ( '' === $key || self::characters( $key ) > FlowSchema::MAX_KEY_CHARACTERS ) {
+					$this->error( 'webhook_craft_invalid_key', $entry_path->with( 'key' ) );
+				} elseif ( isset( $seen[ $key ] ) ) {
+					$this->error( 'webhook_craft_duplicate_key', $entry_path->with( 'key' ) );
+				}
+				$seen[ $key ] = true;
+			}
+
+			if ( isset( $members['value'] ) ) {
+				$this->node( $members['value'], $entry_path->with( 'value' ), $depth + 1, $element, true, $in_condition );
+			}
+		}
+
+		return StaticType::of( ValueType::OBJECT );
+	}
+
+	/**
+	 * Validates array node items.
+	 *
+	 * @param DataValue         $value        Items member.
+	 * @param Path              $path         Location.
+	 * @param int               $depth        Depth of the array node.
+	 * @param ElementScope|null $element      Enclosing element scope.
+	 * @param bool              $in_condition Whether inside a condition operand.
+	 */
+	private function array_node( DataValue $value, Path $path, int $depth, ?ElementScope $element, bool $in_condition ): StaticType {
+		$items = $this->list_value( $value, $path );
+		if ( null !== $items && count( $items ) > FlowSchema::MAX_ARRAY_ITEMS ) {
+			$this->error( 'webhook_craft_too_many_items', $path );
+		}
+
+		foreach ( $items ?? array() as $index => $item ) {
+			$this->node( $item, $path->with( $index ), $depth + 1, $element, false, $in_condition );
+		}
+
+		return StaticType::of( ValueType::LIST );
+	}
+
+	/**
+	 * Validates a map or filter node.
+	 *
+	 * @param string                   $kind         `map` or `filter`.
+	 * @param array<string, DataValue> $members      Node members.
+	 * @param Path                     $path         Node location.
+	 * @param int                      $depth        Node depth.
+	 * @param ElementScope|null        $element      Enclosing element scope (the source is evaluated there).
+	 * @param bool                     $in_condition Whether inside a condition operand.
+	 */
+	private function collection_node( string $kind, array $members, Path $path, int $depth, ?ElementScope $element, bool $in_condition ): StaticType {
+		$source = null;
+		if ( isset( $members['source'] ) ) {
+			$source = $this->node( $members['source'], $path->with( 'source' ), $depth + 1, $element, false, $in_condition );
+			if ( null !== $source && ! $source->may_be( ValueType::LIST ) ) {
+				$this->error( 'webhook_craft_collection_source_not_list', $path->with( 'source' ) );
+			}
+		}
+
+		$item_schema = $source?->item_schema();
+		$inner       = new ElementScope( $item_schema );
+
+		if ( 'map' === $kind ) {
+			if ( isset( $members['body'] ) ) {
+				$this->node( $members['body'], $path->with( 'body' ), $depth + 1, $inner, false, $in_condition );
+			}
+
+			return StaticType::of( ValueType::LIST );
+		}
+
+		if ( isset( $members['condition'] ) ) {
+			$this->group( $members['condition'], $path->with( 'condition' ), 1, $depth, $inner );
+		}
+
+		return new StaticType( array( ValueType::LIST ), $item_schema );
+	}
+
+	/**
+	 * Validates a transform chain and returns the resulting static type.
+	 *
+	 * @param DataValue       $value Transforms member.
+	 * @param Path            $path  Location.
+	 * @param StaticType|null $type  Input type, when known.
+	 */
+	private function transforms( DataValue $value, Path $path, ?StaticType $type ): ?StaticType {
+		$steps = $this->list_value( $value, $path );
+		if ( null === $steps ) {
+			return null;
+		}
+
+		if ( count( $steps ) > FlowSchema::MAX_TRANSFORMS_PER_NODE ) {
+			$this->error( 'webhook_craft_too_many_transforms', $path );
+		}
+
+		foreach ( $steps as $index => $step ) {
+			$step_path = $path->with( $index );
+			$members   = $this->members( $step, $step_path, array( 'id', 'options' ), array() );
+			if ( null === $members ) {
+				$type = null;
+				continue;
+			}
+
+			$transformer = null;
+			$id          = isset( $members['id'] ) ? $this->string_value( $members['id'], $step_path->with( 'id' ) ) : null;
+			if ( null !== $id ) {
+				if ( ! StableId::is_namespaced( $id ) ) {
+					$this->error( 'webhook_craft_invalid_identifier', $step_path->with( 'id' ) );
+				} else {
+					$transformer = $this->catalog->transformer( $id );
+					if ( null === $transformer ) {
+						$this->error( 'webhook_craft_unknown_transformer', $step_path->with( 'id' ) );
+					}
+				}
+			}
+
+			if ( null === $transformer ) {
+				if ( isset( $members['options'] ) ) {
+					$this->options( $members['options'], $step_path->with( 'options' ), null );
+				}
+				$type = null;
+				continue;
+			}
+
+			$definition = $transformer->definition();
+
+			if ( isset( $members['options'] ) ) {
+				$options = $this->options( $members['options'], $step_path->with( 'options' ), $definition->options_schema() );
+				if ( null !== $options ) {
+					try {
+						$transformer->validate_options( $options );
+					} catch ( Exception $e ) {
+						$code = 1 === preg_match( self::ERROR_CODE_PATTERN, $e->getMessage() ) ? $e->getMessage() : 'webhook_craft_invalid_transform_options';
+						$this->error( $code, $step_path->with( 'options' ) );
+					}
+				}
+			}
+
+			if ( null !== $type && ! $type->compatible_with( $definition->accepted_types() ) ) {
+				$this->error( 'webhook_craft_transform_type_mismatch', $step_path );
+			}
+
+			$type = new StaticType( $definition->output_types() );
+		}
+
+		return $type;
+	}
+
+	/**
+	 * Validates `on_missing` and `default_value`, and widens the static type accordingly.
+	 *
+	 * @param array<string, DataValue> $members      Node members.
+	 * @param Path                     $path         Node location.
+	 * @param bool                     $object_entry Whether the node is an object entry value.
+	 * @param StaticType|null          $type         Type so far.
+	 */
+	private function missing_policy( array $members, Path $path, bool $object_entry, ?StaticType $type ): ?StaticType {
+		$policy = null;
+		if ( isset( $members['on_missing'] ) ) {
+			$policy = $this->enum_value( $members['on_missing'], $path->with( 'on_missing' ), self::MISSING_POLICIES );
+		}
+
+		if ( 'omit' === $policy && ! $object_entry ) {
+			$this->error( 'webhook_craft_omit_outside_object_entry', $path->with( 'on_missing' ) );
+		}
+
+		$has_default = isset( $members['default_value'] );
+
+		if ( 'default' === $policy && ! $has_default ) {
+			$this->error( 'webhook_craft_required_member', $path->with( 'default_value' ) );
+		}
+
+		if ( $has_default && 'default' !== $policy ) {
+			$this->error( 'webhook_craft_default_value_without_default_policy', $path->with( 'default_value' ) );
+		}
+
+		if ( $has_default ) {
+			$default = $this->json_value( $members['default_value'], $path->with( 'default_value' ), 1 );
+			if ( null !== $type && null !== $default ) {
+				foreach ( $default->types() as $default_type ) {
+					$type = $type->with( $default_type );
+				}
+			}
+		}
+
+		if ( 'null' === $policy && null !== $type ) {
+			$type = $type->with( ValueType::NULL );
+		}
+
+		return $type;
+	}
+
+	/**
+	 * Validates a condition group.
+	 *
+	 * @param DataValue         $value       Group.
+	 * @param Path              $path        Location.
+	 * @param int               $group_depth Group nesting level (1 for the outermost group).
+	 * @param int               $node_depth  Node depth of the owner (0 for flow conditions).
+	 * @param ElementScope|null $element     Enclosing element scope.
+	 */
+	private function group( DataValue $value, Path $path, int $group_depth, int $node_depth, ?ElementScope $element ): void {
+		if ( $group_depth > FlowSchema::MAX_CONDITION_DEPTH ) {
+			$this->error( 'webhook_craft_condition_too_deep', $path );
+
+			return;
+		}
+
+		$members = $this->members( $value, $path, array( 'kind', 'mode', 'children' ), array() );
+		if ( null === $members ) {
+			return;
+		}
+
+		if ( isset( $members['kind'] ) ) {
+			$kind = $this->string_value( $members['kind'], $path->with( 'kind' ) );
+			if ( null !== $kind && 'group' !== $kind ) {
+				$this->error( 'webhook_craft_invalid_condition_kind', $path->with( 'kind' ) );
+			}
+		}
+
+		if ( isset( $members['mode'] ) ) {
+			$this->enum_value( $members['mode'], $path->with( 'mode' ), self::CONDITION_MODES );
+		}
+
+		if ( ! isset( $members['children'] ) ) {
+			return;
+		}
+
+		$children = $this->list_value( $members['children'], $path->with( 'children' ) );
+		if ( null === $children ) {
+			return;
+		}
+
+		if ( array() === $children ) {
+			$this->error( 'webhook_craft_empty_condition_group', $path->with( 'children' ) );
+		}
+
+		if ( count( $children ) > FlowSchema::MAX_CONDITION_RULES ) {
+			$this->error( 'webhook_craft_too_many_condition_children', $path->with( 'children' ) );
+		}
+
+		foreach ( $children as $index => $child ) {
+			$child_path = $path->with( 'children' )->with( $index );
+
+			if ( ValueType::OBJECT !== $child->type() ) {
+				$this->error( 'webhook_craft_invalid_type', $child_path );
+				continue;
+			}
+
+			$kind_value = $child->object_get( 'kind' );
+			if ( $kind_value->is_missing() ) {
+				$this->error( 'webhook_craft_required_member', $child_path->with( 'kind' ) );
+				continue;
+			}
+
+			$kind = $this->string_value( $kind_value, $child_path->with( 'kind' ) );
+			if ( 'group' === $kind ) {
+				$this->group( $child, $child_path, $group_depth + 1, $node_depth, $element );
+			} elseif ( 'rule' === $kind ) {
+				$this->rule( $child, $child_path, $node_depth, $element );
+			} elseif ( null !== $kind ) {
+				$this->error( 'webhook_craft_invalid_condition_kind', $child_path->with( 'kind' ) );
+			}
+		}
+	}
+
+	/**
+	 * Validates a condition rule: operator, arity and operands.
+	 *
+	 * @param DataValue         $value      Rule.
+	 * @param Path              $path       Location.
+	 * @param int               $node_depth Node depth of the owner.
+	 * @param ElementScope|null $element    Enclosing element scope.
+	 */
+	private function rule( DataValue $value, Path $path, int $node_depth, ?ElementScope $element ): void {
+		++$this->rules;
+
+		$members = $this->members( $value, $path, array( 'kind', 'left', 'operator' ), array( 'right' ) );
+		if ( null === $members ) {
+			return;
+		}
+
+		$operator = null;
+		$id       = isset( $members['operator'] ) ? $this->string_value( $members['operator'], $path->with( 'operator' ) ) : null;
+		if ( null !== $id ) {
+			if ( ! StableId::is_simple( $id ) ) {
+				$this->error( 'webhook_craft_invalid_identifier', $path->with( 'operator' ) );
+			} else {
+				$operator = $this->catalog->operator( $id );
+				if ( null === $operator ) {
+					$this->error( 'webhook_craft_unknown_operator', $path->with( 'operator' ) );
+				}
+			}
+		}
+
+		$left = null;
+		if ( isset( $members['left'] ) ) {
+			$left = $this->node( $members['left'], $path->with( 'left' ), $node_depth + 1, $element, false, true );
+		}
+
+		$has_right = isset( $members['right'] );
+		if ( $has_right ) {
+			$this->node( $members['right'], $path->with( 'right' ), $node_depth + 1, $element, false, true );
+		}
+
+		if ( null === $operator ) {
+			return;
+		}
+
+		$definition = $operator->definition();
+
+		if ( $definition->requires_right() && ! $has_right ) {
+			$this->error( 'webhook_craft_operator_requires_right', $path );
+		}
+
+		if ( ! $definition->requires_right() && $has_right ) {
+			$this->error( 'webhook_craft_operator_takes_no_right', $path->with( 'right' ) );
+		}
+
+		if ( null !== $left && ! $left->compatible_with( $definition->operand_types() ) ) {
+			$this->error( 'webhook_craft_operand_type_mismatch', $path->with( 'left' ) );
+		}
+	}
+
+	/**
+	 * Validates the destination.
+	 *
+	 * @param DataValue $value Destination.
+	 * @param Path      $path  Location.
+	 */
+	private function destination( DataValue $value, Path $path ): void {
+		$members = $this->members(
+			$value,
+			$path,
+			array( 'url', 'method', 'body_format', 'headers', 'query', 'authentication', 'timeout_seconds' ),
+			array()
+		);
+
+		if ( null === $members ) {
+			return;
+		}
+
+		if ( isset( $members['url'] ) ) {
+			$url = $this->string_value( $members['url'], $path->with( 'url' ) );
+			if ( null !== $url && ( self::characters( $url ) > FlowSchema::MAX_URL_BYTES || 1 !== preg_match( self::URL_PATTERN, $url ) ) ) {
+				$this->error( 'webhook_craft_invalid_url', $path->with( 'url' ) );
+			}
+		}
+
+		$method = isset( $members['method'] ) ? $this->enum_value( $members['method'], $path->with( 'method' ), self::METHODS ) : null;
+		$body   = isset( $members['body_format'] ) ? $this->enum_value( $members['body_format'], $path->with( 'body_format' ), self::BODY_FORMATS ) : null;
+
+		if ( 'GET' === $method && null !== $body && 'none' !== $body ) {
+			$this->error( 'webhook_craft_get_with_body', $path->with( 'body_format' ) );
+		}
+
+		if ( isset( $members['headers'] ) ) {
+			$this->headers( $members['headers'], $path->with( 'headers' ) );
+		}
+
+		if ( isset( $members['query'] ) ) {
+			$this->query( $members['query'], $path->with( 'query' ) );
+		}
+
+		if ( isset( $members['authentication'] ) ) {
+			$this->authentication( $members['authentication'], $path->with( 'authentication' ) );
+		}
+
+		if ( isset( $members['timeout_seconds'] ) ) {
+			$this->integer_in_range( $members['timeout_seconds'], $path->with( 'timeout_seconds' ), FlowSchema::MIN_TIMEOUT_SECONDS, FlowSchema::MAX_TIMEOUT_SECONDS );
+		}
+	}
+
+	/**
+	 * Validates static headers.
+	 *
+	 * @param DataValue $value Headers member.
+	 * @param Path      $path  Location.
+	 */
+	private function headers( DataValue $value, Path $path ): void {
+		$headers = $this->list_value( $value, $path );
+		if ( null === $headers ) {
+			return;
+		}
+
+		if ( count( $headers ) > FlowSchema::MAX_HEADERS ) {
+			$this->error( 'webhook_craft_too_many_headers', $path );
+		}
+
+		foreach ( $headers as $index => $header ) {
+			$header_path = $path->with( $index );
+			$members     = $this->members( $header, $header_path, array( 'name', 'value' ), array() );
+			if ( null === $members ) {
+				continue;
+			}
+
+			if ( isset( $members['name'] ) ) {
+				$this->header_name( $members['name'], $header_path->with( 'name' ) );
+			}
+
+			if ( isset( $members['value'] ) ) {
+				$text = $this->string_value( $members['value'], $header_path->with( 'value' ) );
+				if ( null !== $text && ( self::characters( $text ) > FlowSchema::MAX_HEADER_BYTES || 1 === preg_match( '/[\r\n]/', $text ) ) ) {
+					$this->error( 'webhook_craft_invalid_header_value', $header_path->with( 'value' ) );
+				}
+			}
+		}
+	}
+
+	/**
+	 * Validates query parameters; values are nodes in the root scope.
+	 *
+	 * @param DataValue $value Query member.
+	 * @param Path      $path  Location.
+	 */
+	private function query( DataValue $value, Path $path ): void {
+		$parameters = $this->list_value( $value, $path );
+		if ( null === $parameters ) {
+			return;
+		}
+
+		if ( count( $parameters ) > FlowSchema::MAX_QUERY_PARAMETERS ) {
+			$this->error( 'webhook_craft_too_many_query_parameters', $path );
+		}
+
+		foreach ( $parameters as $index => $parameter ) {
+			$parameter_path = $path->with( $index );
+			$members        = $this->members( $parameter, $parameter_path, array( 'key', 'value' ), array() );
+			if ( null === $members ) {
+				continue;
+			}
+
+			if ( isset( $members['key'] ) ) {
+				$key = $this->string_value( $members['key'], $parameter_path->with( 'key' ) );
+				if ( null !== $key && ( '' === $key || self::characters( $key ) > FlowSchema::MAX_KEY_CHARACTERS ) ) {
+					$this->error( 'webhook_craft_invalid_query_key', $parameter_path->with( 'key' ) );
+				}
+			}
+
+			if ( isset( $members['value'] ) ) {
+				$this->node( $members['value'], $parameter_path->with( 'value' ), 1, null, false, false );
+			}
+		}
+	}
+
+	/**
+	 * Validates authentication: a type and, except for `none`, a credential alias.
+	 *
+	 * @param DataValue $value Authentication member.
+	 * @param Path      $path  Location.
+	 */
+	private function authentication( DataValue $value, Path $path ): void {
+		if ( ValueType::OBJECT !== $value->type() ) {
+			$this->error( 'webhook_craft_invalid_type', $path );
+
+			return;
+		}
+
+		$type_value = $value->object_get( 'type' );
+		if ( $type_value->is_missing() ) {
+			$this->error( 'webhook_craft_required_member', $path->with( 'type' ) );
+
+			return;
+		}
+
+		$type = $this->enum_value( $type_value, $path->with( 'type' ), self::AUTHENTICATION_TYPES );
+		if ( null === $type ) {
+			return;
+		}
+
+		$required = 'none' === $type ? array( 'type' ) : array( 'type', 'credential' );
+		$members  = $this->members( $value, $path, $required, array() );
+
+		if ( null !== $members && isset( $members['credential'] ) ) {
+			$alias = $this->string_value( $members['credential'], $path->with( 'credential' ) );
+			if ( null !== $alias && ( '' === $alias || self::characters( $alias ) > FlowSchema::MAX_CREDENTIAL_ALIAS_LENGTH ) ) {
+				$this->error( 'webhook_craft_invalid_credential_reference', $path->with( 'credential' ) );
+			}
+		}
+	}
+
+	/**
+	 * Validates the delivery policy.
+	 *
+	 * @param DataValue $value Delivery member.
+	 * @param Path      $path  Location.
+	 */
+	private function delivery( DataValue $value, Path $path ): void {
+		$members = $this->members(
+			$value,
+			$path,
+			array( 'max_attempts', 'retry_mode', 'missing_value_policy' ),
+			array( 'receiver_idempotency' )
+		);
+
+		if ( null === $members ) {
+			return;
+		}
+
+		if ( isset( $members['max_attempts'] ) ) {
+			$this->integer_in_range( $members['max_attempts'], $path->with( 'max_attempts' ), FlowSchema::MIN_ATTEMPTS, FlowSchema::MAX_ATTEMPTS );
+		}
+
+		if ( isset( $members['retry_mode'] ) ) {
+			$this->enum_value( $members['retry_mode'], $path->with( 'retry_mode' ), self::RETRY_MODES );
+		}
+
+		if ( isset( $members['missing_value_policy'] ) ) {
+			$this->enum_value( $members['missing_value_policy'], $path->with( 'missing_value_policy' ), self::FLOW_MISSING_POLICIES );
+		}
+
+		if ( isset( $members['receiver_idempotency'] ) ) {
+			$idempotency_path = $path->with( 'receiver_idempotency' );
+			$idempotency      = $this->members( $members['receiver_idempotency'], $idempotency_path, array( 'header' ), array() );
+			if ( null !== $idempotency && isset( $idempotency['header'] ) ) {
+				$this->header_name( $idempotency['header'], $idempotency_path->with( 'header' ) );
+			}
+		}
+	}
+
+	/**
+	 * Validates an options object: size, keys, configuration JSON values and, when given,
+	 * the definition's option schema. Returns the options when they are valid.
+	 *
+	 * @param DataValue                 $value  Options member.
+	 * @param Path                      $path   Location.
+	 * @param array<string, mixed>|null $schema Option schema, or null for structural checks only.
+	 * @return array<string, DataValue>|null
+	 */
+	private function options( DataValue $value, Path $path, ?array $schema ): ?array {
+		if ( ValueType::OBJECT !== $value->type() ) {
+			$this->error( 'webhook_craft_invalid_type', $path );
+
+			return null;
+		}
+
+		$before  = count( $this->errors );
+		$entries = $value->object_entries();
+
+		if ( count( $entries ) > FlowSchema::MAX_OPTION_PROPERTIES ) {
+			$this->error( 'webhook_craft_too_many_options', $path );
+		}
+
+		$options = array();
+		foreach ( $entries as $entry ) {
+			$key_path = $path->with( $entry[0] );
+
+			if ( in_array( $entry[0], FlowSchema::RESERVED_KEYS, true ) ) {
+				$this->error( 'webhook_craft_reserved_key', $key_path );
+				continue;
+			}
+
+			if ( ! StableId::is_simple( $entry[0] ) ) {
+				$this->error( 'webhook_craft_invalid_option_key', $key_path );
+				continue;
+			}
+
+			$this->json_value( $entry[1], $key_path, 1 );
+			$options[ $entry[0] ] = $entry[1];
+		}
+
+		if ( null !== $schema ) {
+			foreach ( OptionSchema::validate( $schema, $value, $path ) as $error ) {
+				$this->error_at( $error->code, $error->pointer );
+			}
+		}
+
+		return count( $this->errors ) === $before ? $options : null;
+	}
+
+	/**
+	 * Validates configuration JSON recursively (ADR-0007, ADR-0009) and returns its type.
+	 *
+	 * @param DataValue $value Value.
+	 * @param Path      $path  Location.
+	 * @param int       $depth Depth.
+	 */
+	private function json_value( DataValue $value, Path $path, int $depth ): ?StaticType {
+		if ( $depth > FlowSchema::MAX_JSON_DEPTH ) {
+			$this->error( 'webhook_craft_json_too_deep', $path );
+
+			return null;
+		}
+
+		$type = $value->type();
+
+		if ( ValueType::INTEGER === $type ) {
+			$integer = $value->raw();
+			if ( ! is_int( $integer ) || $integer < FlowSchema::MIN_SAFE_JSON_INTEGER || $integer > FlowSchema::MAX_SAFE_JSON_INTEGER ) {
+				$this->error( 'webhook_craft_number_out_of_range', $path );
+			}
+		} elseif ( ValueType::LIST === $type ) {
+			foreach ( $value->list_items() as $index => $item ) {
+				$this->json_value( $item, $path->with( $index ), $depth + 1 );
+			}
+		} elseif ( ValueType::OBJECT === $type ) {
+			foreach ( $value->object_entries() as $entry ) {
+				$member_path = $path->with( $entry[0] );
+				if ( in_array( $entry[0], FlowSchema::RESERVED_KEYS, true ) ) {
+					$this->error( 'webhook_craft_reserved_key', $member_path );
+				} elseif ( self::characters( $entry[0] ) > FlowSchema::MAX_KEY_CHARACTERS ) {
+					$this->error( 'webhook_craft_invalid_key', $member_path );
+				}
+				$this->json_value( $entry[1], $member_path, $depth + 1 );
+			}
+		} elseif ( ! in_array( $type, array( ValueType::NULL, ValueType::BOOLEAN, ValueType::STRING ), true ) ) {
+			$this->error( 'webhook_craft_invalid_json_value', $path );
+
+			return null;
+		}
+
+		return StaticType::of( $type );
+	}
+
+	/**
+	 * Validates a header name token.
+	 *
+	 * @param DataValue $value Value.
+	 * @param Path      $path  Location.
+	 */
+	private function header_name( DataValue $value, Path $path ): void {
+		$name = $this->string_value( $value, $path );
+		if ( null !== $name && ( strlen( $name ) > FlowSchema::MAX_KEY_CHARACTERS || 1 !== preg_match( self::HEADER_NAME_PATTERN, $name ) ) ) {
+			$this->error( 'webhook_craft_invalid_header_name', $path );
+		}
+	}
+
+	/**
+	 * Checks that an object has exactly the allowed members and all required ones.
+	 *
+	 * @param DataValue    $value    Value.
+	 * @param Path         $path     Location.
+	 * @param list<string> $required Required members.
+	 * @param list<string> $optional Optional members.
+	 * @return array<string, DataValue>|null Present allowed members, or null when not an object.
+	 */
+	private function members( DataValue $value, Path $path, array $required, array $optional ): ?array {
+		if ( ValueType::OBJECT !== $value->type() ) {
+			$this->error( 'webhook_craft_invalid_type', $path );
+
+			return null;
+		}
+
+		$allowed = array_merge( $required, $optional );
+		$members = array();
+
+		foreach ( $value->object_entries() as $entry ) {
+			if ( ! in_array( $entry[0], $allowed, true ) ) {
+				$this->error( 'webhook_craft_unknown_member', $path->with( $entry[0] ) );
+				continue;
+			}
+
+			$members[ $entry[0] ] = $entry[1];
+		}
+
+		foreach ( $required as $name ) {
+			if ( ! isset( $members[ $name ] ) ) {
+				$this->error( 'webhook_craft_required_member', $path->with( $name ) );
+			}
+		}
+
+		return $members;
+	}
+
+	/**
+	 * String value, or null after reporting a type error.
+	 *
+	 * @param DataValue $value Value.
+	 * @param Path      $path  Location.
+	 */
+	private function string_value( DataValue $value, Path $path ): ?string {
+		$raw = $value->raw();
+		if ( ValueType::STRING !== $value->type() || ! is_string( $raw ) ) {
+			$this->error( 'webhook_craft_invalid_type', $path );
+
+			return null;
+		}
+
+		return $raw;
+	}
+
+	/**
+	 * List items, or null after reporting a type error.
+	 *
+	 * @param DataValue $value Value.
+	 * @param Path      $path  Location.
+	 * @return list<DataValue>|null
+	 */
+	private function list_value( DataValue $value, Path $path ): ?array {
+		if ( ValueType::LIST !== $value->type() ) {
+			$this->error( 'webhook_craft_invalid_type', $path );
+
+			return null;
+		}
+
+		return $value->list_items();
+	}
+
+	/**
+	 * Enumerated string value, or null after reporting an error.
+	 *
+	 * @param DataValue    $value   Value.
+	 * @param Path         $path    Location.
+	 * @param list<string> $allowed Allowed values.
+	 */
+	private function enum_value( DataValue $value, Path $path, array $allowed ): ?string {
+		$text = $this->string_value( $value, $path );
+		if ( null === $text ) {
+			return null;
+		}
+
+		if ( ! in_array( $text, $allowed, true ) ) {
+			$this->error( 'webhook_craft_invalid_value', $path );
+
+			return null;
+		}
+
+		return $text;
+	}
+
+	/**
+	 * Checks an integer member against a range.
+	 *
+	 * @param DataValue $value   Value.
+	 * @param Path      $path    Location.
+	 * @param int       $minimum Minimum.
+	 * @param int       $maximum Maximum.
+	 */
+	private function integer_in_range( DataValue $value, Path $path, int $minimum, int $maximum ): void {
+		$raw = $value->raw();
+		if ( ValueType::INTEGER !== $value->type() || ! is_int( $raw ) ) {
+			$this->error( 'webhook_craft_invalid_type', $path );
+
+			return;
+		}
+
+		if ( $raw < $minimum || $raw > $maximum ) {
+			$this->error( 'webhook_craft_out_of_range', $path );
+		}
+	}
+
+	/**
+	 * Records an error.
+	 *
+	 * @param string $code Code.
+	 * @param Path   $path Location.
+	 */
+	private function error( string $code, Path $path ): void {
+		$this->error_at( $code, $path->to_pointer() );
+	}
+
+	/**
+	 * Records an error at a pointer, up to MAX_VALIDATION_ERRORS.
+	 *
+	 * @param string $code    Code.
+	 * @param string $pointer Pointer.
+	 */
+	private function error_at( string $code, string $pointer ): void {
+		if ( count( $this->errors ) >= FlowSchema::MAX_VALIDATION_ERRORS ) {
+			if ( ! $this->overflow ) {
+				$this->overflow = true;
+				$this->errors[] = new ValidationError( 'webhook_craft_too_many_errors', '' );
+			}
+
+			return;
+		}
+
+		$this->errors[] = new ValidationError( $code, $pointer );
+	}
+
+	/**
+	 * Unicode code points in a string, matching JSON Schema length semantics.
+	 *
+	 * @param string $text Text.
+	 */
+	private static function characters( string $text ): int {
+		$count = preg_match_all( '/./su', $text );
+
+		return false === $count ? PHP_INT_MAX : $count;
+	}
+}

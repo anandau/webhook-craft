@@ -1,0 +1,319 @@
+<?php
+/**
+ * Option schema subset.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Domain\Registry;
+
+use WPVibes\WebhookCraft\Domain\Data\DataValue;
+use WPVibes\WebhookCraft\Domain\Data\Path;
+use WPVibes\WebhookCraft\Domain\Data\ValueType;
+use WPVibes\WebhookCraft\Domain\Validation\ValidationError;
+
+/**
+ * A deliberately small, closed subset of JSON Schema for trigger and transformer options
+ * (ADR-0012).
+ *
+ * Definitions may only use the keywords listed here; anything else is rejected when the
+ * definition is created, so an option rule can never be silently ignored. Unlike JSON
+ * Schema, objects are **closed by default**: properties not declared are rejected unless
+ * `additionalProperties` is `true`. A root schema of `{"type":"object"}` therefore allows
+ * no options at all.
+ */
+final class OptionSchema {
+
+	private const KEYWORDS = array(
+		'type',
+		'properties',
+		'required',
+		'additionalProperties',
+		'enum',
+		'minLength',
+		'maxLength',
+		'minimum',
+		'maximum',
+		'items',
+		'minItems',
+		'maxItems',
+		'description',
+		'title',
+		'default',
+	);
+
+	private const TYPES = array(
+		'string'  => ValueType::STRING,
+		'integer' => ValueType::INTEGER,
+		'boolean' => ValueType::BOOLEAN,
+		'object'  => ValueType::OBJECT,
+		'array'   => ValueType::LIST,
+		'null'    => ValueType::NULL,
+	);
+
+	private const MAX_SCHEMA_DEPTH = 8;
+
+	/**
+	 * Asserts that a definition's options schema uses only the supported subset.
+	 *
+	 * @param array<int|string, mixed> $schema Root schema; must be `type: object`.
+	 * @throws RegistryException When the schema is unsupported.
+	 */
+	public static function assert_supported( array $schema ): void {
+		if ( 'object' !== ( $schema['type'] ?? null ) ) {
+			throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+		}
+
+		self::assert_node( $schema, 1 );
+	}
+
+	/**
+	 * Validates a value against a supported schema.
+	 *
+	 * @param array<int|string, mixed> $schema Schema (already asserted supported).
+	 * @param DataValue                $value  Value.
+	 * @param Path                     $path   Location of the value.
+	 * @return list<ValidationError>
+	 */
+	public static function validate( array $schema, DataValue $value, Path $path ): array {
+		$errors = array();
+		self::check( $schema, $value, $path, $errors );
+
+		return $errors;
+	}
+
+	/**
+	 * Recursively asserts one schema node.
+	 *
+	 * @param mixed $schema Schema node.
+	 * @param int   $depth  Depth.
+	 * @throws RegistryException When unsupported.
+	 */
+	private static function assert_node( mixed $schema, int $depth ): void {
+		if ( ! is_array( $schema ) || $depth > self::MAX_SCHEMA_DEPTH ) {
+			throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+		}
+
+		foreach ( array_keys( $schema ) as $keyword ) {
+			if ( ! is_string( $keyword ) || ! in_array( $keyword, self::KEYWORDS, true ) ) {
+				throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+			}
+		}
+
+		$type = $schema['type'] ?? null;
+		if ( null !== $type && ( ! is_string( $type ) || ! isset( self::TYPES[ $type ] ) ) ) {
+			throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+		}
+
+		$object_keywords = array( 'properties', 'required', 'additionalProperties' );
+		$string_keywords = array( 'minLength', 'maxLength' );
+		$number_keywords = array( 'minimum', 'maximum' );
+		$array_keywords  = array( 'items', 'minItems', 'maxItems' );
+
+		self::assert_keywords_for( $schema, $object_keywords, 'object' === $type );
+		self::assert_keywords_for( $schema, $string_keywords, 'string' === $type );
+		self::assert_keywords_for( $schema, $number_keywords, 'integer' === $type );
+		self::assert_keywords_for( $schema, $array_keywords, 'array' === $type );
+
+		foreach ( array_merge( $string_keywords, $number_keywords, array( 'minItems', 'maxItems' ) ) as $keyword ) {
+			if ( isset( $schema[ $keyword ] ) && ! is_int( $schema[ $keyword ] ) ) {
+				throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+			}
+		}
+
+		if ( isset( $schema['additionalProperties'] ) && ! is_bool( $schema['additionalProperties'] ) ) {
+			throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+		}
+
+		$properties = $schema['properties'] ?? array();
+		if ( ! is_array( $properties ) ) {
+			throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+		}
+
+		foreach ( $properties as $name => $property ) {
+			if ( ! is_string( $name ) || ! StableId::is_simple( $name ) ) {
+				throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+			}
+			self::assert_node( $property, $depth + 1 );
+		}
+
+		$required = $schema['required'] ?? array();
+		if ( ! is_array( $required ) || ! array_is_list( $required ) ) {
+			throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+		}
+
+		foreach ( $required as $name ) {
+			if ( ! is_string( $name ) || ! isset( $properties[ $name ] ) ) {
+				throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+			}
+		}
+
+		if ( isset( $schema['enum'] ) ) {
+			if ( ! is_array( $schema['enum'] ) || array() === $schema['enum'] || ! array_is_list( $schema['enum'] ) ) {
+				throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+			}
+
+			foreach ( $schema['enum'] as $allowed ) {
+				if ( null !== $allowed && ! is_string( $allowed ) && ! is_int( $allowed ) && ! is_bool( $allowed ) ) {
+					throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+				}
+			}
+		}
+
+		if ( isset( $schema['items'] ) ) {
+			self::assert_node( $schema['items'], $depth + 1 );
+		}
+	}
+
+	/**
+	 * Rejects type-specific keywords used on another type.
+	 *
+	 * @param array<int|string, mixed> $schema   Schema node.
+	 * @param list<string>             $keywords Keywords.
+	 * @param bool                     $allowed  Whether they are allowed here.
+	 * @throws RegistryException When a keyword is misplaced.
+	 */
+	private static function assert_keywords_for( array $schema, array $keywords, bool $allowed ): void {
+		if ( $allowed ) {
+			return;
+		}
+
+		foreach ( $keywords as $keyword ) {
+			if ( array_key_exists( $keyword, $schema ) ) {
+				throw RegistryException::because( 'webhook_craft_unsupported_option_schema' );
+			}
+		}
+	}
+
+	/**
+	 * Recursively validates a value.
+	 *
+	 * @param array<int|string, mixed> $schema Schema node.
+	 * @param DataValue                $value  Value.
+	 * @param Path                     $path   Location.
+	 * @param list<ValidationError>    $errors Collected errors.
+	 */
+	private static function check( array $schema, DataValue $value, Path $path, array &$errors ): void {
+		$type = $schema['type'] ?? null;
+
+		if ( is_string( $type ) && isset( self::TYPES[ $type ] ) && $value->type() !== self::TYPES[ $type ] ) {
+			$errors[] = new ValidationError( 'webhook_craft_option_invalid_type', $path->to_pointer() );
+
+			return;
+		}
+
+		if ( isset( $schema['enum'] ) && is_array( $schema['enum'] ) && ! self::in_enum( $value, $schema['enum'] ) ) {
+			$errors[] = new ValidationError( 'webhook_craft_option_not_allowed', $path->to_pointer() );
+
+			return;
+		}
+
+		$raw = $value->raw();
+
+		if ( is_string( $raw ) && ValueType::STRING === $value->type() ) {
+			$length = preg_match_all( '/./su', $raw );
+			if ( false === $length
+				|| ( isset( $schema['minLength'] ) && $length < $schema['minLength'] )
+				|| ( isset( $schema['maxLength'] ) && $length > $schema['maxLength'] ) ) {
+				$errors[] = new ValidationError( 'webhook_craft_option_out_of_range', $path->to_pointer() );
+			}
+
+			return;
+		}
+
+		if ( is_int( $raw ) ) {
+			if ( ( isset( $schema['minimum'] ) && $raw < $schema['minimum'] )
+				|| ( isset( $schema['maximum'] ) && $raw > $schema['maximum'] ) ) {
+				$errors[] = new ValidationError( 'webhook_craft_option_out_of_range', $path->to_pointer() );
+			}
+
+			return;
+		}
+
+		if ( ValueType::LIST === $value->type() ) {
+			$items = $value->list_items();
+			$count = count( $items );
+			if ( ( isset( $schema['minItems'] ) && $count < $schema['minItems'] )
+				|| ( isset( $schema['maxItems'] ) && $count > $schema['maxItems'] ) ) {
+				$errors[] = new ValidationError( 'webhook_craft_option_out_of_range', $path->to_pointer() );
+
+				return;
+			}
+
+			if ( isset( $schema['items'] ) && is_array( $schema['items'] ) ) {
+				foreach ( $items as $index => $item ) {
+					self::check( $schema['items'], $item, $path->with( $index ), $errors );
+				}
+			}
+
+			return;
+		}
+
+		if ( ValueType::OBJECT === $value->type() && 'object' === $type ) {
+			self::check_object( $schema, $value, $path, $errors );
+		}
+	}
+
+	/**
+	 * Validates an object: closed by default, required members, declared member schemas.
+	 *
+	 * @param array<int|string, mixed> $schema Schema node.
+	 * @param DataValue                $value  Object value.
+	 * @param Path                     $path   Location.
+	 * @param list<ValidationError>    $errors Collected errors.
+	 */
+	private static function check_object( array $schema, DataValue $value, Path $path, array &$errors ): void {
+		$properties = isset( $schema['properties'] ) && is_array( $schema['properties'] ) ? $schema['properties'] : array();
+		$open       = true === ( $schema['additionalProperties'] ?? false );
+
+		foreach ( $value->object_entries() as $entry ) {
+			$key = $entry[0];
+			if ( ! StableId::is_simple( $key ) || ! isset( $properties[ $key ] ) ) {
+				if ( ! $open ) {
+					$errors[] = new ValidationError( 'webhook_craft_option_unknown', $path->with( $key )->to_pointer() );
+				}
+				continue;
+			}
+
+			$property = $properties[ $key ];
+			if ( is_array( $property ) ) {
+				self::check( $property, $entry[1], $path->with( $key ), $errors );
+			}
+		}
+
+		$required = isset( $schema['required'] ) && is_array( $schema['required'] ) ? $schema['required'] : array();
+		foreach ( $required as $name ) {
+			if ( is_string( $name ) && $value->object_get( $name )->is_missing() ) {
+				$errors[] = new ValidationError( 'webhook_craft_option_required', $path->with( $name )->to_pointer() );
+			}
+		}
+	}
+
+	/**
+	 * Whether a value strictly equals one enum entry (type and value).
+	 *
+	 * @param DataValue         $value Value.
+	 * @param array<int, mixed> $enum  Allowed scalars.
+	 */
+	private static function in_enum( DataValue $value, array $enum ): bool {
+		if ( $value->is_container() ) {
+			return false;
+		}
+
+		$raw = $value->raw();
+		foreach ( $enum as $allowed ) {
+			$same_kind = ( null === $allowed && ValueType::NULL === $value->type() )
+				|| ( is_string( $allowed ) && ValueType::STRING === $value->type() )
+				|| ( is_int( $allowed ) && ValueType::INTEGER === $value->type() )
+				|| ( is_bool( $allowed ) && ValueType::BOOLEAN === $value->type() );
+
+			if ( $same_kind && $allowed === $raw ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+}

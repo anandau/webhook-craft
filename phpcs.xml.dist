@@ -47,6 +47,7 @@
 	     to safe, escaped errors, so output escaping does not apply at throw sites in the core. -->
 	<rule ref="WordPress.Security.EscapeOutput.ExceptionNotEscaped">
 		<exclude-pattern>*/src/Domain/*</exclude-pattern>
+		<exclude-pattern>*/src/Engine/*</exclude-pattern>
 		<exclude-pattern>*/src/Infrastructure/Security/*</exclude-pattern>
 	</rule>
 

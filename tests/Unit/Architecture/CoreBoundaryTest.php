@@ -51,10 +51,9 @@ final class CoreBoundaryTest extends TestCase {
 	private const OPTIONAL_EXTENSION_SYMBOLS = '/^(mb_|iconv|grapheme_|idn_to_|gmp_|ctype_|bc(add|sub|mul|div|mod|pow|powmod|sqrt|comp|scale)$|Normalizer$|NumberFormatter$|IntlDateFormatter$|Collator$|Transliterator$)/i';
 
 	public function test_domain_has_no_platform_dependencies(): void {
-		$files = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( self::ROOT . '/src/Domain' ) );
 		$count = 0;
 
-		foreach ( $files as $file ) {
+		foreach ( $this->pure_core_files() as $file ) {
 			if ( ! $file->isFile() || 'php' !== $file->getExtension() ) {
 				continue;
 			}
@@ -66,7 +65,25 @@ final class CoreBoundaryTest extends TestCase {
 			}
 		}
 
-		self::assertGreaterThan( 10, $count );
+		self::assertGreaterThan( 40, $count );
+	}
+
+	/**
+	 * PHP files of the pure core: src/Domain and src/Engine.
+	 *
+	 * @return list<\SplFileInfo>
+	 */
+	private function pure_core_files(): array {
+		$files = array();
+		foreach ( array( '/src/Domain', '/src/Engine' ) as $directory ) {
+			foreach ( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( self::ROOT . $directory ) ) as $file ) {
+				if ( $file instanceof \SplFileInfo ) {
+					$files[] = $file;
+				}
+			}
+		}
+
+		return $files;
 	}
 
 	public function test_schema_version_and_limits_match_flow_schema(): void {
@@ -88,6 +105,13 @@ final class CoreBoundaryTest extends TestCase {
 		self::assertSame( FlowSchema::MAX_SAFE_JSON_INTEGER, $defs['jsonValue']['maximum'] );
 		self::assertSame( FlowSchema::MIN_SAFE_JSON_INTEGER, $defs['jsonValue']['minimum'] );
 		self::assertSame( 1, $defs['conditionGroup']['properties']['children']['minItems'] );
+		self::assertSame( FlowSchema::MAX_OBJECT_ENTRIES, $defs['objectNode']['properties']['entries']['maxItems'] );
+		self::assertSame( FlowSchema::MAX_ARRAY_ITEMS, $defs['arrayNode']['properties']['items']['maxItems'] );
+		self::assertSame( FlowSchema::MAX_TEMPLATE_CHARACTERS, $defs['templateNode']['properties']['template']['maxLength'] );
+		self::assertSame( FlowSchema::MAX_KEY_CHARACTERS, $defs['objectKey']['maxLength'] );
+		self::assertSame( FlowSchema::MAX_OPTION_PROPERTIES, $defs['options']['maxProperties'] );
+		self::assertSame( FlowSchema::MAX_CREDENTIAL_ALIAS_LENGTH, $defs['destination']['properties']['authentication']['oneOf'][1]['properties']['credential']['maxLength'] );
+		self::assertSame( FlowSchema::MIN_TIMEOUT_SECONDS, $defs['destination']['properties']['timeout_seconds']['minimum'] );
 		self::assertNotContains( 'number', $defs['jsonValue']['type'], 'Configuration numbers are integers only.' );
 	}
 

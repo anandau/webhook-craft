@@ -57,6 +57,15 @@ final class OperatorDefinition implements DefinitionInterface {
 	}
 
 	/**
+	 * Accepted left operand types.
+	 *
+	 * @return list<ValueType>
+	 */
+	public function operand_types(): array {
+		return $this->operand_types;
+	}
+
+	/**
 	 * Catalog projection.
 	 *
 	 * @return array<string, mixed>

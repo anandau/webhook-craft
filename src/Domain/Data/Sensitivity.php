@@ -16,4 +16,13 @@ namespace WPVibes\WebhookCraft\Domain\Data;
 enum Sensitivity: string {
 	case STANDARD = 'standard';
 	case PERSONAL = 'personal';
+
+	/**
+	 * The more sensitive of two classifications.
+	 *
+	 * @param Sensitivity $other Other classification.
+	 */
+	public function max( Sensitivity $other ): self {
+		return self::PERSONAL === $this || self::PERSONAL === $other ? self::PERSONAL : self::STANDARD;
+	}
 }

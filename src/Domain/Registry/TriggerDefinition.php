@@ -49,6 +49,7 @@ final class TriggerDefinition implements DefinitionInterface {
 		DefinitionGuard::label( $label );
 		DefinitionGuard::simple_id( $source );
 		DefinitionGuard::version( $version );
+		OptionSchema::assert_supported( $options_schema );
 
 		if ( ! array_is_list( $provider_ids ) || count( $provider_ids ) !== count( array_unique( $provider_ids ) ) ) {
 			throw RegistryException::because( 'webhook_craft_invalid_provider_list' );
@@ -69,6 +70,15 @@ final class TriggerDefinition implements DefinitionInterface {
 	 */
 	public function id(): string {
 		return $this->id;
+	}
+
+	/**
+	 * Options schema (OptionSchema subset, ADR-0012).
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function options_schema(): array {
+		return $this->options_schema;
 	}
 
 	/**
