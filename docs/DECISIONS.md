@@ -14,7 +14,7 @@
 | D10 | Free/Pro separation later; no execution metering in plugin | Commercial hypothesis; not final pricing |
 
 ## Open decisions and blockers
-- No repository supplied in this conversation; no coding session or repository mutation initiated. This package is a specification, not a plugin build.
+- Private repository `anandau/webhook-craft` initialized and V2 documentation committed. Development issues #1–#9 created. No coding session or plugin build has been initiated; the package remains a specification.
 - Verify `webhook-craft` WordPress.org slug with official naming check, domains and trademark; current internal naming freeze does not equal clearance. Prefix used consistently as `webhook_craft_` for globals, options, capabilities, hooks and custom table suffixes after WP site prefix; avoid short `wc_` collision with WooCommerce.
 - Minimum versions and exact JS dependency versions remain provisional; use feature checks for newer AI APIs. Confirm DataViews support and fallback.
 - Decide master key provisioning usability; no insecure fallback. Validate crypto and queue operational needs with hosting. Confirm retention/resource defaults and privacy requirements.
