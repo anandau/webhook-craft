@@ -1,0 +1,156 @@
+<?php
+/**
+ * Field definition.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Domain\Data;
+
+use WPVibes\WebhookCraft\Domain\Registry\DefinitionGuard;
+use WPVibes\WebhookCraft\Domain\Registry\DefinitionInterface;
+use WPVibes\WebhookCraft\Domain\Registry\RegistryException;
+use WPVibes\WebhookCraft\Domain\Registry\StableId;
+
+/**
+ * A typed catalog field (ARCHITECTURE.md §5, §6.2).
+ *
+ * Root fields use namespaced IDs (`order.billing.phone`). Fields of a collection item
+ * schema use single-segment IDs (`name`, `quantity`) and are referenced as `item.<id>`
+ * inside map/filter scopes. Only lists may declare an item schema.
+ */
+final class FieldDefinition implements DefinitionInterface {
+
+	/**
+	 * Item schema for lists of objects.
+	 *
+	 * @var list<FieldDefinition>|null
+	 */
+	private ?array $item_schema;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param string                     $id          Stable field ID.
+	 * @param string                     $label       Translated label.
+	 * @param ValueType                  $type        Value type.
+	 * @param bool                       $nullable    Whether explicit null is a legitimate value.
+	 * @param Sensitivity                $sensitivity Sensitivity classification.
+	 * @param string                     $description Machine-stable description.
+	 * @param list<FieldDefinition>|null $item_schema Item fields when the type is a list of objects.
+	 * @throws RegistryException When invalid.
+	 */
+	public function __construct(
+		private readonly string $id,
+		private readonly string $label,
+		private readonly ValueType $type,
+		private readonly bool $nullable,
+		private readonly Sensitivity $sensitivity,
+		private readonly string $description = '',
+		?array $item_schema = null
+	) {
+		if ( ! StableId::is_namespaced( $id ) && ! StableId::is_simple( $id ) ) {
+			throw RegistryException::because( 'webhook_craft_invalid_stable_id' );
+		}
+
+		DefinitionGuard::label( $label );
+
+		if ( null !== $item_schema ) {
+			if ( ValueType::LIST !== $type ) {
+				throw RegistryException::because( 'webhook_craft_item_schema_requires_list' );
+			}
+
+			self::assert_item_schema( $item_schema );
+		}
+
+		$this->item_schema = $item_schema;
+	}
+
+	/**
+	 * Stable ID.
+	 */
+	public function id(): string {
+		return $this->id;
+	}
+
+	/**
+	 * Value type.
+	 */
+	public function type(): ValueType {
+		return $this->type;
+	}
+
+	/**
+	 * Whether explicit null is legitimate.
+	 */
+	public function is_nullable(): bool {
+		return $this->nullable;
+	}
+
+	/**
+	 * Sensitivity.
+	 */
+	public function sensitivity(): Sensitivity {
+		return $this->sensitivity;
+	}
+
+	/**
+	 * Item schema, if any.
+	 *
+	 * @return list<FieldDefinition>|null
+	 */
+	public function item_schema(): ?array {
+		return $this->item_schema;
+	}
+
+	/**
+	 * Catalog projection.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function to_array(): array {
+		$data = array(
+			'id'          => $this->id,
+			'label'       => $this->label,
+			'type'        => $this->type->value,
+			'nullable'    => $this->nullable,
+			'sensitivity' => $this->sensitivity->value,
+			'description' => $this->description,
+		);
+
+		if ( null !== $this->item_schema ) {
+			$data['item_schema'] = array_map(
+				static fn ( FieldDefinition $field ): array => $field->to_array(),
+				$this->item_schema
+			);
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Validates an item schema.
+	 *
+	 * @param array<int|string, mixed> $fields Fields.
+	 * @throws RegistryException When invalid.
+	 */
+	private static function assert_item_schema( array $fields ): void {
+		if ( ! array_is_list( $fields ) ) {
+			throw RegistryException::because( 'webhook_craft_invalid_item_schema' );
+		}
+
+		$seen = array();
+		foreach ( $fields as $field ) {
+			if ( ! $field instanceof self || ! StableId::is_simple( $field->id() ) ) {
+				throw RegistryException::because( 'webhook_craft_invalid_item_schema' );
+			}
+
+			if ( isset( $seen[ $field->id() ] ) ) {
+				throw RegistryException::because( 'webhook_craft_duplicate_field_id' );
+			}
+			$seen[ $field->id() ] = true;
+		}
+	}
+}

@@ -1,0 +1,21 @@
+includes:
+	- vendor/szepeviktor/phpstan-wordpress/extension.neon
+
+parameters:
+	level: 8
+	phpVersion: 80100
+	paths:
+		- webhook-craft.php
+		- src
+		- tests
+	treatPhpDocTypesAsCertain: false
+	ignoreErrors:
+		# Negative tests pass deliberately invalid arguments to prove runtime validation.
+		-
+			identifier: argument.type
+			path: tests/Unit/Domain/Data/DataValueTest.php
+			count: 1
+		-
+			identifier: argument.type
+			path: tests/Unit/Domain/Event/EventEnvelopeTest.php
+			count: 1

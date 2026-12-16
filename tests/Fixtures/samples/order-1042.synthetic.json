@@ -1,0 +1,55 @@
+{
+	"_comment": "Synthetic data only (ARCHITECTURE.md §16 A). Not a real customer or order. Values are keyed by catalog field ID; decimals are strings; null and missing are distinct (order.shipping.* is absent, items[1].sku is null).",
+	"sample_id": "synthetic.order.pilot_1042",
+	"trigger": "wc.order.submitted",
+	"synthetic": true,
+	"fields": {
+		"event.type": "wc.order.submitted",
+		"order.id": 1042,
+		"order.number": "1042",
+		"order.status": "processing",
+		"order.currency": "INR",
+		"order.total": "849.00",
+		"order.subtotal": "849.00",
+		"order.discount_total": "0.00",
+		"order.shipping_total": "0.00",
+		"order.tax_total": "0.00",
+		"order.payment_method": "cod",
+		"order.payment_method_title": "Cash on delivery",
+		"order.created_at": "2026-12-16T06:00:00Z",
+		"order.paid_at": null,
+		"order.customer_id": 0,
+		"order.billing.first_name": "ramesh",
+		"order.billing.last_name": "sharma",
+		"order.billing.full_name": "ramesh sharma",
+		"order.billing.phone": "9876543210",
+		"order.billing.email": "customer@example.com",
+		"order.billing.city": "Jodhpur",
+		"order.billing.country": "IN",
+		"order.coupons": [],
+		"order.items": [
+			{
+				"id": 1,
+				"product_id": 501,
+				"variation_id": 0,
+				"name": "Ker Sangri Pickle",
+				"quantity": 2,
+				"sku": "KSP-250",
+				"subtotal": "598.00",
+				"total": "598.00",
+				"tax": "0.00"
+			},
+			{
+				"id": 2,
+				"product_id": 502,
+				"variation_id": 0,
+				"name": "Lahsun Chutney",
+				"quantity": 1,
+				"sku": null,
+				"subtotal": "251.00",
+				"total": "251.00",
+				"tax": "0.00"
+			}
+		]
+	}
+}

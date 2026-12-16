@@ -1,0 +1,24 @@
+# Excluded from the release zip (see docs/adr/0006-release-packaging.md).
+/.git
+/.github
+/.wp-env.json
+/admin
+/docs
+/node_modules
+/tests
+/.distignore
+/.editorconfig
+/.gitignore
+/AGENTS.md
+/ARCHITECTURE.md
+/START_HERE.md
+/composer.json
+/composer.lock
+/jest.config.js
+/package.json
+/package-lock.json
+/phpcs.xml.dist
+/phpstan.neon.dist
+/phpunit.xml.dist
+/tsconfig.json
+/eslint.config.cjs

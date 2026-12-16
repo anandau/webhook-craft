@@ -1,0 +1,175 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  js:
+    name: JS lint, typecheck, unit tests, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint:js
+      - run: npm run typecheck
+      - run: npm run test:js
+      - run: npm run build
+      - name: Bundle must not include its own React copy
+        run: |
+          if grep -q 'react.production' assets/build/index.js; then
+            echo "Bundled React detected"; exit 1
+          fi
+          grep -q "'react-jsx-runtime'" assets/build/index.asset.php
+
+  php:
+    name: PHP ${{ matrix.php }} lint, static analysis, unit tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: [ '8.1', '8.4' ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, sodium, json, tokenizer
+          coverage: none
+          tools: composer:v2
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - run: composer lint:php
+      - run: composer analyse
+      - run: composer test:php
+
+  activation:
+    name: Activate on WP ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    needs: [ js, php ]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: '6.6 / PHP 8.1, no WooCommerce'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+            woocommerce: ''
+          - label: '6.6 / PHP 8.1, WooCommerce 9.0'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+            woocommerce: '9.0.0'
+          - label: 'latest / PHP 8.3, WooCommerce latest'
+            core: null
+            php: '8.3'
+            woocommerce: 'latest'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22'
+          cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          tools: composer:v2
+          coverage: none
+      - run: npm ci
+      - run: npm run build
+      - run: composer install --no-dev --no-interaction --no-progress --prefer-dist
+      - name: Select WordPress and PHP versions
+        run: |
+          echo '{"core": ${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}, "phpVersion": "${{ matrix.php }}"}' > .wp-env.override.json
+          cat .wp-env.override.json
+      - run: npx wp-env start
+      - name: Install optional WooCommerce
+        if: matrix.woocommerce != ''
+        run: |
+          if [ "${{ matrix.woocommerce }}" = "latest" ]; then
+            npx wp-env run cli wp plugin install woocommerce --activate
+          else
+            # wp-env consumes a bare --version flag, so install the pinned release package by URL.
+            npx wp-env run cli wp plugin install "https://downloads.wordpress.org/plugin/woocommerce.${{ matrix.woocommerce }}.zip" --activate
+          fi
+          # Older WooCommerce releases redirect the first admin request to the setup wizard.
+          npx wp-env run cli wp transient delete _wc_activation_redirect || true
+      - name: Activate, verify, deactivate, reactivate
+        run: |
+          npx wp-env run cli wp plugin deactivate webhook-craft || true
+          npx wp-env run cli wp plugin activate webhook-craft
+          npx wp-env run cli wp plugin is-active webhook-craft
+          npx wp-env run cli wp cap list administrator | grep -x webhook_craft_manage_settings
+          npx wp-env run cli wp eval 'echo function_exists("wp_register_ability") ? "abilities:yes\n" : "abilities:no\n";'
+          npx wp-env run cli wp plugin deactivate webhook-craft
+          npx wp-env run cli wp plugin activate webhook-craft
+          npx wp-env run cli wp plugin is-active webhook-craft
+      - name: Admin screen renders for an administrator
+        run: |
+          base=http://localhost:8888
+          curl -sf -c jar -b 'wordpress_test_cookie=WP+Cookie+check' \
+            --data-urlencode 'log=admin' --data-urlencode 'pwd=password' \
+            --data-urlencode 'testcookie=1' -o /dev/null "$base/wp-login.php"
+          status=$(curl -s -b jar -o page.html -w '%{http_code}' "$base/wp-admin/admin.php?page=webhook-craft")
+          echo "Plugin screen HTTP status: $status"
+          if [ "$status" != "200" ]; then
+            echo "::error::Plugin screen returned HTTP $status"
+            exit 1
+          fi
+          grep -q 'id="webhook-craft-admin-root"' page.html || { echo "::error::Missing: id=webhook-craft-admin-root"; exit 1; }
+          grep -q 'assets/build/index.js' page.html || { echo "::error::Missing: assets/build/index.js"; exit 1; }
+          grep -q 'window.webhookCraftBoot' page.html || { echo "::error::Missing: window.webhookCraftBoot"; exit 1; }
+          # The bundle must not load on unrelated admin screens.
+          curl -sf -b jar "$base/wp-admin/index.php" -o dashboard.html
+          ! grep -q 'webhook-craft-admin-js' dashboard.html
+      - name: Admin screen is denied to users without the capability
+        run: |
+          base=http://localhost:8888
+          # Roles must not receive plugin capabilities on activation.
+          if npx wp-env run cli wp cap list editor | grep -q '^webhook_craft_'; then
+            echo "::error::editor received a webhook_craft_ capability"
+            exit 1
+          fi
+          for role in editor subscriber; do
+            user="webhook_craft_check_${role}"
+            pass=$(openssl rand -hex 16)
+            npx wp-env run cli wp user create "$user" "${user}@example.com" --role="$role" --user_pass="$pass" --porcelain >/dev/null
+            rm -f "jar_${role}"
+            curl -s -c "jar_${role}" -b 'wordpress_test_cookie=WP+Cookie+check' \
+              --data-urlencode "log=${user}" --data-urlencode "pwd=${pass}" \
+              --data-urlencode 'testcookie=1' -o /dev/null "$base/wp-login.php"
+            if ! grep -q 'wordpress_logged_in_' "jar_${role}"; then
+              echo "::error::${role} test user could not log in"
+              exit 1
+            fi
+            status=$(curl -s -b "jar_${role}" -o denied.html -w '%{http_code}' "$base/wp-admin/admin.php?page=webhook-craft")
+            echo "${role}: plugin screen HTTP status ${status}"
+            # WordPress answers 403. WooCommerce may instead redirect customers and subscribers away from wp-admin.
+            if [ "$role" = "editor" ] && [ "$status" != "403" ]; then
+              echo "::error::editor got HTTP ${status} instead of 403"
+              exit 1
+            fi
+            if [ "$status" != "403" ] && [ "$status" != "302" ]; then
+              echo "::error::${role} got HTTP ${status}"
+              exit 1
+            fi
+            if grep -qE 'webhook-craft-admin-root|webhookCraftBoot|assets/build/index.js' denied.html; then
+              echo "::error::${role} received plugin markup or boot data"
+              exit 1
+            fi
+          done
+      - name: No PHP notices, warnings or fatals from the plugin
+        run: |
+          npx wp-env run cli bash -c 'if [ -f wp-content/debug.log ]; then cat wp-content/debug.log; ! grep -qiE "webhook.?craft|PHP Fatal" wp-content/debug.log; fi'
+      - if: always()
+        run: npx wp-env stop || true

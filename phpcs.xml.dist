@@ -1,0 +1,67 @@
+<?xml version="1.0"?>
+<ruleset name="Webhook Craft">
+	<description>WordPress Coding Standards for Webhook Craft.</description>
+
+	<file>webhook-craft.php</file>
+	<file>src</file>
+	<file>tests</file>
+
+	<exclude-pattern>*/vendor/*</exclude-pattern>
+	<exclude-pattern>*/node_modules/*</exclude-pattern>
+	<exclude-pattern>*/assets/build/*</exclude-pattern>
+
+	<arg name="extensions" value="php"/>
+	<arg name="colors"/>
+	<arg value="sp"/>
+
+	<config name="testVersion" value="8.1-"/>
+	<config name="minimum_wp_version" value="6.6"/>
+
+	<rule ref="WordPress"/>
+	<rule ref="PHPCompatibilityWP"/>
+
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="webhook-craft"/>
+			</property>
+		</properties>
+	</rule>
+
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="webhook_craft"/>
+				<element value="WPVibes\WebhookCraft"/>
+			</property>
+		</properties>
+	</rule>
+
+	<!-- ADR-0001: PSR-4 class files (src/Foo/Bar.php) replace the WordPress class-*.php naming convention. -->
+	<rule ref="WordPress.Files.FileName">
+		<exclude-pattern>*/src/*</exclude-pattern>
+		<exclude-pattern>*/tests/*</exclude-pattern>
+	</rule>
+
+	<!-- ADR-0001: pure domain exceptions carry stable codes and are never echoed. The REST/admin layer maps them
+	     to safe, escaped errors, so output escaping does not apply at throw sites in the core. -->
+	<rule ref="WordPress.Security.EscapeOutput.ExceptionNotEscaped">
+		<exclude-pattern>*/src/Domain/*</exclude-pattern>
+		<exclude-pattern>*/src/Infrastructure/Security/*</exclude-pattern>
+	</rule>
+
+	<!-- Test method names document themselves. -->
+	<rule ref="Squiz.Commenting.FunctionComment.Missing">
+		<exclude-pattern>*/tests/*</exclude-pattern>
+	</rule>
+
+	<!-- The pure unit suite runs without WordPress, so WordPress wrapper functions are unavailable there. -->
+	<rule ref="WordPress.WP.AlternativeFunctions">
+		<exclude-pattern>*/tests/*</exclude-pattern>
+	</rule>
+
+	<!-- Tests use lowercase source identifiers such as "wordpress", which are IDs, not prose. -->
+	<rule ref="WordPress.WP.CapitalPDangit">
+		<exclude-pattern>*/tests/*</exclude-pattern>
+	</rule>
+</ruleset>
