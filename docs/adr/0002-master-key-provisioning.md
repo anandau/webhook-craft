@@ -1,6 +1,6 @@
 # ADR-0002: Master key provisioning
 
-- Status: Proposed. Phase 0 implements only the readiness check.
+- Status: Proposed. Phase 0 implements only the readiness check. The Phase 0 review recommends acceptance; awaiting product-owner approval.
 - Date: 2026-12-16
 
 ## Context
@@ -16,6 +16,11 @@ Destination URLs, drafts, request plans and credentials must be encrypted at res
 
 ## Open questions
 
-- Rotation UX: a key-version list (for example `WEBHOOK_CRAFT_MASTER_KEYS` holding versioned keys) versus a single key plus a re-encryption command. To be decided in Phase 2.
+- Rotation UX: a key-version list (for example `WEBHOOK_CRAFT_MASTER_KEYS` holding versioned keys) versus a single key plus a re-encryption command. **Addressed in Phase 2**, together with the vault, because rotation depends on the ciphertext format (key version, context binding).
 - A lower-friction provisioning option for managed hosts before commercial launch (§19).
 - Backup and restore documentation: a database backup is useless without the external key.
+
+## Review recommendations (awaiting product-owner acceptance)
+
+1. Preserve external master-key provisioning (constant or environment variable, no database or salt fallback) for the MVP.
+2. Address key rotation during Phase 2.

@@ -1,6 +1,6 @@
 # ADR-0004: Outbox and retry semantics
 
-- Status: Proposed. Implementation is Phase 2. Phase 0 contains no queue, transport or persistence.
+- Status: Proposed. Implementation is Phase 2. Phase 0 contains no queue, transport or persistence. The Phase 0 review recommends acceptance; awaiting product-owner approval.
 - Date: 2026-12-16
 
 ## Decision (restating ARCHITECTURE.md §11 for review)
@@ -21,3 +21,7 @@ The AST v1 schema encodes `delivery.max_attempts` (1–8), `retry_mode` (`safe_o
 - Whether a paused flow keeps queued work or cancels it. The default proposal is to cancel, with explicit replay.
 - Retention defaults: 30 days of history and response excerpts off are proposed.
 - How Action Scheduler is bundled and loaded alongside WooCommerce's copy. This must be verified in Phase 2 against https://actionscheduler.org/usage/.
+
+## Review recommendation (awaiting product-owner acceptance)
+
+Preserve conservative retry semantics: `safe_only` by default, ambiguous outcomes become `unknown` without an automatic resend, `at_least_once` is opt-in, and there is no exactly-once claim.
