@@ -319,7 +319,11 @@ final class DataValueTest extends TestCase {
 	public static function malformed_entries(): iterable {
 		yield 'integer key' => array( array( array( 1042, DataValue::integer( 1 ) ) ), 'webhook_craft_object_entry_invalid' );
 		yield 'not a pair' => array( array( array( 'a' ) ), 'webhook_craft_object_entry_invalid' );
-		yield 'named pair' => array( array( array( 'key' => 'a', 'value' => DataValue::null() ) ), 'webhook_craft_object_entry_invalid' );
+		$named_pair = array(
+			'key'   => 'a',
+			'value' => DataValue::null(),
+		);
+		yield 'named pair' => array( array( $named_pair ), 'webhook_craft_object_entry_invalid' );
 		yield 'entries not a list' => array( array( 'a' => array( 'a', DataValue::null() ) ), 'webhook_craft_object_entries_not_list' );
 		yield 'raw member' => array( array( array( 'a', 'raw' ) ), 'webhook_craft_member_not_data_value' );
 		yield 'missing member' => array( array( array( 'a', DataValue::missing() ) ), 'webhook_craft_member_missing' );
