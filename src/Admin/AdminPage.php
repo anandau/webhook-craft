@@ -102,9 +102,14 @@ final class AdminPage {
 			return;
 		}
 
+		$script_url = plugins_url( 'assets/build/index.js', $this->plugin_file );
+		if ( '' === $script_url ) {
+			return;
+		}
+
 		wp_register_script(
 			self::SCRIPT_HANDLE,
-			plugins_url( 'assets/build/index.js', $this->plugin_file ),
+			$script_url,
 			$manifest['dependencies'],
 			$manifest['version'],
 			array( 'in_footer' => true )
@@ -124,7 +129,7 @@ final class AdminPage {
 	/**
 	 * Reads the generated asset manifest.
 	 *
-	 * @return array{dependencies: list<string>, version: string}|null
+	 * @return array{dependencies: list<non-empty-string>, version: string}|null
 	 */
 	private function asset_manifest(): ?array {
 		$path = dirname( $this->plugin_file ) . '/assets/build/index.asset.php';
@@ -143,7 +148,12 @@ final class AdminPage {
 		}
 
 		return array(
-			'dependencies' => array_values( array_filter( $manifest['dependencies'], 'is_string' ) ),
+			'dependencies' => array_values(
+				array_filter(
+					$manifest['dependencies'],
+					static fn ( $dependency ): bool => is_string( $dependency ) && '' !== $dependency
+				)
+			),
 			'version'      => $manifest['version'],
 		);
 	}
