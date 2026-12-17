@@ -18,8 +18,10 @@ namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
  *   a slow migrator can neither be overtaken nor release a successor's lock.
  * - Under the lock, the stored version is read again from the database, not the cache.
  * - Each step is applied, then every table is checked against `Schema::expected()` (engine,
- *   columns, indexes, binary cipher columns), and only then is `webhook_craft_db_version`
- *   raised and read back. Any failure stops the run with the previous version recorded, so
+ *   column types and attributes, full-column indexes, binary cipher columns). Only then is
+ *   `webhook_craft_db_version` raised, by a write guarded on this session still holding the
+ *   lock and on the previous version, and read back. Lock ownership is also checked before
+ *   each step, because a reconnected session no longer holds it. Any failure stops the run with the previous version recorded, so
  *   the next attempt repeats the step.
  * - A database newer than this code is never touched, and callers fail closed for
  *   persistence and delivery until the schema is current.
@@ -80,7 +82,7 @@ final class Migrator {
 		}
 
 		try {
-			return $this->run();
+			return $this->run( $lock );
 		} catch ( PersistenceException ) {
 			return self::FAILED;
 		} finally {
@@ -91,9 +93,14 @@ final class Migrator {
 	/**
 	 * Applies every pending step while holding the lock.
 	 *
+	 * The lock belongs to a database session. If wpdb reconnects (and replays a statement)
+	 * during a step, the new session does not hold it and another migrator may start, so
+	 * ownership is checked before each step and the version write itself is guarded on it.
+	 *
+	 * @param string $lock Lock name.
 	 * @throws PersistenceException When a query fails.
 	 */
-	private function run(): string {
+	private function run( string $lock ): string {
 		$installed = $this->stored_version();
 		$status    = self::status_of( $installed );
 		if ( self::PENDING !== $status || null === $installed ) {
@@ -108,23 +115,78 @@ final class Migrator {
 
 		for ( $version = $installed + 1; $version <= Schema::VERSION; ++$version ) {
 			$statements = Schema::migration( $version, $this->wpdb->prefix, $this->wpdb->get_charset_collate() );
-			if ( array() === $statements ) {
+			if ( array() === $statements || ! $this->owns( $lock ) ) {
 				return self::FAILED;
 			}
 
 			dbDelta( $statements );
 
-			if ( ! $this->verify( $version ) ) {
-				return self::FAILED;
-			}
-
-			update_option( self::VERSION_OPTION, (string) $version, true );
-			if ( $this->stored_version() !== $version ) {
+			if ( ! $this->verify( $version ) || ! $this->advance( $lock, $version - 1, $version ) ) {
 				return self::FAILED;
 			}
 		}
 
 		return self::MIGRATED;
+	}
+
+	/**
+	 * Records a new version, only if this session still holds the lock and the stored version
+	 * is still the previous one, then reads it back.
+	 *
+	 * @param string $lock     Lock name.
+	 * @param int    $previous Version the step started from.
+	 * @param int    $version  Version just applied.
+	 * @throws PersistenceException When a query fails.
+	 */
+	private function advance( string $lock, int $previous, int $version ): bool {
+		$wpdb    = $this->wpdb;
+		$updated = Database::rows(
+			$wpdb,
+			$wpdb->query(
+				(string) $wpdb->prepare(
+					'UPDATE %i SET option_value = %s WHERE option_name = %s AND option_value = %s AND IS_USED_LOCK(%s) = CONNECTION_ID()',
+					$wpdb->options,
+					(string) $version,
+					self::VERSION_OPTION,
+					(string) $previous,
+					$lock
+				)
+			)
+		);
+
+		if ( 0 === $updated && 0 === $previous ) {
+			// First install: no version row yet. INSERT IGNORE adds nothing if one appeared.
+			$updated = Database::rows(
+				$wpdb,
+				$wpdb->query(
+					(string) $wpdb->prepare(
+						"INSERT IGNORE INTO %i (option_name, option_value, autoload) SELECT %s, %s, 'on' FROM DUAL WHERE IS_USED_LOCK(%s) = CONNECTION_ID()",
+						$wpdb->options,
+						self::VERSION_OPTION,
+						(string) $version,
+						$lock
+					)
+				)
+			);
+		}
+
+		wp_cache_delete( 'alloptions', 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+		wp_cache_delete( self::VERSION_OPTION, 'options' );
+
+		return 1 === $updated && $this->stored_version() === $version;
+	}
+
+	/**
+	 * Whether this session holds the lock.
+	 *
+	 * @param string $lock Lock name.
+	 * @throws PersistenceException When the query fails.
+	 */
+	private function owns( string $lock ): bool {
+		$wpdb = $this->wpdb;
+
+		return '1' === Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT IS_USED_LOCK(%s) = CONNECTION_ID()', $lock ) ) );
 	}
 
 	/**
@@ -176,41 +238,49 @@ final class Migrator {
 	 *
 	 * @param string $table    Full table name.
 	 * @param array  $expected Structure, from Schema::expected().
-	 * @phpstan-param array{columns: list<string>, binary: list<string>, indexes: array<string, array{unique: bool, columns: list<string>}>} $expected
+	 * @phpstan-param array{columns: array<string, array{type: string, length: int|null, unsigned: bool, nullable: bool, auto_increment: bool}>, binary: list<string>, indexes: array<string, array{unique: bool, columns: list<string>}>} $expected
 	 * @throws PersistenceException When a query fails.
 	 */
 	private function matches( string $table, array $expected ): bool {
 		$wpdb    = $this->wpdb;
 		$columns = array();
-		foreach ( (array) Database::read( $wpdb, $wpdb->get_results( $wpdb->prepare( 'SELECT COLUMN_NAME AS name, COLLATION_NAME AS collation FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $table ), ARRAY_A ) ) as $row ) {
+		foreach ( (array) Database::read( $wpdb, $wpdb->get_results( $wpdb->prepare( 'SELECT COLUMN_NAME AS name, DATA_TYPE AS type, CHARACTER_MAXIMUM_LENGTH AS length, COLUMN_TYPE AS column_type, IS_NULLABLE AS nullable, EXTRA AS extra, COLLATION_NAME AS collation FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $table ), ARRAY_A ) ) as $row ) {
 			if ( is_array( $row ) ) {
-				$columns[ (string) $row['name'] ] = is_string( $row['collation'] ) ? $row['collation'] : '';
+				$columns[ (string) $row['name'] ] = $row;
 			}
 		}
 
-		foreach ( $expected['columns'] as $column ) {
-			if ( ! array_key_exists( $column, $columns ) ) {
+		foreach ( $expected['columns'] as $name => $column ) {
+			$actual = $columns[ $name ] ?? null;
+			if ( null === $actual
+				|| strtolower( (string) $actual['type'] ) !== $column['type']
+				|| ( null !== $column['length'] && (string) $column['length'] !== (string) $actual['length'] )
+				|| str_contains( strtolower( (string) $actual['column_type'] ), 'unsigned' ) !== $column['unsigned']
+				|| ( 'YES' === (string) $actual['nullable'] ) !== $column['nullable']
+				|| str_contains( strtolower( (string) $actual['extra'] ), 'auto_increment' ) !== $column['auto_increment']
+			) {
 				return false;
 			}
 		}
 
-		foreach ( $expected['binary'] as $column ) {
-			if ( 'ascii_bin' !== ( $columns[ $column ] ?? '' ) ) {
+		foreach ( $expected['binary'] as $name ) {
+			if ( 'ascii_bin' !== (string) ( $columns[ $name ]['collation'] ?? '' ) ) {
 				return false;
 			}
 		}
 
 		$indexes = array();
-		foreach ( (array) Database::read( $wpdb, $wpdb->get_results( $wpdb->prepare( 'SELECT INDEX_NAME AS name, NON_UNIQUE AS non_unique, COLUMN_NAME AS col FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s ORDER BY INDEX_NAME, SEQ_IN_INDEX', $table ), ARRAY_A ) ) as $row ) {
+		foreach ( (array) Database::read( $wpdb, $wpdb->get_results( $wpdb->prepare( 'SELECT INDEX_NAME AS name, NON_UNIQUE AS non_unique, COLUMN_NAME AS col, SUB_PART AS sub_part FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s ORDER BY INDEX_NAME, SEQ_IN_INDEX', $table ), ARRAY_A ) ) as $row ) {
 			if ( is_array( $row ) ) {
 				$name                          = (string) $row['name'];
 				$indexes[ $name ]['unique']    = '0' === (string) $row['non_unique'];
 				$indexes[ $name ]['columns'][] = (string) $row['col'];
+				$indexes[ $name ]['prefix']    = ( $indexes[ $name ]['prefix'] ?? false ) || null !== $row['sub_part'];
 			}
 		}
 
 		foreach ( $expected['indexes'] as $name => $index ) {
-			if ( ! isset( $indexes[ $name ] ) || $indexes[ $name ]['unique'] !== $index['unique'] || $indexes[ $name ]['columns'] !== $index['columns'] ) {
+			if ( ! isset( $indexes[ $name ] ) || $indexes[ $name ]['unique'] !== $index['unique'] || $indexes[ $name ]['columns'] !== $index['columns'] || $indexes[ $name ]['prefix'] ) {
 				return false;
 			}
 		}

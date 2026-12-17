@@ -190,20 +190,75 @@ final class MigratorTest extends IntegrationTestCase {
 		}
 	}
 
-	public function test_a_version_that_was_not_stored_is_a_failure(): void {
+	public function test_a_failed_version_write_is_a_failure_and_the_step_is_retried(): void {
 		self::uninstall();
-		$keep = static fn ( mixed $value, mixed $old ): mixed => $old;
-		add_filter( 'pre_update_option_' . Migrator::VERSION_OPTION, $keep, 10, 2 );
+		$migrator = new Migrator( $this->connection( array( '/INSERT IGNORE INTO .*webhook_craft_db_version/' ) ) );
+
+		self::assertSame( Migrator::FAILED, $migrator->migrate() );
+		self::assertNull( self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', self::wpdb()->options, Migrator::VERSION_OPTION ) ) );
+		self::assertSame( Migrator::MIGRATED, ( new Migrator( self::wpdb() ) )->migrate(), 'The step is retried.' );
+	}
+
+	public function test_a_migrator_that_loses_its_lock_mid_step_cannot_advance_the_version(): void {
+		self::uninstall();
+		$owner     = $this->connection();
+		$successor = $this->connection();
+
+		// While the owner verifies the step, its session lock ends (as when wpdb reconnects)
+		// and another migrator takes the lock.
+		$owner->before = array(
+			'/information_schema\.TABLES/' => function () use ( $owner, $successor ): void {
+				$owner->query( (string) $owner->prepare( 'SELECT RELEASE_LOCK(%s)', self::lock_name() ) );
+				$successor->query( (string) $successor->prepare( 'SELECT GET_LOCK(%s, 0)', self::lock_name() ) );
+			},
+		);
+
+		self::assertSame( Migrator::FAILED, ( new Migrator( $owner ) )->migrate() );
+		self::assertNull( self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', self::wpdb()->options, Migrator::VERSION_OPTION ) ), 'The version was not advanced.' );
+		self::assertSame( (string) $successor->id(), (string) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT IS_USED_LOCK(%s)', self::lock_name() ) ), 'The successor keeps its lock.' );
+
+		$successor->query( (string) $successor->prepare( 'SELECT RELEASE_LOCK(%s)', self::lock_name() ) );
+	}
+
+	public function test_an_id_without_auto_increment_is_repaired_or_not_accepted(): void {
+		self::uninstall();
 
 		try {
+			self::create_altered( Schema::CREDENTIALS, 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT,', 'id bigint(20) unsigned NOT NULL,' );
+
 			$migrator = new Migrator( self::wpdb() );
-			self::assertSame( Migrator::FAILED, $migrator->migrate() );
+			$result   = '';
+			self::quietly(
+				function () use ( $migrator, &$result ): void {
+					$result = $migrator->migrate();
+				}
+			);
+
+			// Either dbDelta repaired the column and the step passed, or it failed closed.
+			$extra = (string) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s', self::wpdb()->prefix . Schema::CREDENTIALS, 'id' ) );
+			if ( Migrator::MIGRATED === $result ) {
+				self::assertStringContainsString( 'auto_increment', strtolower( $extra ), 'A version is recorded only for a usable table.' );
+			} else {
+				self::assertSame( Migrator::FAILED, $result );
+				self::assertSame( 0, $migrator->installed_version() );
+			}
+		} finally {
+			self::uninstall();
+		}
+	}
+
+	public function test_a_prefix_only_unique_index_is_not_accepted(): void {
+		self::uninstall();
+
+		try {
+			self::create_altered( Schema::FLOWS, 'UNIQUE KEY uuid (uuid)', 'UNIQUE KEY uuid (uuid(1))' );
+
+			$migrator = new Migrator( self::wpdb() );
+			self::quietly( fn () => self::assertSame( Migrator::FAILED, $migrator->migrate() ) );
 			self::assertSame( 0, $migrator->installed_version() );
 		} finally {
-			remove_filter( 'pre_update_option_' . Migrator::VERSION_OPTION, $keep, 10 );
+			self::uninstall();
 		}
-
-		self::assertSame( Migrator::MIGRATED, ( new Migrator( self::wpdb() ) )->migrate(), 'The step is retried.' );
 	}
 
 	public function test_an_unreadable_version_is_unknown_and_left_alone(): void {

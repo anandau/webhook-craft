@@ -1,6 +1,6 @@
 # ADR-0015: Storage, vault and key rotation (checkpoint 2A)
 
-- Status: **Accepted with corrections** (product-owner decision D17: B, 2026-12-18, PR #20). It records decisions D13 (rotation), D14 (integration tests) and D15 (database sniffs). The corrections for Codex review findings F1–F9 (review of `869cfb5`) are folded into sections 2–7. Decision D16 keeps the integration test configuration out of the release zip.
+- Status: **Accepted with corrections** (product-owner decision D17: B, 2026-12-18, PR #20). It records decisions D13 (rotation), D14 (integration tests) and D15 (database sniffs). The corrections for Codex review findings F1–F9 (review of `869cfb5`) and F10–F13 (review of `4d7dbf6`) are folded into sections 2–7. Decisions D16 and D18 keep the integration test configuration out of the release zip.
 - Date: 2026-12-18
 - Relates to: ARCHITECTURE.md §11, §12 and §15; ADR-0002 (master key, rotation deferred to Phase 2); `docs/PHASE_2_PLAN.md` checkpoint 2A.
 
@@ -44,7 +44,14 @@ In 2A the rotation service and its pending counts exist. 2C runs it in backgroun
   - The server releases it when the connection ends. It never expires while its owner is alive, and only its owner can release it.
   - So a slow migrator can neither be overtaken nor release a successor's lock.
   - Under the lock, the stored version is read again from the database, not the option cache.
-- **Steps (F5).** Each migration is applied with dbDelta. Then every table is checked against `Schema::expected()`: InnoDB, required columns, the binary cipher columns, and every index with its uniqueness and column order. Only then is `webhook_craft_db_version` raised, and it is read back from the database.
+  - **Lost sessions (F11).** wpdb reconnects after "server has gone away", and the new session does not hold the lock. So ownership (`IS_USED_LOCK(name) = CONNECTION_ID()`) is checked before each step. The version write is a single statement guarded on that ownership and on the previous stored version. A migrator that lost its lock cannot advance the version, and its successor keeps its own lock.
+- **Steps (F5, F12).** Each migration is applied with dbDelta. Then every table is checked against `Schema::expected()`:
+  - InnoDB;
+  - every column's data type, character length, sign, nullability and auto-increment;
+  - the binary cipher columns;
+  - every index with its uniqueness, its column order and full columns (no prefix lengths, which dbDelta ignores).
+
+  Only then is `webhook_craft_db_version` raised, by the guarded write above, and read back from the database.
   - Any failure stops the run with the previous version recorded, so the next attempt repeats the step.
 - **Status.** A schema newer than the code (`newer`) or an unreadable stored version (`unknown`) is never touched.
   - Activation and boot apply pending migrations. The health screen shows the status.
@@ -53,7 +60,7 @@ In 2A the rotation service and its pending counts exist. 2C runs it in backgroun
 ### 4. Flows and revisions
 
 - **Optimistic locking.** Every write names the `lock_version` it read. A stale version is `webhook_craft_flow_conflict`, and nothing is written. A failed query is `webhook_craft_database_error`, never a conflict or "not found".
-- **Publishing (F3)** runs as one transaction, and every step is checked:
+- **Publishing (F3, F10, F13)** runs as one transaction, and every step is checked:
   1. `START TRANSACTION`; if it fails, nothing is written;
   2. a guarded lock bump;
   3. `MAX(revision_no) + 1 … FOR UPDATE`, which must return an integer;
@@ -62,6 +69,9 @@ In 2A the rotation service and its pending counts exist. 2C runs it in backgroun
   6. `COMMIT`.
 
   A failed step rolls back. A failed `COMMIT` is `webhook_craft_commit_uncertain`: the outcome is then unknown, and the caller must read the flow again before retrying. The unique `(flow_id, revision_no)` index is the last guard against duplicate numbers.
+
+  - **Reconnection (F10).** wpdb reconnects and replays a statement when the server has gone away, and a replayed statement would run on a new session, outside the transaction, and autocommit. So the session ID is read before `START TRANSACTION` and checked after it. Every write is guarded in SQL on that session (`CONNECTION_ID() = <id>`; the insert is `INSERT … SELECT … WHERE CONNECTION_ID() = <id>`), so a replayed write changes nothing and is reported as `webhook_craft_database_error`. A `COMMIT` that ran on another session is `webhook_craft_commit_uncertain`.
+  - **The result (F13)** is built from the values written, not read back after `COMMIT`, so a committed publish is never reported as a failure.
 - **Revisions are insert-only.** Each holds canonical JSON, the compact `JsonSerializer::for_configuration()` form. Its SHA-256 checksum is verified on every load (`webhook_craft_revision_corrupt`) and never exposed. A plain hash, rather than a keyed one, keeps checksums stable across key rotation; it is stored next to ciphertext that is far too large to guess.
 - **Ownership (F9).** A flow's active revision must belong to that flow; this is checked before anything is decrypted (`webhook_craft_revision_mismatch`).
 - **Deleting is soft.** The flow is disabled and hidden, and its revisions stay for history.

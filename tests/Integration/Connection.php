@@ -72,6 +72,16 @@ final class Connection extends \wpdb {
 	}
 
 	/**
+	 * Replaces the session with a new one, as wpdb does when it reconnects after the server
+	 * went away and then replays the statement: the old session's transaction and locks end.
+	 */
+	public function reconnect(): void {
+		$this->close();
+		$this->db_connect( false );
+		$this->suppress_errors( true );
+	}
+
+	/**
 	 * The connection's MySQL ID.
 	 */
 	public function id(): int {

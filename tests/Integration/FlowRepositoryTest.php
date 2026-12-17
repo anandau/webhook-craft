@@ -264,4 +264,39 @@ final class FlowRepositoryTest extends IntegrationTestCase {
 		self::assertSame( 'webhook_craft_flow_conflict', self::code_of( fn () => $two->publish( $flow->id, 'wp.post.published', 1, self::definition( 2 ), 0, 2 ) ) );
 		self::assertSame( array( '1', 1 ), self::state( $flow->id ) );
 	}
+
+	public function test_a_session_replaced_mid_publish_writes_nothing(): void {
+		$flow = $this->flows->create( 'Reconnect', 1 );
+
+		$steps = array(
+			'/^START TRANSACTION/'            => 'webhook_craft_database_error',
+			'/^UPDATE .*SET lock_version/'    => 'webhook_craft_database_error',
+			'/^INSERT INTO .*flow_revisions/' => 'webhook_craft_database_error',
+			'/SET active_revision_id/'        => 'webhook_craft_database_error',
+			'/^COMMIT/'                       => 'webhook_craft_commit_uncertain',
+		);
+
+		foreach ( $steps as $pattern => $code ) {
+			$connection         = $this->connection();
+			$connection->before = array( $pattern => array( $connection, 'reconnect' ) );
+			$faulty             = new FlowRepository( $connection, $this->vault, new FixedClock() );
+
+			self::assertSame( $code, self::code_of( fn () => $faulty->publish( $flow->id, 'wp.post.published', 1, self::definition( 1 ), 0, 1 ) ), $pattern );
+			self::assertSame( array( '0', 0 ), self::state( $flow->id ), $pattern . ': nothing was autocommitted.' );
+			self::assertNull( self::value( Schema::FLOWS, 'active_revision_id', $flow->id ), $pattern );
+		}
+	}
+
+	public function test_a_committed_publish_is_reported_without_reading_it_back(): void {
+		$flow   = $this->flows->create( 'Committed', 1 );
+		$faulty = new FlowRepository( $this->connection( array( '/^SELECT r\.id/' ) ), $this->vault, new FixedClock() );
+
+		$revision = $faulty->publish( $flow->id, 'wp.post.published', 1, self::definition( 1 ), 0, 1 );
+
+		self::assertSame( 1, $revision->revision_no );
+		self::assertSame( $flow->id, $revision->flow_id );
+		self::assertSame( $flow->uuid, $revision->flow_uuid );
+		self::assertSame( (string) $revision->id, self::value( Schema::FLOWS, 'active_revision_id', $flow->id ) );
+		self::assertSame( self::definition( 1 ), $this->flows->definition( $revision ) );
+	}
 }
