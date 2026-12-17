@@ -1,6 +1,6 @@
 # ADR-0011: Strict JSON decoding
 
-- Status: **Accepted** (product-owner decision D1, 2026-12-17, PR #11), subject to the corrections of the round-1 review and a passing re-review before merge. Supersedes the ADR-0009 note that `-0` is accepted as `0`. Implemented in `Engine\Json\StrictJsonDecoder`.
+- Status: **Accepted** (product-owner decision D1, 2026-12-17, PR #11); the round-3 Codex review approved PR #11 at `09aa81c`, merged as `58b8beb`. Supersedes the ADR-0009 note that `-0` is accepted as `0`. Implemented in `Engine\Json\StrictJsonDecoder`.
 - Date: 2026-12-16
 - Relates to: ADR-0008 (duplicate-key requirement), ADR-0009 (numeric contract).
 

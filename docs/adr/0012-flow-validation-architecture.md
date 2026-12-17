@@ -1,6 +1,6 @@
 # ADR-0012: Flow validation architecture
 
-- Status: **Accepted with amendments A–G** (product-owner decision D1, 2026-12-17, PR #11), subject to a passing re-review before merge. The limits remain provisional engineering defaults. Implemented in `Engine\Validation\FlowValidator`.
+- Status: **Accepted with amendments A–G** (product-owner decision D1, 2026-12-17, PR #11); the round-3 Codex review approved PR #11 at `09aa81c`, merged as `58b8beb`. The limits remain provisional engineering defaults. Implemented in `Engine\Validation\FlowValidator`.
 - Date: 2026-12-16
 - Relates to: ADR-0007 (structural and semantic split), ADR-0008, ADR-0009, ADR-0011.
 
