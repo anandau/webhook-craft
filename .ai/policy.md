@@ -19,8 +19,9 @@
 
 ## Approved phases and checkpoints
 - **Phase 0** (issue #1): complete. Accepted on 2026-12-16 through PR #10.
-- **Phase 1** (issue #2), **checkpoint 1A**: authorized. In progress as PR #11.
-- Phase 1 checkpoints **1B and 1C**: not yet authorized. Pending decision D2 (the checkpoint plan in `docs/PHASE_1_PLAN.md`, PR #11).
+- **Phase 1, checkpoint 1A**: completed and approved (PR #11 and #14).
+- **Phase 1, checkpoint 1B**: authorized by the product owner.
+- **Phase 1, checkpoint 1C**: not yet authorized.
 - **Phases 2–8** (issues #3–#9): not authorized.
 - Only the product owner adds approvals to this list. Per `AGENTS.md`, stop for review at the end of each phase or checkpoint.
 
