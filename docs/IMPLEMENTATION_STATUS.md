@@ -1,11 +1,11 @@
 # Implementation status
 
-Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B was authorized on 17 December 2026 and is in review** on `feature/phase-1b-transformers-conditions`; `phone.normalize` moved to Phase 4 by product-owner decision. Checkpoint 1C is not authorized. Nothing is deployed.
+Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B was authorized on 17 December 2026 and is in review** (PR #16, round 1); `phone.normalize` moved to Phase 4 by product-owner decision. Checkpoint 1C is not authorized. Nothing is deployed.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
 - [ ] Phase 1: Core engine (plan: `docs/PHASE_1_PLAN.md`)
   - [x] 1A: data resolution, validation, strict JSON, serialization, evaluation context (approved in round 3, merged through PR #11 as `58b8beb`)
-  - [ ] 1B: transformers, templates, conditions (implemented; in review; ADR-0013 proposed)
+  - [ ] 1B: transformers, templates, conditions (implemented; in review, round 1; ADR-0013 accepted)
   - [ ] 1C: payload compilation, iteration, trace, end-to-end fixture (not started)
 - [ ] Phase 2: Durable standalone vertical slice
 - [ ] Phase 3: React admin
@@ -25,7 +25,20 @@ Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 | `json_number` (ADR-0010) | Output-only `ValueType::JSON_NUMBER`, `DataValue::json_number()`, written as exact digits by the payload serializer only; rejected in field, transformer-input and operator definitions and, by the validator, in condition operands and query values. |
 | Templates | `Engine\Payload\TemplateInterpolator`: scalars only (decimals exact, booleans `true`/`false`, datetimes as RFC3339), null and containers are errors, a missing reference makes the template missing, values never re-parsed, bounded output. |
 | Conditions | `Engine\Condition\ConditionEvaluator` and `CoreOperators` (the 16 §9 operators): short-circuit groups, missing makes every rule false (right operand skipped), runtime operand checks with stable codes, no coercion, shared budget. Operand nodes are evaluated by a caller-supplied closure; the node compiler supplies it in 1C. |
-| Decisions | ADR-0013 (proposed): runtime semantics that ARCHITECTURE.md leaves open. `docs/PHASE_1_PLAN.md`: `phone.normalize` deferred to Phase 4, runtime dependency policy, and how the 1C pilot fixture is tested without weakening it. |
+| Decisions | ADR-0013 (accepted, D4): runtime semantics that ARCHITECTURE.md leaves open. `docs/PHASE_1_PLAN.md`: `phone.normalize` deferred to Phase 4, runtime dependency policy, and how the 1C pilot fixture is tested without weakening it. |
+
+### Checkpoint 1B round-1 review corrections (Codex review of `7e96f22`)
+
+Product-owner decisions on PR #16: D4 (A) accepted ADR-0013; D5 (C) evaluation errors are built only by a code-validating factory, with PHPCS rules unchanged; D6 (A) recorded the `phone.normalize` deferral and the runtime dependency rule.
+
+- F1: renamed a test helper that clashed with PHPUnit's final `TestCase::run()`. The suite now also runs locally with the locked PHPUnit 10.5.67.
+- F2: every exception a transformer throws is rebuilt at its step and keeps only a stable code.
+- F3: `text.trim` is linear on long internal whitespace runs.
+- F4: the validator tracks `json_number` through maps, lists and objects, and rejects it in templates, transform steps, conditions and query values.
+- F5: template literal text and values are measured before they are appended.
+- F6: text inputs are bounded before work starts; every string output is checked for size and UTF-8.
+- F7: every core transformer has a tested synthetic example.
+- F8: lint now passes because of D5.
 
 Not in 1B, deliberately: node compilation, missing-value policy execution, map/filter iteration, traces and the end-to-end fixture (1C); `phone.normalize` (Phase 4); registering the core transformers and operators with WordPress (later phase). The validator tests still use the stub catalog; the real transformers and operators are tested directly.
 

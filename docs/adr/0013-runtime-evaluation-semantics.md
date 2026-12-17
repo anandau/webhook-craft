@@ -1,6 +1,6 @@
 # ADR-0013: Runtime evaluation semantics (checkpoint 1B)
 
-- Status: **Proposed** (checkpoint 1B, issue #2). Needs product-owner acceptance.
+- Status: **Accepted** (product-owner decision D4: A, 2026-12-17, PR #16: "accept the stated semantics and require the code to satisfy them"). Section 6 records decision D5. The round-1 review corrections (Codex review of `7e96f22`, findings F2–F7) are folded into sections 2–5 as implementation requirements; they add no new behaviour beyond §5.5.
 - Date: 2026-12-17
 - Relates to: ARCHITECTURE.md §7.2, §8 and §9; ADR-0009 (numeric precision); ADR-0010 (decimals as JSON numbers); ADR-0012 (validation, amendment A operand contracts).
 
@@ -32,15 +32,17 @@ Checkpoint 1B implements the transformer pipeline, the core transformers, templa
    - Consequence: template tokens reference fields directly, so a template that uses a nullable field fails whenever the field is null, and node transforms run too late to help.
    - Alternative considered: treat a null token like a missing one, so the whole template is missing and the node's missing-value policy (`default`, `null`, `omit`) decides. This gives authors a fallback without writing an empty string silently. It is not chosen by default because it equates null with missing, which ADR-0008 keeps distinct.
 3. **A missing reference makes the whole template missing**, so the node's missing-value policy applies (§7.2: never leave unresolved token text). Later tokens are not resolved.
-4. Objects, lists and `json_number` are `webhook_craft_template_reference_not_scalar`. Results are bounded by the 512 KiB body limit (`webhook_craft_value_too_large`).
+4. Objects, lists and `json_number` are `webhook_craft_template_reference_not_scalar`.
+5. Results are bounded by the 512 KiB body limit (`webhook_craft_value_too_large`). Every segment, literal text or resolved value, is measured before it is appended, so the result never exceeds the limit. A resolved string that is not valid UTF-8 is `webhook_craft_invalid_utf8`.
 
 ### 3. Transform pipeline
 
 1. **Missing input** skips every step that does not accept missing, so it reaches the end of the chain, where the node's policy applies, or a step such as `text.default`. This matches the static rule in the validator (PR #14).
 2. **Inputs** are checked against `accepted_types`; null is a type error unless accepted. **Outputs** are checked against `output_types`. Missing is a valid output only for transformers that declare **`returns_missing`** (added to `TransformerDefinition` in PR #14; `collection.first` and `collection.last`).
 3. **Options are validated again at execution**: the option schema, then `validate_options()`.
-4. Errors are stable codes at `<node>/transforms/<index>`. Transformers throw `Domain\Transform\TransformException` with a code. Other exceptions keep their message only when it is a `webhook_craft_*` code; anything else becomes `webhook_craft_transform_failed`.
-5. Text-producing steps are bounded by the 512 KiB body limit, checked before large results are built.
+4. Errors are stable codes at `<node>/transforms/<index>`. Transformers throw `Domain\Transform\TransformException` with a code. Every exception a transformer throws, of any class (including `EvaluationException`), is rebuilt at the step: its message is kept only when it is a `webhook_craft_*` code from an `Exception`, otherwise the code is `webhook_craft_transform_failed`. Its location and previous exceptions are discarded.
+5. Text inputs larger than the 512 KiB body limit are rejected before any work starts, so expanding steps (such as full case mapping) are bounded. The pipeline also checks every string output, whatever transformer produced it: at most 512 KiB (`webhook_craft_value_too_large`) and valid UTF-8 (`webhook_craft_invalid_utf8`).
+6. `text.trim` runs in linear time; internal whitespace runs are scanned once.
 
 ### 4. Transformer details not stated in the matrix
 
@@ -51,6 +53,7 @@ Checkpoint 1B implements the transformer pipeline, the core transformers, templa
 5. `type.integer` rejects any decimal with a fractional part, including `4.0`, consistent with the matrix's `"4.0"` → error.
 6. **`collection.join` also accepts datetime elements**, written as their RFC3339 text, consistent with templates and `type.string`. The matrix lists string, integer, decimal and boolean.
 7. `text.replace` and `text.truncate` bound their option strings (1,000 and 100 code points).
+8. Every core transformer carries at least one synthetic catalog example (ARCHITECTURE.md §8), and a test runs each example. Where the JSON form of a value does not show its type, the example names it with `input_type` or `output_type` (`decimal`, `datetime`, `json_number`).
 
 ### 5. `json_number` (ADR-0010 implementation)
 
@@ -58,7 +61,18 @@ Checkpoint 1B implements the transformer pipeline, the core transformers, templa
 2. Field types, list element types, transformer inputs and operator operands reject it when a definition is created (`webhook_craft_json_number_output_only`). Only transformer outputs may declare it.
 3. `DataValue::json_number()` accepts canonical decimal or integer text and rejects negative zero.
 4. Only the payload serializer writes it, as the exact digits without quotes. The configuration serializer rejects it (`webhook_craft_json_number_not_allowed`), and the configuration decoder never produces it.
-5. The validator rejects it in condition operands and query parameter values (`webhook_craft_json_number_not_allowed`). No transformer accepts it, so it can only be the last step, and templates cannot reference node outputs.
+5. **A `json_number` is final.** The validator tracks it through lists and objects at any depth: a map whose body produces one, a list or object node that holds one, and the `item` of a map or filter over such a list. It reports `webhook_craft_json_number_not_allowed` wherever such a value would be read:
+   - a condition operand or a query parameter value;
+   - a template reference (for example `{{item}}` in a map over a list of JSON numbers);
+   - any transform step, including collection steps such as `collection.first` and `collection.count`.
+
+   Payload values may hold JSON numbers at any depth, for example a list of exact quantities.
+
+### 6. Error construction (decision D5, PR #16)
+
+1. `Engine\Evaluation\EvaluationException` can only be created through its factories: `at()` and `raise()` for a code and a `Path`, and `from()` and `raise_from()` for a caught exception plus a fallback code.
+2. The factories accept only codes matching `webhook_craft_[a-z0-9]+(_[a-z0-9]+)*`. Any other text becomes `webhook_craft_evaluation_failed`. A caught engine `Error` never supplies the code. Nothing is chained.
+3. PHPCS rules are unchanged. Throw sites call the factory, so the message of every evaluation error is a checked code, not text that needs escaping.
 
 ## Consequences
 
