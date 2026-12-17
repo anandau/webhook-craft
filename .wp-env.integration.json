@@ -4,6 +4,7 @@
 	"phpVersion": "8.1",
 	"plugins": [ "." ],
 	"port": 8890,
+	"testsEnvironment": false,
 	"config": {
 		"WP_DEBUG": true,
 		"WP_DEBUG_DISPLAY": false,
