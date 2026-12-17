@@ -110,6 +110,15 @@ final class Scope {
 	}
 
 	/**
+	 * Declared element fields, or null when not declared.
+	 *
+	 * @return list<FieldDefinition>|null
+	 */
+	public function item_schema(): ?array {
+		return $this->item_schema;
+	}
+
+	/**
 	 * Declared element field, if any.
 	 *
 	 * @param string $field_id Item field ID.

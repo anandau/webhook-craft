@@ -105,6 +105,10 @@ final class JsonSerializer {
 
 			$this->append( '{', $path, $output );
 			foreach ( $value->object_entries() as $index => $entry ) {
+				// A malformed key is reported at its parent: the pointer itself must stay
+				// valid UTF-8 so the error can always be encoded.
+				self::assert_utf8( $entry[0], $path );
+
 				$member_path = $path->with( $entry[0] );
 				$separator   = $index > 0 ? ',' : '';
 				$this->reserve( strlen( $separator ) + strlen( $entry[0] ) + 3, $member_path, $output );
@@ -189,11 +193,22 @@ final class JsonSerializer {
 	 * @throws JsonEncodeException When the text is not valid UTF-8.
 	 */
 	private function quote( string $text, Path $path ): string {
+		self::assert_utf8( $text, $path );
+
+		return '"' . strtr( $text, self::escapes() ) . '"';
+	}
+
+	/**
+	 * Rejects text that is not valid UTF-8.
+	 *
+	 * @param string $text Text.
+	 * @param Path   $path Location, for errors; never includes the text itself.
+	 * @throws JsonEncodeException When the text is not valid UTF-8.
+	 */
+	private static function assert_utf8( string $text, Path $path ): void {
 		if ( 1 !== preg_match( '//u', $text ) ) {
 			throw new JsonEncodeException( 'webhook_craft_json_invalid_utf8', $path->to_pointer() );
 		}
-
-		return '"' . strtr( $text, self::escapes() ) . '"';
 	}
 
 	/**

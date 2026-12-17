@@ -32,6 +32,13 @@ final class SyntheticProvider implements DataProviderInterface {
 	public array $calls = array();
 
 	/**
+	 * Values served once each, in order, before the fixed value of a field.
+	 *
+	 * @var array<string, list<DataValue>>
+	 */
+	public array $sequence = array();
+
+	/**
 	 * Constructor.
 	 *
 	 * @param ProviderDefinition       $definition Definition.
@@ -85,6 +92,11 @@ final class SyntheticProvider implements DataProviderInterface {
 
 		if ( 'resolve_type_error' === $this->failure ) {
 			throw new TypeError( 'Return value must be DataValue, string "9876543210" returned' );
+		}
+
+		$next = isset( $this->sequence[ $field_id ] ) ? array_shift( $this->sequence[ $field_id ] ) : null;
+		if ( null !== $next ) {
+			return $next;
 		}
 
 		return $this->values[ $field_id ] ?? DataValue::missing();

@@ -11,16 +11,22 @@ namespace WPVibes\WebhookCraft\Tests\Unit\Engine\Data;
 
 use DateTimeZone;
 use PHPUnit\Framework\TestCase;
+use WPVibes\WebhookCraft\Domain\Contracts\ConditionOperatorInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\DataProviderInterface;
+use WPVibes\WebhookCraft\Domain\Contracts\TransformerInterface;
+use WPVibes\WebhookCraft\Domain\Contracts\TriggerInterface;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\FieldDefinition;
 use WPVibes\WebhookCraft\Domain\Data\Path;
 use WPVibes\WebhookCraft\Domain\Data\ResolutionContext;
 use WPVibes\WebhookCraft\Domain\Data\Sensitivity;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 use WPVibes\WebhookCraft\Domain\Registry\ProviderDefinition;
 use WPVibes\WebhookCraft\Domain\Registry\Registry;
 use WPVibes\WebhookCraft\Domain\Registry\RegistryException;
+use WPVibes\WebhookCraft\Domain\Registry\TriggerDefinition;
+use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
 use WPVibes\WebhookCraft\Engine\Catalog\FieldCatalog;
 use WPVibes\WebhookCraft\Engine\Data\FieldReference;
 use WPVibes\WebhookCraft\Engine\Data\FieldResolver;
@@ -29,6 +35,7 @@ use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationBudget;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationContext;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationException;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationTrace;
+use WPVibes\WebhookCraft\Tests\Support\FakeTrigger;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
 use WPVibes\WebhookCraft\Tests\Support\SyntheticProvider;
@@ -200,6 +207,155 @@ final class FieldResolverTest extends TestCase {
 		$this->assert_fails( 'webhook_craft_provider_failed', fn () => $this->resolve( $pilot, 'order.number', $resolution, null, $resolver ) );
 		$this->assert_fails( 'webhook_craft_provider_failed', fn () => $this->resolve( $pilot, 'order.number', $resolution, null, $resolver ) );
 		self::assertSame( 0, $resolver->memoized_count( $resolution ) );
+	}
+
+	public function test_rejected_values_are_not_memoized_and_a_retry_succeeds(): void {
+		$cases = array(
+			'webhook_craft_provider_type_mismatch'    => array( 'order.total', DataValue::string( '849.00' ) ),
+			'webhook_craft_provider_null_not_allowed' => array( 'order.number', DataValue::null() ),
+		);
+
+		foreach ( $cases as $code => $case ) {
+			$pilot      = new PilotCatalog();
+			$resolver   = new FieldResolver( $pilot->catalog );
+			$resolution = new ResolutionContext( PilotCatalog::order_event() );
+			$provider   = $pilot->providers['order'];
+
+			$provider->sequence[ $case[0] ] = array( $case[1] );
+
+			$this->assert_fails( $code, fn () => $this->resolve( $pilot, $case[0], $resolution, null, $resolver ) );
+			self::assertSame( 0, $resolver->memoized_count( $resolution ), 'A rejected value is not cached: ' . $code );
+
+			self::assertFalse( $this->resolve( $pilot, $case[0], $resolution, null, $resolver )->is_missing(), 'The retry in the same context succeeds: ' . $code );
+			self::assertSame( 2, $provider->calls[ $case[0] ], 'The retry asked the provider again: ' . $code );
+			self::assertSame( 1, $resolver->memoized_count( $resolution ) );
+		}
+	}
+
+	public function test_typed_lists_check_every_element(): void {
+		$mixed = new PilotCatalog( true, array( 'order.coupons' => DataValue::list_of( array( DataValue::string( 'DIWALI10' ), DataValue::integer( 5 ) ) ) ) );
+		$this->assert_fails( 'webhook_craft_provider_type_mismatch', fn () => $this->resolve( $mixed, 'order.coupons' ) );
+
+		$null_element = new PilotCatalog( true, array( 'order.coupons' => DataValue::list_of( array( DataValue::null() ) ) ) );
+		$this->assert_fails( 'webhook_craft_provider_null_not_allowed', fn () => $this->resolve( $null_element, 'order.coupons' ) );
+
+		$untyped = new PilotCatalog( true, array( 'order.notes' => DataValue::list_of( array( DataValue::integer( 1 ), DataValue::string( 'x' ), DataValue::null() ) ) ) );
+		self::assertCount( 3, $this->resolve( $untyped, 'order.notes' )->list_items(), 'A list without an element type is not inspected.' );
+	}
+
+	public function test_object_elements_check_present_declared_members_only(): void {
+		$mistyped = new PilotCatalog(
+			true,
+			array( 'order.items' => DataValue::list_of( array( DataValue::object_of( array( 'quantity' => DataValue::string( '2' ) ) ) ) ) )
+		);
+		$this->assert_fails( 'webhook_craft_provider_type_mismatch', fn () => $this->resolve( $mistyped, 'order.items' ) );
+
+		$null_member = new PilotCatalog(
+			true,
+			array( 'order.items' => DataValue::list_of( array( DataValue::object_of( array( 'name' => DataValue::null() ) ) ) ) )
+		);
+		$this->assert_fails( 'webhook_craft_provider_null_not_allowed', fn () => $this->resolve( $null_member, 'order.items' ) );
+
+		$not_object = new PilotCatalog( true, array( 'order.items' => DataValue::list_of( array( DataValue::string( 'x' ) ) ) ) );
+		$this->assert_fails( 'webhook_craft_provider_type_mismatch', fn () => $this->resolve( $not_object, 'order.items' ) );
+
+		$element = DataValue::object_of(
+			array(
+				'name'   => DataValue::string( 'Ker Sangri Pickle' ),
+				'colour' => DataValue::integer( 3 ),
+			)
+		);
+
+		$sparse = new PilotCatalog( true, array( 'order.items' => DataValue::list_of( array( $element ) ) ) );
+		$items  = $this->resolve( $sparse, 'order.items' )->list_items();
+		self::assertTrue( $items[0]->object_get( 'quantity' )->is_missing(), 'Absent members stay absent.' );
+		self::assertSame( 3, $items[0]->object_get( 'colour' )->raw(), 'Undeclared members are preserved.' );
+
+		$pilot    = new PilotCatalog();
+		$resolver = new FieldResolver( $pilot->catalog );
+		$context  = new ResolutionContext( PilotCatalog::order_event() );
+		$bad      = Scope::element( DataValue::object_of( array( 'quantity' => DataValue::string( '2' ) ) ), 0, null, PilotCatalog::item_schema(), Sensitivity::STANDARD );
+		$this->assert_fails( 'webhook_craft_provider_type_mismatch', fn () => $resolver->resolve( FieldReference::parse( 'item' ), $bad, $context, $this->evaluation(), Path::root()->with( 'payload' ) ) );
+	}
+
+	public function test_structural_checks_are_bounded(): void {
+		$codes = array_fill( 0, FlowSchema::MAX_JSON_VALUES + 1, DataValue::string( 'X' ) );
+		$huge  = new PilotCatalog( true, array( 'order.coupons' => DataValue::list_of( $codes ) ) );
+		$this->assert_fails( 'webhook_craft_provider_value_too_large', fn () => $this->resolve( $huge, 'order.coupons' ) );
+
+		$at_limit = new PilotCatalog( true, array( 'order.coupons' => DataValue::list_of( array_slice( $codes, 1 ) ) ) );
+		self::assertCount( FlowSchema::MAX_JSON_VALUES, $this->resolve( $at_limit, 'order.coupons' )->list_items() );
+	}
+
+	public function test_whole_values_carry_the_highest_contained_sensitivity(): void {
+		$email   = new FieldDefinition( 'email', 'Email', ValueType::STRING, false, Sensitivity::PERSONAL );
+		$name    = new FieldDefinition( 'name', 'Name', ValueType::STRING, false, Sensitivity::STANDARD );
+		$contact = new FieldDefinition( 'contacts', 'Contacts', ValueType::LIST, false, Sensitivity::STANDARD, '', array( $name, $email ) );
+		$schema  = array( $name, $contact );
+		$guests  = new FieldDefinition( 'order.guests', 'Guests', ValueType::LIST, false, Sensitivity::STANDARD, '', $schema );
+
+		$person = DataValue::object_of(
+			array(
+				'name'  => DataValue::string( 'Synthetic Guest' ),
+				'email' => DataValue::string( 'guest@example.test' ),
+			)
+		);
+
+		$guest = DataValue::object_of(
+			array(
+				'name'     => DataValue::string( 'Synthetic Guest' ),
+				'contacts' => DataValue::list_of( array( $person ) ),
+			)
+		);
+
+		$resolver   = new FieldResolver( self::single_field_catalog( $guests, DataValue::list_of( array( $guest ) ) ) );
+		$context    = new ResolutionContext( PilotCatalog::order_event() );
+		$path       = Path::root()->with( 'payload' );
+		$evaluation = $this->evaluation();
+
+		$read = function ( string $reference, Scope $scope, ?EvaluationContext $evaluation = null ) use ( $resolver, $context, $path ): Sensitivity {
+			return $resolver->resolve( FieldReference::parse( $reference ), $scope, $context, $evaluation ?? $this->evaluation(), $path )->sensitivity;
+		};
+
+		self::assertSame( Sensitivity::PERSONAL, $contact->contained_sensitivity() );
+		self::assertSame( Sensitivity::PERSONAL, $guests->contained_sensitivity(), 'Nested schemas count.' );
+		self::assertSame( Sensitivity::STANDARD, $name->contained_sensitivity() );
+
+		self::assertSame( Sensitivity::PERSONAL, $read( 'order.guests', Scope::root(), $evaluation ), 'The whole list.' );
+		self::assertSame( Sensitivity::PERSONAL, $evaluation->sensitivity(), 'The evaluation maximum follows.' );
+
+		$element = Scope::element( $guest, 0, null, $schema, Sensitivity::STANDARD );
+		self::assertSame( Sensitivity::PERSONAL, $read( 'item', $element ), 'The bare item.' );
+		self::assertSame( Sensitivity::PERSONAL, $read( 'item.contacts', $element ), 'A whole nested list.' );
+		self::assertSame( Sensitivity::STANDARD, $read( 'item.name', $element ), 'A standard field stays standard.' );
+
+		$inner = Scope::element( $person, 0, null, array( $name, $email ), Sensitivity::STANDARD );
+		self::assertSame( Sensitivity::PERSONAL, $read( 'item.email', $inner ) );
+		self::assertSame( Sensitivity::STANDARD, $read( 'item.name', $inner ) );
+	}
+
+	/**
+	 * A catalog with one order-provider field, available to `wc.order.submitted`.
+	 *
+	 * @param FieldDefinition $field Field.
+	 * @param DataValue       $value Synthetic value.
+	 */
+	private static function single_field_catalog( FieldDefinition $field, DataValue $value ): EngineCatalog {
+		$triggers = new Registry( TriggerInterface::class );
+		$triggers->register( new FakeTrigger( new TriggerDefinition( 'wc.order.submitted', 'Order submitted', 'Checkout submission; not payment.', 'woocommerce', array( 'order' ) ) ) );
+		$triggers->freeze();
+
+		$providers = new Registry( DataProviderInterface::class );
+		$providers->register( new SyntheticProvider( new ProviderDefinition( 'order', 'Order', array( $field ) ), array( $field->id() => $value ) ) );
+		$providers->freeze();
+
+		$transformers = new Registry( TransformerInterface::class );
+		$transformers->freeze();
+
+		$operators = new Registry( ConditionOperatorInterface::class );
+		$operators->freeze();
+
+		return new EngineCatalog( $triggers, $providers, $transformers, $operators );
 	}
 
 	public function test_fields_outside_the_trigger_providers_are_unavailable(): void {

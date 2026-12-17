@@ -1,6 +1,6 @@
 # ADR-0010: Decimals as JSON numbers in outbound payloads
 
-- Status: **Proposed.** The independent 1A review recommends acceptance (see below); awaiting product-owner acceptance. This is the Phase 1 evaluation that ADR-0009 requires. No AST, schema or serializer change is made in checkpoint 1A.
+- Status: **Accepted as the direction for checkpoint 1B** (product-owner decision D1, 2026-12-17, PR #11). The implementation is reviewed separately in 1B. This is the Phase 1 evaluation that ADR-0009 requires. No AST, schema or serializer change is made in checkpoint 1A.
 - Date: 2026-12-16
 - Relates to: ADR-0008 (serializer contract), ADR-0009 (numeric precision).
 
@@ -42,7 +42,7 @@ Internally, decimals are canonical strings (`"849.00"`), and the 1A serializer w
 
 ## Independent review recommendation (checkpoint 1A review, 2026-12-16)
 
-The review recommends the following. The status stays Proposed until the product owner accepts it.
+The review recommended the following; the product owner accepted this direction with decision D1.
 
 - Accept the explicit `number.to_json_number` approach (option C), scheduled for checkpoint 1B, not Phase 4.
 - Keep decimal strings internally. Write numeric output from the canonical decimal text, never through a PHP float.

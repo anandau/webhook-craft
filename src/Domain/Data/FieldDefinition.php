@@ -27,6 +27,11 @@ use WPVibes\WebhookCraft\Domain\Registry\StableId;
 final class FieldDefinition implements DefinitionInterface {
 
 	/**
+	 * Longest item field ID that is still addressable as `item.<id>` (StableId::MAX_LENGTH).
+	 */
+	public const MAX_ITEM_FIELD_ID_LENGTH = StableId::MAX_LENGTH - 5;
+
+	/**
 	 * Item schema for lists of objects.
 	 *
 	 * @var list<FieldDefinition>|null
@@ -39,6 +44,13 @@ final class FieldDefinition implements DefinitionInterface {
 	 * @var ValueType|null
 	 */
 	private ?ValueType $item_type;
+
+	/**
+	 * Highest sensitivity of this field and every field nested in its item schema.
+	 *
+	 * @var Sensitivity
+	 */
+	private Sensitivity $contained_sensitivity;
 
 	/**
 	 * Constructor.
@@ -89,6 +101,26 @@ final class FieldDefinition implements DefinitionInterface {
 
 		$this->item_schema = $item_schema;
 		$this->item_type   = null !== $item_schema ? ValueType::OBJECT : $item_type;
+
+		$this->contained_sensitivity = self::highest_sensitivity( $sensitivity, $item_schema );
+	}
+
+	/**
+	 * Highest sensitivity of a set of item fields, including their nested schemas, and a base.
+	 *
+	 * A whole value (a list, an element, an object) is as sensitive as the most sensitive
+	 * field it may contain, so reading it whole never underclassifies a personal member.
+	 *
+	 * @param Sensitivity                $base   Starting classification.
+	 * @param list<FieldDefinition>|null $fields Item fields, or null.
+	 */
+	public static function highest_sensitivity( Sensitivity $base, ?array $fields ): Sensitivity {
+		$highest = $base;
+		foreach ( $fields ?? array() as $field ) {
+			$highest = Sensitivity::highest( $highest, $field->contained_sensitivity() );
+		}
+
+		return $highest;
 	}
 
 	/**
@@ -117,6 +149,14 @@ final class FieldDefinition implements DefinitionInterface {
 	 */
 	public function sensitivity(): Sensitivity {
 		return $this->sensitivity;
+	}
+
+	/**
+	 * Highest sensitivity of this field and any field nested in its item schema. Used when the
+	 * whole value is read (ADR-0012).
+	 */
+	public function contained_sensitivity(): Sensitivity {
+		return $this->contained_sensitivity;
 	}
 
 	/**
@@ -178,6 +218,11 @@ final class FieldDefinition implements DefinitionInterface {
 		$seen = array();
 		foreach ( $fields as $field ) {
 			if ( ! $field instanceof self || ! StableId::is_simple( $field->id() ) ) {
+				throw RegistryException::because( 'webhook_craft_invalid_item_schema' );
+			}
+
+			// Item fields are referenced as `item.<id>`, which must fit the reference limit.
+			if ( strlen( $field->id() ) > self::MAX_ITEM_FIELD_ID_LENGTH ) {
 				throw RegistryException::because( 'webhook_craft_invalid_item_schema' );
 			}
 

@@ -151,7 +151,8 @@ final class StaticType {
 	}
 
 	/**
-	 * This type plus another type.
+	 * This type plus another type. Element information is unchanged, so this is only for
+	 * adding a type that carries no elements (such as NULL); use union() for values.
 	 *
 	 * @param ValueType $type Additional type.
 	 */
@@ -160,6 +161,38 @@ final class StaticType {
 		$types[] = $type;
 
 		return new self( $types, $this->item_schema, $this->element_types );
+	}
+
+	/**
+	 * The union of this type and another, as when a default value may replace this one.
+	 *
+	 * Element information is merged from both sides that may be lists: possible element types
+	 * are combined (unknown on either side makes them unknown), and an item schema is kept
+	 * only when every list alternative guarantees it, that is when the other side cannot be a
+	 * list, has no elements, or declares the same schema.
+	 *
+	 * @param StaticType $other Other type.
+	 */
+	public function union( StaticType $other ): self {
+		$types = array_merge( $this->types, $other->types );
+
+		if ( ! $other->may_be( ValueType::LIST ) || array() === $other->element_types ) {
+			return new self( $types, $this->item_schema, $this->element_types );
+		}
+
+		if ( ! $this->may_be( ValueType::LIST ) || array() === $this->element_types ) {
+			return new self( $types, $other->item_schema, $other->element_types );
+		}
+
+		if ( null === $this->element_types || null === $other->element_types ) {
+			$elements = null;
+		} else {
+			$elements = array_merge( $this->element_types, $other->element_types );
+		}
+
+		$schema = $this->item_schema === $other->item_schema ? $this->item_schema : null;
+
+		return new self( $types, $schema, $elements );
 	}
 
 	/**

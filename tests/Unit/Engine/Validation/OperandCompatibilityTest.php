@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace WPVibes\WebhookCraft\Tests\Unit\Engine\Validation;
 
 use PHPUnit\Framework\TestCase;
+use WPVibes\WebhookCraft\Domain\Data\FieldDefinition;
+use WPVibes\WebhookCraft\Domain\Data\Sensitivity;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
 use WPVibes\WebhookCraft\Domain\Registry\OperandRelation;
 use WPVibes\WebhookCraft\Domain\Registry\OperatorDefinition;
@@ -78,6 +80,38 @@ final class OperandCompatibilityTest extends TestCase {
 
 		self::assertSame( TypeCompatibility::ALWAYS, $result['left'] );
 		self::assertSame( TypeCompatibility::ALWAYS, $result['relation'] );
+	}
+
+	public function test_relations_use_only_types_each_side_accepts(): void {
+		$ordered = array( ValueType::INTEGER, ValueType::DECIMAL, ValueType::DATETIME );
+		$gte     = new OperatorDefinition( 'gte', 'At least', $ordered, OperandRelation::SAME_TYPE, $ordered );
+
+		$nullable_date = new StaticType( array( ValueType::DATETIME, ValueType::NULL ) );
+		$nullable_sum  = new StaticType( array( ValueType::DECIMAL, ValueType::NULL ) );
+
+		self::assertSame( TypeCompatibility::NEVER, OperandCompatibility::check( $gte, $nullable_date, $nullable_sum )['relation'], 'Null is shared but not accepted.' );
+		self::assertSame( TypeCompatibility::ALWAYS, OperandCompatibility::check( $gte, $nullable_date, StaticType::of( ValueType::DATETIME ) )['relation'] );
+		self::assertSame( TypeCompatibility::RUNTIME, OperandCompatibility::check( $gte, StaticType::of( ValueType::NULL ), $nullable_sum )['relation'], 'A side with no accepted type is reported on that side only.' );
+
+		$in = new OperatorDefinition( 'in', 'Is one of', array( ValueType::STRING ), OperandRelation::ELEMENT_OF, array( ValueType::LIST ) );
+		self::assertSame( TypeCompatibility::NEVER, OperandCompatibility::check( $in, new StaticType( array( ValueType::INTEGER, ValueType::STRING ) ), new StaticType( array( ValueType::LIST ), null, array( ValueType::INTEGER ) ) )['relation'], 'The shared element type must be accepted on the left.' );
+	}
+
+	public function test_union_merges_list_elements_and_keeps_only_guaranteed_schemas(): void {
+		$coupons = new StaticType( array( ValueType::LIST ), null, array( ValueType::STRING ) );
+
+		self::assertSame( array( ValueType::STRING, ValueType::INTEGER ), $coupons->union( new StaticType( array( ValueType::LIST ), null, array( ValueType::INTEGER ) ) )->element_types() );
+		self::assertSame( array( ValueType::STRING ), $coupons->union( new StaticType( array( ValueType::LIST ), null, array() ) )->element_types(), 'An empty default adds nothing.' );
+		self::assertNull( $coupons->union( StaticType::of( ValueType::LIST ) )->element_types(), 'Unknown elements stay unknown.' );
+		self::assertSame( array( ValueType::STRING ), $coupons->union( StaticType::of( ValueType::STRING ) )->element_types(), 'A scalar default adds no elements.' );
+		self::assertSame( array( ValueType::LIST, ValueType::STRING ), $coupons->union( StaticType::of( ValueType::STRING ) )->types() );
+
+		$schema = array( new FieldDefinition( 'name', 'Name', ValueType::STRING, false, Sensitivity::STANDARD ) );
+		$items  = new StaticType( array( ValueType::LIST ), $schema );
+
+		self::assertSame( $schema, $items->union( new StaticType( array( ValueType::LIST ), null, array() ) )->item_schema() );
+		self::assertSame( $schema, $items->union( new StaticType( array( ValueType::LIST ), $schema ) )->item_schema() );
+		self::assertNull( $items->union( new StaticType( array( ValueType::LIST ), null, array( ValueType::OBJECT ) ) )->item_schema(), 'Fallback objects do not guarantee the schema.' );
 	}
 
 	public function test_static_type_classification(): void {

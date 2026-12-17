@@ -173,6 +173,17 @@ final class DefinitionTest extends TestCase {
 		self::assertSame( array(), $exists->right_types() );
 	}
 
+	public function test_item_field_ids_must_be_addressable_as_scoped_references(): void {
+		$fits = new FieldDefinition( str_repeat( 'a', FieldDefinition::MAX_ITEM_FIELD_ID_LENGTH ), 'Fits', ValueType::STRING, false, Sensitivity::STANDARD );
+		$list = new FieldDefinition( 'order.rows', 'Rows', ValueType::LIST, false, Sensitivity::STANDARD, '', array( $fits ) );
+		self::assertNotNull( $list->item_schema() );
+
+		$too_long = new FieldDefinition( str_repeat( 'a', FieldDefinition::MAX_ITEM_FIELD_ID_LENGTH + 1 ), 'Too long', ValueType::STRING, false, Sensitivity::STANDARD );
+
+		$this->expectException( RegistryException::class );
+		new FieldDefinition( 'order.rows', 'Rows', ValueType::LIST, false, Sensitivity::STANDARD, '', array( $too_long ) );
+	}
+
 	/**
 	 * Inconsistent operator contracts.
 	 *
@@ -183,6 +194,7 @@ final class DefinitionTest extends TestCase {
 		yield 'binary without right types' => array( OperandRelation::SAME_TYPE, array() );
 		yield 'membership in a non-list' => array( OperandRelation::ELEMENT_OF, array( ValueType::STRING ) );
 		yield 'membership with extra right types' => array( OperandRelation::ELEMENT_OF, array( ValueType::LIST, ValueType::STRING ) );
+		yield 'same type with no type both sides accept' => array( OperandRelation::SAME_TYPE, array( ValueType::INTEGER ) );
 	}
 
 	/**

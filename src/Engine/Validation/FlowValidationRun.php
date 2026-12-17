@@ -11,6 +11,7 @@ namespace WPVibes\WebhookCraft\Engine\Validation;
 
 use Exception;
 use InvalidArgumentException;
+use Throwable;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\Path;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
@@ -54,7 +55,12 @@ final class FlowValidationRun {
 	private const RETRY_MODES           = array( 'safe_only', 'at_least_once' );
 	private const CONDITION_MODES       = array( 'all', 'any' );
 
-	private const URL_PATTERN         = '/^https:\/\/[^\s#]+\z/';
+	/**
+	 * `^https://[^\s#]+$` of the v1 schema, with `\s` spelled out as the ECMAScript set that
+	 * JSON Schema validators use: Unicode space separators, U+FEFF and line terminators.
+	 */
+	private const URL_PATTERN = '/^https:\/\/[^\t\n\x{0B}\f\r\x{20}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}#]+\z/u';
+
 	private const HEADER_NAME_PATTERN = "/^[!#$%&'*+.^_`|~0-9A-Za-z-]+\\z/";
 	private const ERROR_CODE_PATTERN  = '/^webhook_craft_[a-z0-9_]+\z/';
 
@@ -71,6 +77,14 @@ final class FlowValidationRun {
 	 * @var bool
 	 */
 	private bool $overflow = false;
+
+	/**
+	 * Every error reported, including those beyond MAX_VALIDATION_ERRORS that are not stored.
+	 * Validity decisions use this count, never the number of stored errors.
+	 *
+	 * @var int
+	 */
+	private int $error_count = 0;
 
 	/**
 	 * Nodes seen.
@@ -556,6 +570,10 @@ final class FlowValidationRun {
 					} catch ( Exception $e ) {
 						$code = 1 === preg_match( self::ERROR_CODE_PATTERN, $e->getMessage() ) ? $e->getMessage() : 'webhook_craft_invalid_transform_options';
 						$this->error( $code, $step_path->with( 'options' ) );
+					} catch ( Throwable ) {
+						// Errors (TypeError and the like) are a broken callback, not a reported
+						// rejection: map them to a safe code and discard the message.
+						$this->error( 'webhook_craft_invalid_transform_options', $step_path->with( 'options' ) );
 					}
 				}
 			}
@@ -601,9 +619,7 @@ final class FlowValidationRun {
 		if ( $has_default ) {
 			$default = $this->json_value( $members['default_value'], $path->with( 'default_value' ) );
 			if ( null !== $type ) {
-				foreach ( $default->types() as $default_type ) {
-					$type = $type->with( $default_type );
-				}
+				$type = $type->union( $default );
 			}
 		}
 
@@ -971,7 +987,7 @@ final class FlowValidationRun {
 			return null;
 		}
 
-		$before  = count( $this->errors );
+		$before  = $this->error_count;
 		$entries = $value->object_entries();
 
 		if ( count( $entries ) > FlowSchema::MAX_OPTION_PROPERTIES ) {
@@ -997,12 +1013,16 @@ final class FlowValidationRun {
 		}
 
 		if ( null !== $schema ) {
-			foreach ( OptionSchema::validate( $schema, $value, $path ) as $error ) {
+			// Collect only what can still be stored plus one, so the overflow marker is set
+			// and the work stays bounded. At least one is always collected, so validity is
+			// known even after overflow.
+			$remaining = max( 1, FlowSchema::MAX_VALIDATION_ERRORS - count( $this->errors ) + 1 );
+			foreach ( OptionSchema::validate( $schema, $value, $path, $remaining ) as $error ) {
 				$this->error_at( $error->code, $error->pointer );
 			}
 		}
 
-		return count( $this->errors ) === $before ? $options : null;
+		return $this->error_count === $before ? $options : null;
 	}
 
 	/**
@@ -1192,6 +1212,8 @@ final class FlowValidationRun {
 	 * @param string $pointer Pointer.
 	 */
 	private function error_at( string $code, string $pointer ): void {
+		++$this->error_count;
+
 		if ( count( $this->errors ) >= FlowSchema::MAX_VALIDATION_ERRORS ) {
 			if ( ! $this->overflow ) {
 				$this->overflow = true;

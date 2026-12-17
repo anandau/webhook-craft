@@ -65,7 +65,8 @@ final class JsonLimits {
 	 * First violation in document order, or null.
 	 *
 	 * Codes match the decoder: `webhook_craft_json_too_deep`, `webhook_craft_json_too_many_values`,
-	 * `webhook_craft_json_number_out_of_range`, plus `webhook_craft_invalid_json_value` for
+	 * `webhook_craft_json_number_out_of_range`, `webhook_craft_json_invalid_utf8` (a malformed
+	 * key is reported at its parent, so pointers are always valid UTF-8), plus `webhook_craft_invalid_json_value` for
 	 * typed values JSON cannot carry (decimal, datetime, missing).
 	 *
 	 * @param DataValue $value Value.
@@ -123,6 +124,12 @@ final class JsonLimits {
 
 		if ( ValueType::OBJECT === $type ) {
 			foreach ( $value->object_entries() as $entry ) {
+				// Checked before descending, so every pointer built below is valid UTF-8.
+				// A malformed key is reported at its parent.
+				if ( ! self::is_utf8( $entry[0] ) ) {
+					return self::violation( 'webhook_craft_json_invalid_utf8', $path );
+				}
+
 				$violation = $this->walk( $entry[1], $path->with( $entry[0] ), $depth + 1 );
 				if ( null !== $violation ) {
 					return $violation;
@@ -132,11 +139,26 @@ final class JsonLimits {
 			return null;
 		}
 
-		if ( in_array( $type, array( ValueType::NULL, ValueType::BOOLEAN, ValueType::STRING ), true ) ) {
+		if ( ValueType::STRING === $type ) {
+			$text = $value->raw();
+
+			return is_string( $text ) && self::is_utf8( $text ) ? null : self::violation( 'webhook_craft_json_invalid_utf8', $path );
+		}
+
+		if ( ValueType::NULL === $type || ValueType::BOOLEAN === $type ) {
 			return null;
 		}
 
 		return self::violation( 'webhook_craft_invalid_json_value', $path );
+	}
+
+	/**
+	 * Whether text is valid UTF-8.
+	 *
+	 * @param string $text Text.
+	 */
+	private static function is_utf8( string $text ): bool {
+		return 1 === preg_match( '//u', $text );
 	}
 
 	/**

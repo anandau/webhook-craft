@@ -125,14 +125,16 @@ final class JsonSerializerTest extends TestCase {
 	public function test_rejects_invalid_utf8_in_values_and_keys(): void {
 		foreach ( array(
 			array( DataValue::list_of( array( DataValue::string( "ok\xC3\x28" ) ) ), '/0' ),
-			array( DataValue::object_of( array( "bad\xFF" => DataValue::null() ) ), "/bad\xFF" ),
+			array( DataValue::object_of( array( "bad\xFF" => DataValue::null() ) ), '' ),
+			array( DataValue::object_of( array( 'ok' => DataValue::object_of( array( "bad\xFF" => DataValue::null() ) ) ) ), '/ok' ),
 		) as $case ) {
 			try {
 				$this->serialize( $case[0] );
 				self::fail( 'Serialized invalid UTF-8.' );
 			} catch ( JsonEncodeException $e ) {
 				self::assertSame( 'webhook_craft_json_invalid_utf8', $e->getMessage() );
-				self::assertSame( $case[1], $e->pointer );
+				self::assertSame( $case[1], $e->pointer, 'A malformed key is reported at its parent.' );
+				self::assertIsString( json_encode( array( 'pointer' => $e->pointer ), JSON_THROW_ON_ERROR ) );
 			}
 		}
 	}

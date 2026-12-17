@@ -13,7 +13,10 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
+use WPVibes\WebhookCraft\Domain\Data\Path;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
+use WPVibes\WebhookCraft\Domain\Registry\OptionSchema;
 use WPVibes\WebhookCraft\Domain\Registry\TransformerDefinition;
 use WPVibes\WebhookCraft\Domain\Validation\ValidationResult;
 use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
@@ -865,6 +868,282 @@ final class FlowValidatorTest extends TestCase {
 
 		self::assertTrue( $result->has( 'webhook_craft_custom_option_rule', '/payload/entries/0/value/transforms/0/options' ) );
 		self::assertTrue( $result->has( 'webhook_craft_invalid_transform_options', '/payload/entries/0/value/transforms/1/options' ), 'Non-code messages never leak.' );
+	}
+
+	public function test_invalid_options_never_reach_the_callback_even_after_error_overflow(): void {
+		$counting = new StubTransformer(
+			new TransformerDefinition(
+				'text.counting',
+				'Counting',
+				'Counts option validation calls.',
+				'text',
+				array( ValueType::STRING ),
+				array( ValueType::STRING ),
+				array(
+					'type'       => 'object',
+					'properties' => array( 'region' => array( 'type' => 'string' ) ),
+					'required'   => array( 'region' ),
+				)
+			)
+		);
+
+		$catalog = new PilotCatalog( true, array(), array( $counting ) );
+
+		$flow = self::pilot_flow();
+
+		$flow->payload->entries[0]->value->transforms = array(
+			(object) array(
+				'id'      => 'text.counting',
+				'options' => new stdClass(),
+			),
+		);
+
+		self::assertFalse( self::validate( $flow, $catalog )->is_valid() );
+		self::assertSame( 0, $counting->calls, 'Without other errors.' );
+
+		for ( $index = 0; $index < 51; $index++ ) {
+			$flow->{'unknown_' . $index} = 1;
+		}
+
+		$result = self::validate( $flow, $catalog );
+
+		self::assertCount( 51, $result->errors() );
+		self::assertSame( 'webhook_craft_too_many_errors', $result->errors()[50]->code );
+		self::assertSame( 0, $counting->calls, 'After the stored errors overflow.' );
+	}
+
+	public function test_a_throwing_options_callback_becomes_a_safe_code(): void {
+		$broken = new StubTransformer(
+			new TransformerDefinition( 'text.broken', 'Broken', '', 'text', array( ValueType::STRING ), array( ValueType::STRING ) ),
+			null,
+			true
+		);
+
+		$flow = self::pilot_flow();
+
+		$flow->payload->entries[0]->value->transforms = array(
+			(object) array(
+				'id'      => 'text.broken',
+				'options' => new stdClass(),
+			),
+		);
+
+		$result = self::validate( $flow, new PilotCatalog( true, array(), array( $broken ) ) );
+
+		self::assertSame( 1, $broken->calls );
+		self::assertTrue( $result->has( 'webhook_craft_invalid_transform_options', '/payload/entries/0/value/transforms/0/options' ) );
+		self::assertStringNotContainsString( '9876543210', (string) json_encode( $result->to_array() ) );
+	}
+
+	public function test_option_errors_stop_at_the_remaining_budget(): void {
+		$listing = new StubTransformer(
+			new TransformerDefinition(
+				'text.listing',
+				'Listing',
+				'Takes a list of objects.',
+				'text',
+				array( ValueType::STRING ),
+				array( ValueType::STRING ),
+				array(
+					'type'       => 'object',
+					'properties' => array(
+						'rows' => array(
+							'type'  => 'array',
+							'items' => array(
+								'type'       => 'object',
+								'properties' => array(
+									'a' => array( 'type' => 'string' ),
+									'b' => array( 'type' => 'string' ),
+								),
+								'required'   => array( 'a', 'b' ),
+							),
+						),
+					),
+				)
+			)
+		);
+
+		$flow = self::pilot_flow();
+
+		$flow->payload->entries[0]->value->transforms = array(
+			(object) array(
+				'id'      => 'text.listing',
+				'options' => (object) array( 'rows' => array_fill( 0, 100, new stdClass() ) ),
+			),
+		);
+
+		$first  = self::validate( $flow, new PilotCatalog( true, array(), array( $listing ) ) );
+		$second = self::validate( $flow, new PilotCatalog( true, array(), array( $listing ) ) );
+
+		self::assertCount( 51, $first->errors() );
+		self::assertSame( 'webhook_craft_too_many_errors', $first->errors()[50]->code );
+		self::assertSame( '/payload/entries/0/value/transforms/0/options/rows/0/a', $first->errors()[0]->pointer );
+		self::assertSame( '/payload/entries/0/value/transforms/0/options/rows/0/b', $first->errors()[1]->pointer );
+		self::assertSame( $first->to_array(), $second->to_array(), 'Ordering is deterministic.' );
+		self::assertSame( 0, $listing->calls );
+	}
+
+	public function test_option_schema_collection_is_bounded(): void {
+		$rows = array(
+			'type'       => 'object',
+			'properties' => array(
+				'rows' => array(
+					'type'  => 'array',
+					'items' => array(
+						'type'       => 'object',
+						'properties' => array(
+							'a' => array( 'type' => 'string' ),
+							'b' => array( 'type' => 'string' ),
+						),
+						'required'   => array( 'a', 'b' ),
+					),
+				),
+			),
+		);
+
+		$value = DataValue::object_of( array( 'rows' => DataValue::list_of( array_fill( 0, 100, DataValue::object_of( array() ) ) ) ) );
+
+		self::assertCount( 200, OptionSchema::validate( $rows, $value, Path::root() ) );
+		self::assertCount( 7, OptionSchema::validate( $rows, $value, Path::root(), 7 ) );
+		self::assertCount( 1, OptionSchema::validate( $rows, $value, Path::root(), 0 ), 'At least one error is always reported.' );
+		self::assertSame( array(), OptionSchema::validate( array( 'type' => 'object' ), DataValue::object_of( array() ), Path::root(), 1 ) );
+	}
+
+	public function test_destination_urls_match_the_schema_parity_fixture(): void {
+		$fixture = json_decode( PilotCatalog::fixture( 'tests/Fixtures/schema-parity/destination-urls.json' ), true, 512, JSON_THROW_ON_ERROR );
+		self::assertIsArray( $fixture );
+
+		foreach ( array( 'accepted', 'rejected' ) as $group ) {
+			self::assertIsArray( $fixture[ $group ] );
+			foreach ( $fixture[ $group ] as $url ) {
+				self::assertIsString( $url );
+
+				$flow = self::pilot_flow();
+
+				$flow->destination->url = $url;
+
+				$result = self::validate( $flow );
+				$label  = $group . ' ' . bin2hex( $url );
+
+				if ( 'accepted' === $group ) {
+					self::assertTrue( $result->is_valid(), $label );
+				} else {
+					self::assertTrue( $result->has( 'webhook_craft_invalid_url', '/destination/url' ), $label );
+				}
+			}
+		}
+	}
+
+	public function test_comparisons_use_only_the_types_each_side_accepts(): void {
+		$nullable_paid_at = self::field( 'order.paid_at' );
+
+		$nullable_paid_at->on_missing = 'null';
+
+		$flow = self::pilot_flow();
+
+		$flow->conditions = self::group( array( self::rule( $nullable_paid_at, 'gte', self::field( 'order.total' ) ) ) );
+
+		self::assertTrue( self::validate( $flow )->has( 'webhook_craft_operands_incompatible', '/conditions/children/0' ), 'Their only shared type, null, is not ordered.' );
+
+		$flow->conditions = self::group( array( self::rule( $nullable_paid_at, 'gte', self::field( 'order.created_at' ) ) ) );
+
+		self::assertSame( array(), self::validate( $flow )->to_array(), 'A nullable comparison that shares an allowed type is runtime-checked.' );
+
+		$flow->conditions = self::group( array( self::rule( self::field( 'order.paid_at' ), 'equals', self::literal( null ) ) ) );
+
+		self::assertSame( array(), self::validate( $flow )->to_array(), 'Null is allowed for equality.' );
+	}
+
+	public function test_list_defaults_widen_element_types(): void {
+		$coupons = self::field( 'order.coupons' );
+
+		$coupons->on_missing    = 'default';
+		$coupons->default_value = array( 1 );
+
+		$flow = self::pilot_flow();
+
+		$flow->conditions = self::group( array( self::rule( self::field( 'order.id' ), 'in', $coupons ) ) );
+
+		self::assertSame( array(), self::validate( $flow )->to_array(), 'The default may supply integer elements.' );
+
+		$coupons->default_value = array( 'x' );
+		self::assertTrue( self::validate( $flow )->has( 'webhook_craft_operands_incompatible', '/conditions/children/0' ), 'Still string-only.' );
+
+		$coupons->default_value = array();
+		self::assertTrue( self::validate( $flow )->has( 'webhook_craft_operands_incompatible', '/conditions/children/0' ), 'An empty default adds no elements.' );
+
+		$items = self::field( 'order.items' );
+
+		$items->on_missing    = 'default';
+		$items->default_value = array();
+
+		$flow->conditions = null;
+
+		$flow->payload->entries[0]->value = (object) array(
+			'kind'   => 'map',
+			'source' => $items,
+			'body'   => self::field( 'item.name' ),
+		);
+
+		self::assertSame( array(), self::validate( $flow )->to_array(), 'An empty default keeps the declared item schema.' );
+
+		$items->default_value = array( (object) array( 'name' => 1 ) );
+		self::assertTrue( self::validate( $flow )->has( 'webhook_craft_item_schema_unknown', '/payload/entries/0/value/body/ref' ), 'Fallback objects do not guarantee the schema.' );
+
+		$items->default_value = array( 'x' );
+		self::assertTrue( self::validate( $flow )->has( 'webhook_craft_item_schema_unknown', '/payload/entries/0/value/body/ref' ), 'Mixed fallback elements.' );
+	}
+
+	public function test_scoped_references_respect_the_full_length_limit(): void {
+		$flow = self::pilot_flow();
+
+		$flow->payload->entries[0]->value = (object) array(
+			'kind'   => 'map',
+			'source' => self::field( 'order.items' ),
+			'body'   => self::field( 'item.' . str_repeat( 'a', 96 ) ),
+		);
+
+		self::assertTrue( self::validate( $flow )->has( 'webhook_craft_invalid_reference', '/payload/entries/0/value/body/ref' ), '101 characters.' );
+
+		$flow->payload->entries[0]->value->body = self::field( 'item.' . str_repeat( 'a', 95 ) );
+		self::assertTrue( self::validate( $flow )->has( 'webhook_craft_unknown_item_field', '/payload/entries/0/value/body/ref' ), '100 characters parse.' );
+	}
+
+	public function test_errors_for_malformed_keys_are_json_encodable(): void {
+		$validator = new FlowValidator( ( new PilotCatalog() )->catalog );
+		$deep      = DataValue::null();
+		for ( $level = 0; $level < 70; $level++ ) {
+			$deep = DataValue::list_of( array( $deep ) );
+		}
+
+		$many = DataValue::list_of( array_fill( 0, FlowSchema::MAX_JSON_VALUES + 1, DataValue::null() ) );
+
+		$cases = array(
+			'malformed key'                  => array( DataValue::object_of( array( "bad\xFF" => DataValue::null() ) ), '' ),
+			'nested malformed key'           => array( DataValue::object_of( array( 'payload' => DataValue::object_of( array( "bad\xFF" => DataValue::null() ) ) ) ), '/payload' ),
+			'too deep below a malformed key' => array( DataValue::object_of( array( "bad\xFF" => $deep ) ), '' ),
+			'too many below a malformed key' => array( DataValue::object_of( array( "bad\xFF" => $many ) ), '' ),
+			'malformed string value'         => array( DataValue::object_of( array( 'payload' => DataValue::string( "ok\xC3\x28" ) ) ), '/payload' ),
+		);
+
+		foreach ( $cases as $label => $case ) {
+			$result = $validator->validate( $case[0] );
+
+			self::assertSame(
+				array(
+					array(
+						'code'    => 'webhook_craft_json_invalid_utf8',
+						'pointer' => $case[1],
+					),
+				),
+				$result->to_array(),
+				$label
+			);
+			self::assertIsString( json_encode( $result->to_array(), JSON_THROW_ON_ERROR ), $label );
+		}
+
+		$oversized = $validator->validate( DataValue::object_of( array( 'payload' => DataValue::string( str_repeat( 'a', 262144 ) ) ) ) );
+		self::assertIsString( json_encode( $oversized->to_array(), JSON_THROW_ON_ERROR ), 'Size failures encode too.' );
 	}
 
 	public function test_decoding_errors_are_reported_with_offsets(): void {

@@ -1,6 +1,6 @@
 # ADR-0012: Flow validation architecture
 
-- Status: **Proposed.** The independent 1A review recommends acceptance once its findings are addressed (amendments below). Implemented in `Engine\Validation\FlowValidator`.
+- Status: **Accepted with amendments A–G** (product-owner decision D1, 2026-12-17, PR #11), subject to a passing re-review before merge. The limits remain provisional engineering defaults. Implemented in `Engine\Validation\FlowValidator`.
 - Date: 2026-12-16
 - Relates to: ADR-0007 (structural and semantic split), ADR-0008, ADR-0009, ADR-0011.
 
@@ -31,15 +31,15 @@ ARCHITECTURE.md §7 requires that publishing validates the entire definition aga
      - object: object;
      - array, map and filter: list;
      - transforms: the transformer's output types;
-     - `default` policy: adds the default value's type;
+     - `default` policy: the union with the default value's type, including list element types (amendment G);
      - `null` policy: adds null.
    - **Transform compatibility:** a step is accepted when at least one possible non-null input type is accepted (or when the input is only null and null is accepted). Remaining cases are runtime type errors with stable codes in 1B, never coercions.
-   - Operator left operands are checked the same way against `operand_types`.
+   - Operator operands are checked against the operator's contract (amendment A).
    - The item schema of a list field flows into map/filter scopes. It is dropped by any transform, so `item.*` after a transformed source is rejected (`webhook_craft_item_schema_unknown`).
 6. **References:**
    - Root references must be registered fields whose provider is in the trigger's provider list.
    - `item.<field>` must be declared in the innermost element schema; `item.*` and `index` are only valid inside map/filter.
-   - A bare `item` and deeper item paths are not supported.
+   - The bare `item` is the current element (amendment B). Deeper item paths are not supported.
    - The same rules apply to template tokens. Template tokens must resolve to a type that may be scalar.
 7. **Template grammar (v1):**
    - `{{` reference `}}`, with no whitespace, expressions or filters.
@@ -60,7 +60,7 @@ ARCHITECTURE.md §7 requires that publishing validates the entire definition aga
 - New transformers in 1B must declare an `OptionSchema`-subset options schema, accurate `accepted_types` and `output_types`, and `validate_options()` for cross-field rules. The validator needs no change.
 - Endpoint policy beyond `https://` without a fragment (userinfo, unsafe hosts, DNS) remains Phase 2.
 
-## Amendments from the checkpoint 1A review (Proposed)
+## Amendments from the checkpoint 1A reviews (accepted with D1)
 
 ### A. Operator operand contracts (finding 1)
 
@@ -110,10 +110,11 @@ ARCHITECTURE.md §7 requires that publishing validates the entire definition aga
 - `supports()` and `resolve()` run inside a `Throwable` boundary. Any failure, including `TypeError` and `Error`, becomes `webhook_craft_provider_failed`.
 - The provider exception is **discarded**: no message, no chained previous exception. Evaluation exceptions no longer accept a cause.
 - The memo is private to the resolver: a `WeakMap` keyed by the per-event `ResolutionContext`, which now exposes only the event. Providers therefore cannot read or seed cached values.
-- Every read, fresh or memoized, is re-checked against the declared type and nullability. Trigger availability is checked on every read. `supports()` is cached per provider per event. Failures are never memoized.
+- A fresh value is checked in full (amendment G) **before** it is memoized, so a rejected value is never cached and a retry in the same event asks the provider again. Memoized values are immutable and re-checked against the declared type and nullability on every read. Trigger availability is checked on every read. `supports()` is cached per provider per event. Failures are never memoized.
 - **Sensitivity:**
-  - an element inherits the source collection's sensitivity;
-  - `item.<field>` takes the higher of the source's and the field's;
+  - a whole value is as sensitive as the most sensitive field it may contain (`FieldDefinition::contained_sensitivity()`, including nested item schemas): a root list with a personal member field is personal;
+  - an element inherits the source collection's sensitivity, raised by every declared element field;
+  - `item.<field>` takes the higher of the source's and the field's contained sensitivity;
   - `index` is structural and standard.
   - The evaluation context keeps the maximum seen. In 1B/1C, derived values carry the maximum sensitivity of their inputs, and sensitivity never decreases within an evaluation.
 
@@ -134,6 +135,17 @@ ARCHITECTURE.md §7 requires that publishing validates the entire definition aga
   - type-strict enums;
   - code-point string lengths.
 
-### F. Review recommendation
+### F. Review recommendation and decision
 
-The review recommends accepting this validation architecture with amendments A–E, bare `item` support, innermost-scope semantics, and the resource limits as provisional defaults. The status stays Proposed until the product owner accepts it.
+The review recommended accepting this validation architecture with amendments A–E, bare `item` support, innermost-scope semantics, and the resource limits as provisional defaults. The product owner accepted it with decision D1 (2026-12-17), subject to the round-1 corrections (amendment G) and a passing re-review.
+
+### G. Round-1 review corrections (findings F2–F11)
+
+- **Validity is tracked independently of stored errors.** Every reported error is counted, including those beyond the 50 that are stored, so invalid options never reach `validate_options()` after overflow. Any `Throwable` from `validate_options()` that is not an `Exception` (such as `TypeError`) becomes `webhook_craft_invalid_transform_options`; its message is discarded.
+- **Option-schema errors are bounded.** `OptionSchema::validate()` takes a limit and stops collecting at it; the validator passes the remaining budget plus one, so the overflow marker is still set. Order stays deterministic.
+- **Operand relations use allowed types only.** `same_type` and `element_of` consider only the types each side may have *and* the operator accepts on that side, so a nullable date and a decimal can no longer meet through `null` in `gte`. `same_type` contracts whose sides share no type are rejected when defined.
+- **Defaults are a union.** A list `default_value` merges its element types into the node's; an item schema is kept only when every list alternative guarantees it (the default is empty or declares the same schema).
+- **Full structural checks at the provider boundary.** Typed lists are checked element by element (declared type, never null), and declared members present in object elements are checked recursively. Absent members stay absent; undeclared members are left alone. The walk is bounded by `FlowSchema::MAX_JSON_VALUES` (`webhook_craft_provider_value_too_large`).
+- **Destination URLs** use the schema's `\s` as JSON Schema validators define it (ECMAScript: Unicode space separators, U+FEFF and line terminators). A shared fixture (`tests/Fixtures/schema-parity/destination-urls.json`) is run by both PHPUnit and the Ajv tests.
+- **Reference length** covers the whole reference, `item.` prefix included (100 bytes, as the schema's `fieldRef`). Item field IDs longer than 95 bytes are rejected at registration, since they could not be referenced.
+- **Pointers are always valid UTF-8.** A malformed object key is reported as `webhook_craft_json_invalid_utf8` at its parent pointer, by `JsonLimits` (checked before descending, so later limit failures never carry it either) and by the serializer. `JsonLimits` also rejects malformed string values with the decoder's code.

@@ -85,13 +85,29 @@ final class OptionSchema {
 	 * @param array<int|string, mixed> $schema Schema (already asserted supported).
 	 * @param DataValue                $value  Value.
 	 * @param Path                     $path   Location of the value.
+	 * @param int                      $limit  Maximum number of errors to collect; checking stops once it is reached.
 	 * @return list<ValidationError>
 	 */
-	public static function validate( array $schema, DataValue $value, Path $path ): array {
+	public static function validate( array $schema, DataValue $value, Path $path, int $limit = PHP_INT_MAX ): array {
 		$errors = array();
-		self::check( $schema, $value, $path, $errors );
+		self::check( $schema, $value, $path, $errors, max( 1, $limit ) );
 
 		return $errors;
+	}
+
+	/**
+	 * Adds an error unless the limit is reached.
+	 *
+	 * @param array           $errors Collected errors.
+	 * @param int             $limit  Maximum number of errors.
+	 * @param ValidationError $error  Error.
+	 *
+	 * @phpstan-param list<ValidationError> $errors
+	 */
+	private static function add( array &$errors, int $limit, ValidationError $error ): void {
+		if ( count( $errors ) < $limit ) {
+			$errors[] = $error;
+		}
 	}
 
 	/**
@@ -327,20 +343,25 @@ final class OptionSchema {
 	 * @param DataValue                $value  Value.
 	 * @param Path                     $path   Location.
 	 * @param array                    $errors Collected errors.
+	 * @param int                      $limit  Maximum number of errors.
 	 *
 	 * @phpstan-param list<ValidationError> $errors
 	 */
-	private static function check( array $schema, DataValue $value, Path $path, array &$errors ): void {
+	private static function check( array $schema, DataValue $value, Path $path, array &$errors, int $limit ): void {
+		if ( count( $errors ) >= $limit ) {
+			return;
+		}
+
 		$type = $schema['type'] ?? null;
 
 		if ( is_string( $type ) && isset( self::TYPES[ $type ] ) && $value->type() !== self::TYPES[ $type ] ) {
-			$errors[] = new ValidationError( 'webhook_craft_option_invalid_type', $path->to_pointer() );
+			self::add( $errors, $limit, new ValidationError( 'webhook_craft_option_invalid_type', $path->to_pointer() ) );
 
 			return;
 		}
 
 		if ( isset( $schema['enum'] ) && is_array( $schema['enum'] ) && ! self::in_enum( $value, $schema['enum'] ) ) {
-			$errors[] = new ValidationError( 'webhook_craft_option_not_allowed', $path->to_pointer() );
+			self::add( $errors, $limit, new ValidationError( 'webhook_craft_option_not_allowed', $path->to_pointer() ) );
 
 			return;
 		}
@@ -352,7 +373,7 @@ final class OptionSchema {
 			if ( false === $length
 				|| ( isset( $schema['minLength'] ) && $length < $schema['minLength'] )
 				|| ( isset( $schema['maxLength'] ) && $length > $schema['maxLength'] ) ) {
-				$errors[] = new ValidationError( 'webhook_craft_option_out_of_range', $path->to_pointer() );
+				self::add( $errors, $limit, new ValidationError( 'webhook_craft_option_out_of_range', $path->to_pointer() ) );
 			}
 
 			return;
@@ -361,7 +382,7 @@ final class OptionSchema {
 		if ( is_int( $raw ) ) {
 			if ( ( isset( $schema['minimum'] ) && $raw < $schema['minimum'] )
 				|| ( isset( $schema['maximum'] ) && $raw > $schema['maximum'] ) ) {
-				$errors[] = new ValidationError( 'webhook_craft_option_out_of_range', $path->to_pointer() );
+				self::add( $errors, $limit, new ValidationError( 'webhook_craft_option_out_of_range', $path->to_pointer() ) );
 			}
 
 			return;
@@ -372,14 +393,18 @@ final class OptionSchema {
 			$count = count( $items );
 			if ( ( isset( $schema['minItems'] ) && $count < $schema['minItems'] )
 				|| ( isset( $schema['maxItems'] ) && $count > $schema['maxItems'] ) ) {
-				$errors[] = new ValidationError( 'webhook_craft_option_out_of_range', $path->to_pointer() );
+				self::add( $errors, $limit, new ValidationError( 'webhook_craft_option_out_of_range', $path->to_pointer() ) );
 
 				return;
 			}
 
 			if ( isset( $schema['items'] ) && is_array( $schema['items'] ) ) {
 				foreach ( $items as $index => $item ) {
-					self::check( $schema['items'], $item, $path->with( $index ), $errors );
+					if ( count( $errors ) >= $limit ) {
+						return;
+					}
+
+					self::check( $schema['items'], $item, $path->with( $index ), $errors, $limit );
 				}
 			}
 
@@ -387,7 +412,7 @@ final class OptionSchema {
 		}
 
 		if ( ValueType::OBJECT === $value->type() && 'object' === $type ) {
-			self::check_object( $schema, $value, $path, $errors );
+			self::check_object( $schema, $value, $path, $errors, $limit );
 		}
 	}
 
@@ -398,32 +423,41 @@ final class OptionSchema {
 	 * @param DataValue                $value  Object value.
 	 * @param Path                     $path   Location.
 	 * @param array                    $errors Collected errors.
+	 * @param int                      $limit  Maximum number of errors.
 	 *
 	 * @phpstan-param list<ValidationError> $errors
 	 */
-	private static function check_object( array $schema, DataValue $value, Path $path, array &$errors ): void {
+	private static function check_object( array $schema, DataValue $value, Path $path, array &$errors, int $limit ): void {
 		$properties = isset( $schema['properties'] ) && is_array( $schema['properties'] ) ? $schema['properties'] : array();
 		$open       = true === ( $schema['additionalProperties'] ?? false );
 
 		foreach ( $value->object_entries() as $entry ) {
+			if ( count( $errors ) >= $limit ) {
+				return;
+			}
+
 			$key = $entry[0];
 			if ( ! StableId::is_simple( $key ) || ! isset( $properties[ $key ] ) ) {
 				if ( ! $open ) {
-					$errors[] = new ValidationError( 'webhook_craft_option_unknown', $path->with( $key )->to_pointer() );
+					self::add( $errors, $limit, new ValidationError( 'webhook_craft_option_unknown', $path->with( $key )->to_pointer() ) );
 				}
 				continue;
 			}
 
 			$property = $properties[ $key ];
 			if ( is_array( $property ) ) {
-				self::check( $property, $entry[1], $path->with( $key ), $errors );
+				self::check( $property, $entry[1], $path->with( $key ), $errors, $limit );
 			}
 		}
 
 		$required = isset( $schema['required'] ) && is_array( $schema['required'] ) ? $schema['required'] : array();
 		foreach ( $required as $name ) {
+			if ( count( $errors ) >= $limit ) {
+				return;
+			}
+
 			if ( is_string( $name ) && $value->object_get( $name )->is_missing() ) {
-				$errors[] = new ValidationError( 'webhook_craft_option_required', $path->with( $name )->to_pointer() );
+				self::add( $errors, $limit, new ValidationError( 'webhook_craft_option_required', $path->with( $name )->to_pointer() ) );
 			}
 		}
 	}

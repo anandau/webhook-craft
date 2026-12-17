@@ -1,10 +1,10 @@
 # Implementation status
 
-Status (16 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is implemented on `feature/phase-1-core-engine`; the independent review's findings 1–7 are addressed and it awaits re-review in draft PR #11.** Checkpoints 1B and 1C have not started. Nothing is merged or deployed.
+Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is implemented on `feature/phase-1-core-engine` (draft PR #11). The Codex round-1 review's findings F2–F11 are addressed, and product-owner decisions D1–D3 are applied; it awaits re-review.** Checkpoints 1B and 1C have not started and each needs a separate start approval (D2). Nothing is merged or deployed.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
 - [ ] Phase 1: Core engine (plan: `docs/PHASE_1_PLAN.md`)
-  - [ ] 1A: data resolution, validation, strict JSON, serialization, evaluation context (implemented, review corrections applied, **re-review pending**, PR #11)
+  - [ ] 1A: data resolution, validation, strict JSON, serialization, evaluation context (implemented, round-1 corrections applied, **re-review pending**, PR #11)
   - [ ] 1B: transformers, templates, conditions (not started)
   - [ ] 1C: payload compilation, iteration, trace, end-to-end fixture (not started)
 - [ ] Phase 2: Durable standalone vertical slice
@@ -27,7 +27,7 @@ Status (16 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 | Option schemas | `Domain\Registry\OptionSchema`: closed JSON Schema subset, enforced when trigger and transformer definitions are created. |
 | Templates | `Engine\Payload\TemplateParser`: grammar only (`{{ref}}`, `\{{` escape, unclosed tokens rejected). Interpolation is 1B. |
 | Evaluation context | `Engine\Evaluation\EvaluationContext` (clock read once and frozen, validated locale, timezone, highest sensitivity seen), `EvaluationBudget` (5,000 operations, depth 32, 500 elements per collection), `EvaluationException` (code and JSON Pointer), bounded value-free `EvaluationTrace`. |
-| Plan and ADRs | `docs/PHASE_1_PLAN.md` (checkpoints, acceptance criteria, transformer matrix); ADR-0010 (decimals as JSON numbers, proposed design, no AST change), ADR-0011 (strict decoding), ADR-0012 (validation architecture). All three are **Proposed**. |
+| Plan and ADRs | `docs/PHASE_1_PLAN.md` (checkpoints, acceptance criteria, transformer matrix); ADR-0010 (decimals as JSON numbers, proposed design, no AST change), ADR-0011 (strict decoding), ADR-0012 (validation architecture). Accepted by decision D1 (2026-12-17), subject to re-review of PR #11; ADR-0010 as the 1B direction. |
 
 Not in 1A, deliberately: transformer implementations, template interpolation, condition evaluation (1B); payload compilation, map/filter iteration, missing-value policy execution, redacted traces, the end-to-end fixture (1C); real WordPress/WooCommerce providers and triggers, REST, UI, persistence, queue, transport and AI (later phases). In tests, transformers and operators are stubs that carry definitions only.
 
@@ -41,7 +41,24 @@ Not in 1A, deliberately: transformer implementations, template interpolation, co
 | 4 | Provider boundary and sensitivity | `Throwable` boundary around `supports()` and `resolve()`; the provider exception is discarded, never chained; memo private to the resolver (WeakMap per event) and re-checked on every read; failures not memoized; elements inherit source sensitivity. | Failing providers (exception with chained cause, `TypeError`, `Error` in `supports()`), leak assertions on the whole exception string, memo isolation, sensitivity tests |
 | 5 | Option schema declarations | `assert_supported()` rejects null and mistyped keyword values, negative or contradictory bounds, malformed `required`, duplicate or contradictory enums, invalid nested schemas and defaults that fail their own node; differences from JSON Schema documented. | 29 malformed-declaration cases and a valid declaration with defaults and enums |
 | 6 | Strict parser assurance | Differential tests against ext/json: 300 generated documents (five flag sets), 1,800 mutations, hand-picked Unicode, surrogate, UTF-8, number, trailing and duplicate-spelling cases, pathological bounded inputs, decoder reuse. | `StrictJsonDecoderDifferentialTest` |
-| 7 | Architecture decisions | Review recommendations recorded in ADR-0010 (1B scheduling, outbound vs configuration JSON), ADR-0011 (assurance tests, input guard) and ADR-0012 (amendments A–E); plan and matrix updated. All remain **Proposed**. | `docs/adr/`, `docs/PHASE_1_PLAN.md` |
+| 7 | Architecture decisions | Review recommendations recorded in ADR-0010 (1B scheduling, outbound vs configuration JSON), ADR-0011 (assurance tests, input guard) and ADR-0012 (amendments A–E); plan and matrix updated. Accepted later by decision D1. | `docs/adr/`, `docs/PHASE_1_PLAN.md` |
+
+### Checkpoint 1A round-1 review corrections (Codex review of `b8f3d78`)
+
+| ID | Finding | Change | Evidence |
+|---|---|---|---|
+| F2 | Invalid options reached callbacks after error overflow | Validity uses a count of every reported error, not the stored list; non-`Exception` throwables from `validate_options()` map to `webhook_craft_invalid_transform_options` | Callback count with and without 51 prior errors; `TypeError` callback |
+| F3 | Whole objects lost personal sensitivity | `FieldDefinition::contained_sensitivity()` (nested schemas included) for whole roots, bare `item` and `item.<field>` | Whole list, bare item, nested list and field reads; evaluation maximum |
+| F4 | Rejected provider values were cached | Full check before memoizing; shallow re-check on hits | Wrong type and forbidden null, then a successful retry in the same context |
+| F5 | Typed lists skipped element checks | Element type and non-null checks; present declared members checked recursively; bounded walk | Mixed lists, null elements, mistyped members, absent and undeclared members, 20,000/20,001 bound |
+| F6 | Disallowed types satisfied a relation | Relation uses only accepted types per side; disjoint `same_type` contracts rejected | Nullable date `gte` decimal rejected; nullable date `gte` date accepted; contract case |
+| F7 | List defaults kept wrong element types | `StaticType::union()` merges elements; schema kept only when guaranteed | `in` with `[1]`, `["x"]`, `[]`; map with `[]`, object and mixed defaults |
+| F8 | URL whitespace diverged from the schema | ECMAScript `\s` set in the PHP pattern | Shared fixture run by PHPUnit and Ajv |
+| F9 | Scoped references exceeded 100 characters | Whole-reference limit; item field IDs over 95 bytes rejected | 100/101-character references; registration case |
+| F10 | Malformed keys broke error encoding | Parent pointer for malformed keys in `JsonLimits` and the serializer; string values checked | Errors encode with `JSON_THROW_ON_ERROR`, including limit failures below a malformed key |
+| F11 | Option errors accumulated before the cap | `OptionSchema::validate()` limit; remaining budget passed | 100 rows × 2 required fields stop at 51 with stable order |
+
+Decision D3 (B) is applied: the `ExceptionNotEscaped` exclusion lists five Engine files instead of `src/Engine/*`.
 
 ### Checkpoint 1A checks (GitHub Actions, PR #11)
 

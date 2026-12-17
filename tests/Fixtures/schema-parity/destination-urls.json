@@ -1,0 +1,28 @@
+{
+	"description": "Destination URLs that the PHP validator and the v1 JSON Schema (Ajv, Unicode regular expressions) must classify the same way. Synthetic hosts only.",
+	"accepted": [
+		"https://example.test/webhook",
+		"https://example.test/caf\u00e9/\u091a\u091f\u0928\u0940",
+		"https://example.test/a\u0085b",
+		"https://example.test/a\u200bb",
+		"https://example.test/caf%C3%A9?q=%20"
+	],
+	"rejected": [
+		"https://example.test/a b",
+		"https://example.test/a\tb",
+		"https://example.test/a\u000bb",
+		"https://example.test/a\u000cb",
+		"https://example.test/a\u00a0b",
+		"https://example.test/a\u1680b",
+		"https://example.test/a\u2000b",
+		"https://example.test/a\u200ab",
+		"https://example.test/a\u2028b",
+		"https://example.test/a\u2029b",
+		"https://example.test/a\u202fb",
+		"https://example.test/a\u205fb",
+		"https://example.test/a\u3000b",
+		"https://example.test/a\ufeffb",
+		"https://example.test/webhook#fragment",
+		"http://example.test/webhook"
+	]
+}

@@ -21,7 +21,8 @@ use WPVibes\WebhookCraft\Domain\Registry\StableId;
  * - `index`: the zero-based index of the current element (map/filter only).
  *
  * No other syntax exists: no brackets, calls or deeper item paths. Scoped references always
- * refer to the innermost map/filter.
+ * refer to the innermost map/filter. The whole reference, prefix included, is at most
+ * StableId::MAX_LENGTH bytes, matching the v1 schema's `fieldRef`.
  */
 final class FieldReference {
 
@@ -49,6 +50,11 @@ final class FieldReference {
 	 * @throws InvalidArgumentException When the reference is not valid syntax.
 	 */
 	public static function parse( string $reference ): self {
+		// The v1 schema limits the whole reference, including any `item.` prefix.
+		if ( strlen( $reference ) > StableId::MAX_LENGTH ) {
+			throw new InvalidArgumentException( 'webhook_craft_invalid_reference' );
+		}
+
 		if ( 'index' === $reference ) {
 			return new self( self::INDEX, 'index' );
 		}

@@ -18,6 +18,7 @@ use WPVibes\WebhookCraft\Domain\Data\Path;
 use WPVibes\WebhookCraft\Domain\Data\ResolutionContext;
 use WPVibes\WebhookCraft\Domain\Data\Sensitivity;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationContext;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationException;
@@ -26,14 +27,22 @@ use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationException;
  * Resolves field references through the provider registry (ARCHITECTURE.md §6.3, ADR-0012).
  *
  * - Root fields are resolved once per event. The memo is private to this resolver and keyed
- *   by the ResolutionContext, so providers cannot read or poison it; every result (fresh or
- *   memoized) is checked against the declared type and nullability before it is returned.
+ *   by the ResolutionContext, so providers cannot read or poison it. A fresh value is checked
+ *   in full against its declaration before it is memoized, so a rejected value is never
+ *   cached and the next read asks the provider again. Memoized values are immutable and are
+ *   re-checked against the declared type and nullability on every read.
+ * - The full check covers the whole declared structure: list elements against the declared
+ *   element type (never null), and declared members present in object elements, recursively.
+ *   Absent members stay absent; undeclared members are left alone. The walk is bounded by
+ *   FlowSchema::MAX_JSON_VALUES.
  * - Provider callbacks (`supports()`, `resolve()`) run inside an error boundary: any
  *   Throwable becomes `webhook_craft_provider_failed`. The provider's message and exception
  *   are discarded, never chained, so no provider text reaches errors or logs.
- * - `item`, `item.*` and `index` are read from the innermost element scope. Elements inherit
- *   the source collection's sensitivity; `item.<field>` takes the higher of the source's and
- *   the field's sensitivity; `index` is structural and standard.
+ * - Sensitivity: a whole value is as sensitive as the most sensitive field it may contain.
+ *   Root reads use the field's contained sensitivity; the bare `item` takes the source's
+ *   sensitivity raised by every declared element field; `item.<field>` takes the higher of the
+ *   source's and the field's contained sensitivity; `index` is structural and standard.
+ * - `item`, `item.*` and `index` are read from the innermost element scope.
  * - Missing stays missing; null, false, zero and empty values are returned unchanged.
  */
 final class FieldResolver {
@@ -153,15 +162,20 @@ final class FieldResolver {
 
 		$value = $memo['values'][ $field_id ] ?? null;
 		if ( null === $value ) {
-			$value                       = self::provider_value( $provider, $field_id, $resolution, $path );
+			$value = self::provider_value( $provider, $field_id, $resolution, $path );
+
+			// Validated before it is memoized: a rejected value is never cached.
+			self::assert_declared_structure( $value, $field, $path );
+
 			$memo['values'][ $field_id ] = $value;
 			$this->memo[ $resolution ]   = $memo;
+		} else {
+			// Memoized values passed the full check and are immutable; the declaration is
+			// still re-checked on every read.
+			self::assert_declared_type( $value, $field, $path );
 		}
 
-		// Checked on every return, so a memoized value can never bypass the declaration.
-		self::assert_declared_type( $value, $field, $path );
-
-		return new ResolvedValue( $value, $field->sensitivity() );
+		return new ResolvedValue( $value, $field->contained_sensitivity() );
 	}
 
 	/**
@@ -217,7 +231,10 @@ final class FieldResolver {
 			throw new EvaluationException( 'webhook_craft_item_type_mismatch', $path );
 		}
 
-		return new ResolvedValue( $item, $scope->sensitivity() );
+		$budget = FlowSchema::MAX_JSON_VALUES;
+		self::assert_members( $item, $scope->item_schema(), $path, $budget );
+
+		return new ResolvedValue( $item, FieldDefinition::highest_sensitivity( $scope->sensitivity(), $scope->item_schema() ) );
 	}
 
 	/**
@@ -244,13 +261,98 @@ final class FieldResolver {
 		}
 
 		$value = $item->object_get( $field_id );
-		self::assert_declared_type( $value, $field, $path );
+		self::assert_declared_structure( $value, $field, $path );
 
-		return new ResolvedValue( $value, Sensitivity::highest( $scope->sensitivity(), $field->sensitivity() ) );
+		return new ResolvedValue( $value, Sensitivity::highest( $scope->sensitivity(), $field->contained_sensitivity() ) );
 	}
 
 	/**
-	 * Checks a value against its declaration. Missing is always allowed.
+	 * Checks a value and its whole declared structure against its declaration.
+	 *
+	 * @param DataValue       $value Value.
+	 * @param FieldDefinition $field Declaration.
+	 * @param Path            $path  Location.
+	 * @throws EvaluationException When any declared part is null where not allowed, mistyped, or the value is too large to check.
+	 */
+	private static function assert_declared_structure( DataValue $value, FieldDefinition $field, Path $path ): void {
+		$budget = FlowSchema::MAX_JSON_VALUES;
+		self::assert_field( $value, $field, $path, $budget );
+	}
+
+	/**
+	 * Recursive step of assert_declared_structure().
+	 *
+	 * @param DataValue       $value  Value.
+	 * @param FieldDefinition $field  Declaration.
+	 * @param Path            $path   Location.
+	 * @param int             $budget Remaining values that may be visited.
+	 * @throws EvaluationException When invalid or too large.
+	 */
+	private static function assert_field( DataValue $value, FieldDefinition $field, Path $path, int &$budget ): void {
+		self::assert_declared_type( $value, $field, $path );
+
+		$element_type = $field->item_type();
+		if ( null === $element_type || $value->is_missing() || ValueType::LIST !== $value->type() ) {
+			return;
+		}
+
+		foreach ( $value->list_items() as $element ) {
+			self::spend( $budget, $path );
+
+			if ( ValueType::NULL === $element->type() ) {
+				throw new EvaluationException( 'webhook_craft_provider_null_not_allowed', $path );
+			}
+
+			if ( $element->type() !== $element_type ) {
+				throw new EvaluationException( 'webhook_craft_provider_type_mismatch', $path );
+			}
+
+			self::assert_members( $element, $field->item_schema(), $path, $budget );
+		}
+	}
+
+	/**
+	 * Checks the declared members present in an object element. Absent members stay absent
+	 * and undeclared members are not inspected.
+	 *
+	 * @param DataValue                  $element Element (an object when a schema is given).
+	 * @param list<FieldDefinition>|null $schema  Declared element fields, or null.
+	 * @param Path                       $path    Location.
+	 * @param int                        $budget  Remaining values that may be visited.
+	 * @throws EvaluationException When a member is invalid or the value is too large.
+	 */
+	private static function assert_members( DataValue $element, ?array $schema, Path $path, int &$budget ): void {
+		if ( null === $schema ) {
+			return;
+		}
+
+		foreach ( $schema as $member ) {
+			$value = $element->object_get( $member->id() );
+			if ( $value->is_missing() ) {
+				continue;
+			}
+
+			self::spend( $budget, $path );
+			self::assert_field( $value, $member, $path, $budget );
+		}
+	}
+
+	/**
+	 * Spends one unit of the structural check budget.
+	 *
+	 * @param int  $budget Remaining values.
+	 * @param Path $path   Location.
+	 * @throws EvaluationException When exhausted.
+	 */
+	private static function spend( int &$budget, Path $path ): void {
+		--$budget;
+		if ( $budget < 0 ) {
+			throw new EvaluationException( 'webhook_craft_provider_value_too_large', $path );
+		}
+	}
+
+	/**
+	 * Checks a value's own type against its declaration. Missing is always allowed.
 	 *
 	 * @param DataValue       $value Value.
 	 * @param FieldDefinition $field Declaration.

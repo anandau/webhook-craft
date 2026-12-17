@@ -69,6 +69,11 @@ final class OperatorDefinition implements DefinitionInterface {
 			if ( OperandRelation::ELEMENT_OF === $relation && array( ValueType::LIST ) !== $right_types ) {
 				throw RegistryException::because( 'webhook_craft_invalid_operand_contract' );
 			}
+
+			// SAME_TYPE needs at least one type that both sides accept, or no rule could pass.
+			if ( OperandRelation::SAME_TYPE === $relation && array() === array_intersect( array_map( static fn ( ValueType $type ): string => $type->value, $left_types ), array_map( static fn ( ValueType $type ): string => $type->value, $right_types ) ) ) {
+				throw RegistryException::because( 'webhook_craft_invalid_operand_contract' );
+			}
 		}
 
 		$this->left_types  = $left_types;

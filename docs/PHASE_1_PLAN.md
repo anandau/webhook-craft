@@ -1,6 +1,6 @@
 # Phase 1 plan: core transformation engine
 
-Issue: #2. Authorized 2026-12-16, starting with checkpoint 1A only. Each checkpoint is a separately reviewed pull request on `feature/phase-1-core-engine`. Work stops at the end of each checkpoint until review.
+Issue: #2. Authorized 2026-12-16, starting with checkpoint 1A only. The checkpoint plan was confirmed by product-owner decision D2 (2026-12-17); 1B and 1C each still need a separate start approval. Each checkpoint is a separately reviewed pull request on `feature/phase-1-core-engine`. Work stops at the end of each checkpoint until review.
 
 Normative sources: ARCHITECTURE.md §5–§9, §16 A, §17.1 and accepted ADR-0001 to ADR-0009. Everything in Phase 1 is pure PHP under `src/Domain` and `src/Engine`. It has no WordPress or WooCommerce calls, no database, no network, no filesystem access and no global state. The boundary test enforces this.
 
