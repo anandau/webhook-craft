@@ -68,10 +68,11 @@ final class MigratorTest extends IntegrationTestCase {
 	}
 
 	public function test_migrating_again_changes_nothing(): void {
-		$migrator = new Migrator( self::wpdb(), new FixedClock() );
+		$first  = new Migrator( self::wpdb(), new FixedClock() );
+		$second = new Migrator( self::wpdb(), new FixedClock() );
 
-		self::assertSame( Migrator::CURRENT, $migrator->migrate() );
-		self::assertSame( Migrator::CURRENT, $migrator->migrate() );
+		self::assertSame( Migrator::CURRENT, $first->migrate() );
+		self::assertSame( Migrator::CURRENT, $second->migrate(), 'A later request finds nothing to do.' );
 	}
 
 	public function test_a_held_lock_blocks_a_second_migrator_until_it_expires(): void {
