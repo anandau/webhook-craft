@@ -41,6 +41,7 @@
 		"lint:php": "phpcs",
 		"analyse": "phpstan analyse --memory-limit=1G",
 		"test:php": "phpunit --testsuite unit",
+		"test:integration": "phpunit -c phpunit.integration.xml.dist",
 		"check": [
 			"@lint:php",
 			"@analyse",

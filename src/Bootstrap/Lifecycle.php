@@ -14,9 +14,11 @@ use WPVibes\WebhookCraft\Admin\Capabilities;
 /**
  * Plugin lifecycle (ARCHITECTURE.md §15).
  *
- * Phase 0 scope: activation grants the custom capabilities to administrators on the current
- * site. There are no tables, scheduled actions, sample flows or sends yet. Network
- * activation is refused until per-site migration and queue tests exist (§2).
+ * Activation grants the custom capabilities to administrators on the current site and
+ * applies the schema migrations. A failed migration does not block activation: the health
+ * screen reports it, and persistence and delivery stay off until the schema is current.
+ * There are no scheduled actions, sample flows or sends yet. Network activation is refused
+ * until per-site migration and queue tests exist (§2).
  */
 final class Lifecycle {
 
@@ -35,6 +37,7 @@ final class Lifecycle {
 		}
 
 		Capabilities::grant_defaults();
+		Plugin::migrator()->migrate();
 	}
 
 	/**

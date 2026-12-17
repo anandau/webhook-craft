@@ -27,6 +27,7 @@ npm run build
 | `composer analyse` | PHPStan level 8 with WordPress stubs |
 | `composer test:php` | PHPUnit `unit` suite: pure core, no WordPress loaded |
 | `composer check` | All three above |
+| `composer test:integration` | PHPUnit `integration` suite (`phpunit.integration.xml.dist`): WordPress and its database inside wp-env. Run it as `npx wp-env run cli --env-cwd=wp-content/plugins/webhook-craft composer test:integration`. It refuses any environment type other than `local` or `development`, truncates the plugin's own tables, and uses synthetic keys only |
 | `npm run env:start` | `wp-env` at WordPress 6.6.2 and PHP 8.1 (`.wp-env.json`); override in `.wp-env.override.json` |
 
 Tests never perform network calls and never use real customer data, credentials or endpoints. Fixtures are synthetic, and the only destination used is the fictional `example.com`.

@@ -54,6 +54,45 @@ jobs:
       - run: composer analyse
       - run: composer test:php
 
+  integration:
+    # Decision D14: WordPress integration suite against the wp-env database (persistence, migrations, vault).
+    name: Integration on WP ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    needs: [ php ]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: '6.6 / PHP 8.1'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+          - label: 'latest / PHP 8.3'
+            core: null
+            php: '8.3'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22'
+          cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          tools: composer:v2
+          coverage: none
+      - run: npm ci
+      - run: npm run build
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Select WordPress and PHP versions
+        run: |
+          echo '{"core": ${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}, "phpVersion": "${{ matrix.php }}"}' > .wp-env.override.json
+          cat .wp-env.override.json
+      - run: npx wp-env start
+      - name: Run the integration suite inside wp-env
+        run: npx wp-env run cli --env-cwd=wp-content/plugins/webhook-craft composer test:integration
+      - if: always()
+        run: npx wp-env stop || true
+
   activation:
     name: Activate on WP ${{ matrix.label }}
     runs-on: ubuntu-latest

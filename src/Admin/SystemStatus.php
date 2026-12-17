@@ -24,8 +24,9 @@ final class SystemStatus {
 	 * Constructor.
 	 *
 	 * @param string $plugin_version Plugin version.
+	 * @param string $schema_status  Database schema status from the migrator.
 	 */
-	public function __construct( private readonly string $plugin_version ) {
+	public function __construct( private readonly string $plugin_version, private readonly string $schema_status ) {
 	}
 
 	/**
@@ -45,6 +46,7 @@ final class SystemStatus {
 			'aiClient'           => function_exists( 'wp_ai_client_prompt' ),
 			'sodium'             => function_exists( 'sodium_crypto_secretbox' ),
 			'masterKey'          => MasterKeyReadiness::evaluate( MasterKeyReadiness::configured_value() ),
+			'databaseSchema'     => $this->schema_status,
 		);
 	}
 }

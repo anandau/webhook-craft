@@ -8,6 +8,8 @@
 
 export type MasterKeyStatus = 'ready' | 'missing' | 'malformed' | 'unknown';
 
+export type DatabaseSchemaStatus = 'current' | 'pending' | 'newer' | 'unknown';
+
 export interface SystemStatus {
 	pluginVersion: string;
 	phpVersion: string;
@@ -19,12 +21,19 @@ export interface SystemStatus {
 	aiClient: boolean;
 	sodium: boolean;
 	masterKey: MasterKeyStatus;
+	databaseSchema: DatabaseSchemaStatus;
 }
 
 const MASTER_KEY_STATUSES: readonly MasterKeyStatus[] = [
 	'ready',
 	'missing',
 	'malformed',
+];
+
+const DATABASE_SCHEMA_STATUSES: readonly DatabaseSchemaStatus[] = [
+	'current',
+	'pending',
+	'newer',
 ];
 
 function str( value: unknown ): string {
@@ -45,6 +54,10 @@ export function parseSystemStatus( raw: unknown ): SystemStatus {
 		( status ) => status === data.masterKey
 	);
 
+	const databaseSchema = DATABASE_SCHEMA_STATUSES.find(
+		( status ) => status === data.databaseSchema
+	);
+
 	return {
 		pluginVersion: str( data.pluginVersion ),
 		phpVersion: str( data.phpVersion ),
@@ -60,5 +73,6 @@ export function parseSystemStatus( raw: unknown ): SystemStatus {
 		aiClient: bool( data.aiClient ),
 		sodium: bool( data.sodium ),
 		masterKey: masterKey ?? 'unknown',
+		databaseSchema: databaseSchema ?? 'unknown',
 	};
 }

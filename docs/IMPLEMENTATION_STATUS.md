@@ -1,19 +1,32 @@
 # Implementation status
 
-Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B is complete: the round-2 Codex review approved `ca3b64a`, and PR #16 was squash-merged as `4526269` on 17 December 2026**; Codex findings F1–F10 were addressed and product-owner decisions D4–D6 applied; `phone.normalize` moved to Phase 4 by product-owner decision. **Checkpoint 1C is complete: the round-2 Codex review approved `dcc68c3`, and PR #18 was squash-merged as `8ee14c8` on 17 December 2026**; Codex findings F1–F8 were addressed and product-owner decisions D7 and D8 settle missing condition operands and the trace, D9 accepts ADR-0014 with the Codex corrections, and D10 raises the WP-CLI memory limit in the latest activation job. **Phase 1 is complete** and stops for review. Nothing is deployed.
+Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B is complete: the round-2 Codex review approved `ca3b64a`, and PR #16 was squash-merged as `4526269` on 17 December 2026**; Codex findings F1–F10 were addressed and product-owner decisions D4–D6 applied; `phone.normalize` moved to Phase 4 by product-owner decision. **Checkpoint 1C is complete: the round-2 Codex review approved `dcc68c3`, and PR #18 was squash-merged as `8ee14c8` on 17 December 2026**; Codex findings F1–F8 were addressed and product-owner decisions D7 and D8 settle missing condition operands and the trace, D9 accepts ADR-0014 with the Codex corrections, and D10 raises the WP-CLI memory limit in the latest activation job. **Phase 1 is complete.** Phase 2 (issue #3) is in progress in three checkpoints (`docs/PHASE_2_PLAN.md`); **checkpoint 2A (storage and vault) is in review**. Nothing is deployed.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
 - [x] Phase 1: Core engine (complete 2026-12-17; plan: `docs/PHASE_1_PLAN.md`)
   - [x] 1A: data resolution, validation, strict JSON, serialization, evaluation context (approved in round 3, merged through PR #11 as `58b8beb`)
   - [x] 1B: transformers, templates, conditions (approved in round 2, merged through PR #16 as `4526269`; ADR-0013 accepted)
   - [x] 1C: payload compilation, iteration, trace, end-to-end fixture (approved in round 2, merged through PR #18 as `8ee14c8`; ADR-0014 accepted with corrections, D9)
-- [ ] Phase 2: Durable standalone vertical slice
+- [ ] Phase 2: Durable standalone vertical slice (plan: `docs/PHASE_2_PLAN.md`)
+  - [ ] 2A: storage, vault, key rotation, flow and credential repositories (in review; ADR-0015 proposed)
+  - [ ] 2B: capture and request plan
+  - [ ] 2C: delivery
 - [ ] Phase 3: React admin
 - [ ] Phase 4: WooCommerce pilot
 - [ ] Phase 5: Hardening
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
+
+## Phase 2, checkpoint 2A: what exists
+
+| Area | Delivered |
+|---|---|
+| Schema and migrations | `Infrastructure\Persistence\Schema` (flows, flow revisions, credentials; InnoDB, unique UUID and revision-number indexes) and `Migrator`: ordered steps, each verified before `webhook_craft_db_version` is raised, an expiring `INSERT IGNORE` lock, a newer schema left alone. Activation and boot apply pending migrations; the health screen shows the schema status. |
+| Vault (ADR-0015) | `Infrastructure\Security\Vault` and `MasterKeyring`: XChaCha20-Poly1305 with derived keys, key IDs and per-record context binding; `WEBHOOK_CRAFT_MASTER_KEY_PREVIOUS` decrypts during rotation (D13); stable failure codes. `VaultRotation` reseals in bounded, fenced batches (run in the background from 2C). `MasterKeyReadiness::wipe()` no longer calls sodium_compat's throwing `sodium_memzero` (Phase 0 bug). |
+| Flows | `FlowRepository`: optimistic locking, encrypted drafts, transactional publishing of insert-only, checksummed revisions, soft delete. `Application\Flow\FlowLifecycle`: publish validates with the authoritative validator and checks the credential; enabling needs a ready key and a still-valid revision. |
+| Credentials | `Domain\Credential\CredentialRules` and `CredentialRepository`: bearer, basic and API-key-header types; encrypted, write-only secrets; header-safe values and no reserved header names; rotation and permanent revocation. |
+| Tests and CI | Unit tests for the vault and credential rules. A WordPress integration suite (migrations, repositories, rotation, lifecycle) and the `Integration on WP …` CI jobs (D14). `WordPress.DB.DirectDatabaseQuery` excluded only for the persistence layer and integration tests (D15). |
 
 ## Phase 1, checkpoint 1C: what exists
 
@@ -193,4 +206,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phase 1 is complete and stops for review. Phase 2 (durable standalone vertical slice) needs its own authorization. See `docs/PHASE_1_PLAN.md` and `docs/ROADMAP.md`.
+Checkpoint 2A stops for review. 2B (capture and request plan) starts after it is approved; see `docs/PHASE_2_PLAN.md`.

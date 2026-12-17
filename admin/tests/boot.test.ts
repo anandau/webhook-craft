@@ -6,6 +6,7 @@ describe( 'parseSystemStatus', () => {
 			const status = parseSystemStatus( raw );
 			expect( status.pluginVersion ).toBe( 'unknown' );
 			expect( status.masterKey ).toBe( 'unknown' );
+			expect( status.databaseSchema ).toBe( 'unknown' );
 			expect( status.woocommerceVersion ).toBeNull();
 			expect( status.abilitiesApi ).toBe( false );
 		}
@@ -32,6 +33,17 @@ describe( 'parseSystemStatus', () => {
 		).toBe( 'malformed' );
 		expect(
 			parseSystemStatus( { masterKey: 'leaked-value' } ).masterKey
+		).toBe( 'unknown' );
+	} );
+
+	it( 'accepts known database schema states and rejects others', () => {
+		for ( const state of [ 'current', 'pending', 'newer' ] ) {
+			expect(
+				parseSystemStatus( { databaseSchema: state } ).databaseSchema
+			).toBe( state );
+		}
+		expect(
+			parseSystemStatus( { databaseSchema: 'migrated' } ).databaseSchema
 		).toBe( 'unknown' );
 	} );
 

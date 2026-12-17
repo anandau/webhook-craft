@@ -1,0 +1,278 @@
+<?php
+/**
+ * Credential repository.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
+
+use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
+use WPVibes\WebhookCraft\Domain\Credential\CredentialRules;
+use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
+use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
+
+/**
+ * The credential vault (ARCHITECTURE.md §10, §12; ADR-0015).
+ *
+ * - Secrets are validated per type, stored only encrypted (`credential:<uuid>:secret`) and
+ *   returned only by secret(), for the transport. Records and lists never carry them.
+ * - The type and public configuration never change: a different header or type is a new
+ *   credential, because queued request plans already depend on them. Rotating the secret is
+ *   allowed, and queued retries intentionally use the rotated secret.
+ * - Revoking is permanent and blocks use; the row stays for history.
+ */
+final class CredentialRepository {
+
+	/**
+	 * Constructor.
+	 *
+	 * @param \wpdb          $wpdb  Database.
+	 * @param Vault          $vault Vault.
+	 * @param ClockInterface $clock Clock.
+	 */
+	public function __construct(
+		private readonly \wpdb $wpdb,
+		private readonly Vault $vault,
+		private readonly ClockInterface $clock
+	) {
+	}
+
+	/**
+	 * Stores a new credential.
+	 *
+	 * @param string               $name          Name.
+	 * @param CredentialType       $type          Type.
+	 * @param array<string, mixed> $public_config Public configuration.
+	 * @param array<string, mixed> $secret        Secret members.
+	 * @param int                  $user_id       Acting user.
+	 * @throws PersistenceException When a part is invalid or the insert fails.
+	 */
+	public function create( string $name, CredentialType $type, array $public_config, array $secret, int $user_id ): CredentialRecord {
+		$name = RecordName::normalize( $name );
+		self::check( CredentialRules::public_config_error( $type, $public_config ) );
+		self::check( CredentialRules::secret_error( $type, $secret ) );
+
+		$wpdb = $this->wpdb;
+		$uuid = wp_generate_uuid4();
+		$now  = $this->now();
+
+		$inserted = $wpdb->insert(
+			$this->table(),
+			array(
+				'uuid'               => $uuid,
+				'name'               => $name,
+				'type'               => $type->value,
+				'public_config_json' => (string) wp_json_encode( (object) $public_config ),
+				'secret_cipher'      => $this->vault->encrypt( (string) wp_json_encode( $secret ), self::context( $uuid ) ),
+				'key_version'        => (string) $this->vault->current_key_id(),
+				'created_by'         => $user_id,
+				'created_at'         => $now,
+				'updated_at'         => $now,
+			),
+			array( '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s' )
+		);
+
+		if ( 1 !== $inserted ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
+
+		return $this->require( (int) $wpdb->insert_id );
+	}
+
+	/**
+	 * A credential, active or revoked.
+	 *
+	 * @param int $id Credential ID.
+	 */
+	public function find( int $id ): ?CredentialRecord {
+		$wpdb = $this->wpdb;
+
+		return self::record( $wpdb->get_row( $wpdb->prepare( 'SELECT id, uuid, name, type, public_config_json, created_at, updated_at, revoked_at FROM %i WHERE id = %d', $this->table(), $id ), ARRAY_A ) );
+	}
+
+	/**
+	 * A credential by UUID, as flow definitions reference it.
+	 *
+	 * @param string $uuid UUID.
+	 */
+	public function find_by_uuid( string $uuid ): ?CredentialRecord {
+		$wpdb = $this->wpdb;
+
+		return self::record( $wpdb->get_row( $wpdb->prepare( 'SELECT id, uuid, name, type, public_config_json, created_at, updated_at, revoked_at FROM %i WHERE uuid = %s', $this->table(), $uuid ), ARRAY_A ) );
+	}
+
+	/**
+	 * Replaces the secret of an active credential.
+	 *
+	 * @param int                  $id     Credential ID.
+	 * @param array<string, mixed> $secret New secret members.
+	 * @throws PersistenceException When it is missing, revoked or the secret is invalid.
+	 */
+	public function rotate_secret( int $id, array $secret ): CredentialRecord {
+		$credential = $this->require_active( $id );
+		self::check( CredentialRules::secret_error( $credential->type, $secret ) );
+
+		$wpdb    = $this->wpdb;
+		$updated = $wpdb->query(
+			(string) $wpdb->prepare(
+				'UPDATE %i SET secret_cipher = %s, key_version = %s, updated_at = %s WHERE id = %d AND revoked_at IS NULL',
+				$this->table(),
+				$this->vault->encrypt( (string) wp_json_encode( $secret ), self::context( $credential->uuid ) ),
+				(string) $this->vault->current_key_id(),
+				$this->now(),
+				$credential->id
+			)
+		);
+
+		if ( 1 !== $updated ) {
+			throw new PersistenceException( 'webhook_craft_credential_revoked' );
+		}
+
+		return $this->require( $id );
+	}
+
+	/**
+	 * Revokes a credential permanently.
+	 *
+	 * @param int $id Credential ID.
+	 * @throws PersistenceException When it is missing.
+	 */
+	public function revoke( int $id ): CredentialRecord {
+		$credential = $this->require( $id );
+		$wpdb       = $this->wpdb;
+
+		$wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET revoked_at = %s, updated_at = %s WHERE id = %d AND revoked_at IS NULL', $this->table(), $this->now(), $this->now(), $credential->id ) );
+
+		return $this->require( $id );
+	}
+
+	/**
+	 * The decrypted secret of an active credential, for the transport only.
+	 *
+	 * @param CredentialRecord $credential Credential.
+	 * @return array<string, string>
+	 * @throws PersistenceException When it is missing, revoked or unreadable.
+	 */
+	public function secret( CredentialRecord $credential ): array {
+		$wpdb   = $this->wpdb;
+		$cipher = $wpdb->get_var( $wpdb->prepare( 'SELECT secret_cipher FROM %i WHERE id = %d AND revoked_at IS NULL', $this->table(), $credential->id ) );
+
+		if ( ! is_string( $cipher ) ) {
+			throw new PersistenceException( 'webhook_craft_credential_revoked' );
+		}
+
+		$secret = json_decode( $this->vault->decrypt( $cipher, self::context( $credential->uuid ) ), true );
+		if ( ! is_array( $secret ) || null !== CredentialRules::secret_error( $credential->type, $secret ) ) {
+			throw new PersistenceException( 'webhook_craft_credential_corrupt' );
+		}
+
+		$strings = array();
+		foreach ( $secret as $member => $value ) {
+			$strings[ (string) $member ] = (string) $value;
+		}
+
+		return $strings;
+	}
+
+	/**
+	 * Encryption context of a credential's secret.
+	 *
+	 * @param string $uuid Credential UUID.
+	 */
+	public static function context( string $uuid ): string {
+		return 'credential:' . $uuid . ':secret';
+	}
+
+	/**
+	 * Throws a validation code.
+	 *
+	 * @param string|null $error Code, or null when valid.
+	 * @throws PersistenceException When there is a code.
+	 */
+	private static function check( ?string $error ): void {
+		if ( null !== $error ) {
+			PersistenceException::raise( $error );
+		}
+	}
+
+	/**
+	 * An active credential that must exist.
+	 *
+	 * @param int $id Credential ID.
+	 * @throws PersistenceException When it is missing or revoked.
+	 */
+	private function require_active( int $id ): CredentialRecord {
+		$credential = $this->require( $id );
+		if ( ! $credential->is_active() ) {
+			throw new PersistenceException( 'webhook_craft_credential_revoked' );
+		}
+
+		return $credential;
+	}
+
+	/**
+	 * A credential that must exist.
+	 *
+	 * @param int $id Credential ID.
+	 * @throws PersistenceException When it does not.
+	 */
+	private function require( int $id ): CredentialRecord {
+		$credential = $this->find( $id );
+		if ( null === $credential ) {
+			throw new PersistenceException( 'webhook_craft_credential_not_found' );
+		}
+
+		return $credential;
+	}
+
+	/**
+	 * A record from a row.
+	 *
+	 * @param mixed $row Row, or null.
+	 * @throws PersistenceException When the stored type or configuration is unreadable.
+	 */
+	private static function record( mixed $row ): ?CredentialRecord {
+		if ( ! is_array( $row ) ) {
+			return null;
+		}
+
+		$type   = CredentialType::tryFrom( (string) $row['type'] );
+		$config = json_decode( (string) $row['public_config_json'], true );
+		if ( null === $type || ! is_array( $config ) || null !== CredentialRules::public_config_error( $type, $config ) ) {
+			throw new PersistenceException( 'webhook_craft_credential_corrupt' );
+		}
+
+		$public = array();
+		foreach ( $config as $member => $value ) {
+			$public[ (string) $member ] = (string) $value;
+		}
+
+		return new CredentialRecord(
+			(int) $row['id'],
+			(string) $row['uuid'],
+			(string) $row['name'],
+			$type,
+			$public,
+			(string) $row['created_at'],
+			(string) $row['updated_at'],
+			null === $row['revoked_at'] ? null : (string) $row['revoked_at']
+		);
+	}
+
+	/**
+	 * The table name.
+	 */
+	private function table(): string {
+		return $this->wpdb->prefix . Schema::CREDENTIALS;
+	}
+
+	/**
+	 * Current UTC time as a DATETIME string.
+	 */
+	private function now(): string {
+		return $this->clock->now()->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
+	}
+}
