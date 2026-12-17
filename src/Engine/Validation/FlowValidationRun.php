@@ -303,7 +303,7 @@ final class FlowValidationRun {
 			$type = $this->transforms( $members['transforms'], $path->with( 'transforms' ), $type );
 		}
 
-		return $this->missing_policy( $members, $path, $object_entry, $type );
+		return $this->missing_policy( $members, $path, $object_entry, $type, self::may_be_missing( $kind, $members ) );
 	}
 
 	/**
@@ -606,8 +606,9 @@ final class FlowValidationRun {
 	 * @param Path                     $path         Node location.
 	 * @param bool                     $object_entry Whether the node is an object entry value.
 	 * @param StaticType|null          $type         Type so far.
+	 * @param bool                     $may_miss     Whether the node can produce a missing value.
 	 */
-	private function missing_policy( array $members, Path $path, bool $object_entry, ?StaticType $type ): ?StaticType {
+	private function missing_policy( array $members, Path $path, bool $object_entry, ?StaticType $type, bool $may_miss ): ?StaticType {
 		$policy = null;
 		if ( isset( $members['on_missing'] ) ) {
 			$policy = $this->enum_value( $members['on_missing'], $path->with( 'on_missing' ), self::MISSING_POLICIES );
@@ -627,9 +628,11 @@ final class FlowValidationRun {
 			$this->error( 'webhook_craft_default_value_without_default_policy', $path->with( 'default_value' ) );
 		}
 
+		// A fallback can only replace a missing value, so it widens the type only of nodes that
+		// can be missing; guaranteed-present nodes keep their exact types.
 		if ( $has_default ) {
 			$default = $this->json_value( $members['default_value'], $path->with( 'default_value' ) );
-			if ( null !== $type ) {
+			if ( null !== $type && $may_miss ) {
 				$type = $type->union( $default );
 			}
 		}
@@ -638,11 +641,63 @@ final class FlowValidationRun {
 		// explicit form of the same policy infer the same type. Explicit policies win.
 		$effective = $policy ?? ( isset( $members['on_missing'] ) ? null : $this->flow_missing_policy );
 
-		if ( 'null' === $effective && null !== $type ) {
+		if ( 'null' === $effective && null !== $type && $may_miss ) {
 			$type = $type->with( ValueType::NULL );
 		}
 
 		return $type;
+	}
+
+	/**
+	 * Whether a node can produce a missing value, before its missing-value policy applies.
+	 *
+	 * Root fields and `item.<field>` can be absent, and so can a template that references
+	 * one. Transforms pass missing through. Literals, object and array constructors, map and
+	 * filter (whose source applies its own policy), the bare `item` and `index` are always
+	 * present. An unparseable reference counts as possibly missing; it is reported elsewhere.
+	 *
+	 * @param string                   $kind    Node kind.
+	 * @param array<string, DataValue> $members Node members.
+	 */
+	private static function may_be_missing( string $kind, array $members ): bool {
+		$references = array();
+
+		if ( 'field' === $kind && isset( $members['ref'] ) ) {
+			$references[] = $members['ref']->raw();
+		} elseif ( 'template' === $kind && isset( $members['template'] ) ) {
+			$template = $members['template']->raw();
+			if ( ! is_string( $template ) ) {
+				return true;
+			}
+
+			try {
+				foreach ( TemplateParser::parse( $template ) as $segment ) {
+					if ( TemplateParser::REFERENCE === $segment['type'] ) {
+						$references[] = $segment['value'];
+					}
+				}
+			} catch ( InvalidArgumentException ) {
+				return true;
+			}
+		}
+
+		foreach ( $references as $reference ) {
+			if ( ! is_string( $reference ) ) {
+				return true;
+			}
+
+			try {
+				$kind_of = FieldReference::parse( $reference )->kind;
+			} catch ( InvalidArgumentException ) {
+				return true;
+			}
+
+			if ( FieldReference::ROOT === $kind_of || FieldReference::ITEM === $kind_of ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

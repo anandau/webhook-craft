@@ -1109,6 +1109,70 @@ final class FlowValidatorTest extends TestCase {
 		self::assertTrue( $invalid->has( $incompatible, '/conditions/children/0' ), 'An invalid flow-wide policy is treated as error.' );
 	}
 
+	public function test_fallbacks_never_widen_guaranteed_present_nodes(): void {
+		$incompatible = 'webhook_craft_operands_incompatible';
+
+		foreach ( array( 'inherited', 'explicit' ) as $form ) {
+			$flow = self::pilot_flow();
+
+			$status = self::field( 'order.status' );
+			$five   = self::literal( 5 );
+			$abc    = self::literal( 'abc' );
+			$ten    = self::literal( 10 );
+
+			if ( 'inherited' === $form ) {
+				$flow->delivery->missing_value_policy = 'null';
+			} else {
+				$status->on_missing = 'null';
+				$five->on_missing   = 'null';
+				$abc->on_missing    = 'null';
+				$ten->on_missing    = 'null';
+			}
+
+			$flow->conditions = self::group(
+				array(
+					self::rule( $status, 'not_equals', $five ),
+					self::rule( $abc, 'equals', $ten ),
+				)
+			);
+
+			$result = self::validate( $flow );
+
+			self::assertTrue( $result->has( $incompatible, '/conditions/children/0' ), $form . ': a string field and the literal 5 share no non-null type.' );
+			self::assertTrue( $result->has( $incompatible, '/conditions/children/1' ), $form . ': two literals are never missing.' );
+		}
+
+		$flow = self::pilot_flow();
+
+		$flow->delivery->missing_value_policy = 'null';
+
+		$flow->payload = (object) array(
+			'kind'   => 'map',
+			'source' => (object) array(
+				'kind'   => 'map',
+				'source' => self::field( 'order.items' ),
+				'body'   => (object) array(
+					'kind'    => 'object',
+					'entries' => array(
+						(object) array(
+							'key'   => 'name',
+							'value' => self::field( 'item.name' ),
+						),
+					),
+				),
+			),
+			'body'   => (object) array(
+				'kind'     => 'template',
+				'template' => 'Item {{item}}',
+			),
+		);
+
+		self::assertTrue( self::validate( $flow )->has( 'webhook_craft_template_reference_not_scalar', '/payload/body/template' ), 'A constructed object stays an object.' );
+
+		$flow->payload->body->template = 'Item {{index}}';
+		self::assertTrue( self::validate( $flow )->is_valid(), 'The scoped index is present.' );
+	}
+
 	public function test_comparisons_use_only_the_types_each_side_accepts(): void {
 		$nullable_paid_at = self::field( 'order.paid_at' );
 		$nullable_total   = self::field( 'order.total' );
