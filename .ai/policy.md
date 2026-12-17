@@ -22,7 +22,7 @@
 - **Phase 1, checkpoint 1A**: completed and approved (PR #11 and #14).
 - **Phase 1, checkpoint 1B**: completed and approved (PR #16).
 - **Phase 1, checkpoint 1C**: authorized by the product owner.
-- **Phases 2–8** (issues #3–#9): not authorized.
+- **Phases 2–8** (issues #3–#9):authorized.
 - Only the product owner adds approvals to this list. Per `AGENTS.md`, stop for review at the end of each phase or checkpoint.
 
 ## Operating rules
