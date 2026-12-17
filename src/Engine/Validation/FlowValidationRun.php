@@ -453,7 +453,9 @@ final class FlowValidationRun {
 			$reference_may_miss = false;
 			$type               = $this->reference( $segment['value'], $path, $element, $reference_may_miss );
 			$may_miss           = $may_miss || $reference_may_miss;
-			if ( null !== $type && $type->only( array( ValueType::OBJECT, ValueType::LIST ) ) ) {
+			// A token must be able to render: a type that can only be null, an object or a
+			// list fails for every value (ADR-0012 §6, ADR-0013 §2). Nullable scalars pass.
+			if ( null !== $type && $type->only( array( ValueType::OBJECT, ValueType::LIST, ValueType::NULL ) ) ) {
 				$this->error( 'webhook_craft_template_reference_not_scalar', $path );
 			} elseif ( null !== $type && $type->holds_json_number() ) {
 				$this->error( 'webhook_craft_json_number_not_allowed', $path );

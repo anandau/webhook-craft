@@ -1176,6 +1176,40 @@ final class FlowValidatorTest extends TestCase {
 		self::assertTrue( self::validate( $flow )->is_valid(), 'The scoped index is present.' );
 	}
 
+	public function test_template_tokens_must_be_able_to_render_a_scalar(): void {
+		$validator = new FlowValidator( ( new PilotCatalog() )->catalog );
+		$code      = 'webhook_craft_template_reference_not_scalar';
+
+		$cases = array(
+			'[null]'       => false,
+			'[null,{}]'    => false,
+			'[null,[]]'    => false,
+			'[{}]'         => false,
+			'["str",null]' => true,
+		);
+		foreach ( $cases as $items => $valid ) {
+			$flow = self::pilot_flow();
+
+			$flow->payload = (object) array(
+				'kind'   => 'map',
+				'source' => self::literal( json_decode( $items, false, 512, JSON_THROW_ON_ERROR ) ),
+				'body'   => (object) array(
+					'kind'     => 'template',
+					'template' => 'Item {{item}}',
+				),
+			);
+
+			$json = json_encode( $flow, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR );
+			foreach ( array( $validator->validate_json( $json ), $validator->validate( StrictJsonDecoder::for_configuration()->decode( $json ) ) ) as $result ) {
+				if ( $valid ) {
+					self::assertTrue( $result->is_valid(), $items . ': a nullable scalar may render.' );
+				} else {
+					self::assertTrue( $result->has( $code, '/payload/body/template' ), $items . ': no item can render.' );
+				}
+			}
+		}
+	}
+
 	public function test_transforms_that_can_return_missing_keep_the_fallback(): void {
 		$incompatible = 'webhook_craft_operands_incompatible';
 

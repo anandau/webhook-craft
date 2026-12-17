@@ -166,6 +166,22 @@ final class TransformPipelineTest extends TestCase {
 		self::assertSame( str_repeat( 'x', FlowSchema::MAX_BODY_BYTES ), self::apply( array( $at_limit ), '[{"id":"test.at_limit","options":{}}]', DataValue::string( 'a' ) )->raw(), 'The limit itself is allowed.' );
 	}
 
+	public function test_string_inputs_are_bounded_before_any_transformer_runs(): void {
+		$length   = self::scripted( 'test.length', static fn ( DataValue $input ): DataValue => DataValue::integer( is_string( $input->raw() ) ? strlen( $input->raw() ) : -1 ), array( ValueType::STRING ), array( ValueType::INTEGER ) );
+		$at_limit = DataValue::string( str_repeat( '7', FlowSchema::MAX_BODY_BYTES ) );
+		$over     = DataValue::string( str_repeat( '7', FlowSchema::MAX_BODY_BYTES + 1 ) );
+		$unmapped = '[{"id":"value.map","options":{"pairs":[{"from":"cod","to":"Cash"}],"unmatched":"null"}}]';
+
+		self::assertSame( 'webhook_craft_value_too_large@/payload/transforms/0', self::failure( array( $length ), '[{"id":"test.length","options":{}}]', $over ) );
+		self::assertSame( 0, $length->calls, 'An oversized input never reaches the transformer.' );
+		self::assertSame( 'webhook_craft_value_too_large@/payload/transforms/0', self::failure( array(), $unmapped, $over ), 'A built-in that returns null.' );
+		self::assertSame( 'webhook_craft_value_too_large@/payload/transforms/0', self::failure( array(), '[{"id":"type.decimal","options":{}}]', $over ), 'A built-in that returns a decimal.' );
+
+		self::assertSame( FlowSchema::MAX_BODY_BYTES, self::apply( array( $length ), '[{"id":"test.length","options":{}}]', $at_limit )->raw(), 'The limit itself is allowed.' );
+		self::assertSame( 1, $length->calls );
+		self::assertSame( ValueType::NULL, self::apply( array(), $unmapped, $at_limit )->type() );
+	}
+
 	public function test_each_step_consumes_the_shared_budget(): void {
 		$budget = new EvaluationBudget( 3 );
 		self::apply( array(), '[{"id":"text.trim","options":{}},{"id":"text.upper","options":{}}]', DataValue::string( 'a' ), $budget );

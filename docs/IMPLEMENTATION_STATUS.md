@@ -1,11 +1,11 @@
 # Implementation status
 
-Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B was authorized on 17 December 2026 and is in review** (PR #16, round 1); `phone.normalize` moved to Phase 4 by product-owner decision. Checkpoint 1C is not authorized. Nothing is deployed.
+Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B was authorized on 17 December 2026 and is in review** (PR #16, round 2); `phone.normalize` moved to Phase 4 by product-owner decision. Checkpoint 1C is not authorized. Nothing is deployed.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
 - [ ] Phase 1: Core engine (plan: `docs/PHASE_1_PLAN.md`)
   - [x] 1A: data resolution, validation, strict JSON, serialization, evaluation context (approved in round 3, merged through PR #11 as `58b8beb`)
-  - [ ] 1B: transformers, templates, conditions (implemented; in review, round 1; ADR-0013 accepted)
+  - [ ] 1B: transformers, templates, conditions (implemented; in review, round 2; ADR-0013 accepted)
   - [ ] 1C: payload compilation, iteration, trace, end-to-end fixture (not started)
 - [ ] Phase 2: Durable standalone vertical slice
 - [ ] Phase 3: React admin
@@ -26,6 +26,11 @@ Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 | Templates | `Engine\Payload\TemplateInterpolator`: scalars only (decimals exact, booleans `true`/`false`, datetimes as RFC3339), null and containers are errors, a missing reference makes the template missing, values never re-parsed, bounded output. |
 | Conditions | `Engine\Condition\ConditionEvaluator` and `CoreOperators` (the 16 §9 operators): short-circuit groups, missing makes every rule false (right operand skipped), runtime operand checks with stable codes, no coercion, shared budget. Operand nodes are evaluated by a caller-supplied closure; the node compiler supplies it in 1C. |
 | Decisions | ADR-0013 (accepted, D4): runtime semantics that ARCHITECTURE.md leaves open. `docs/PHASE_1_PLAN.md`: `phone.normalize` deferred to Phase 4, runtime dependency policy, and how the 1C pilot fixture is tested without weakening it. |
+
+### Checkpoint 1B round-2 review corrections (Codex review of `1bec7a1`)
+
+- F9: `TransformPipeline` checks the byte length of a present string input against the 512 KiB body limit before any transformer callback runs (`webhook_craft_value_too_large` at the step), whatever type the transformer returns. Output checks are unchanged.
+- F10: the validator rejects a template token whose type can only be null, an object or a list (`webhook_craft_template_reference_not_scalar` at the template path). A nullable scalar is still valid at publish time; null fails at runtime with `webhook_craft_template_reference_null`.
 
 ### Checkpoint 1B round-1 review corrections (Codex review of `7e96f22`)
 

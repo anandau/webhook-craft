@@ -103,6 +103,10 @@ final class TransformPipeline {
 			}
 		} elseif ( ! in_array( $value->type(), $definition->accepted_types(), true ) ) {
 			EvaluationException::raise( 'webhook_craft_transform_type_mismatch', $path );
+		} else {
+			// Text inputs are bounded before any transformer sees them (ADR-0013 §3.5),
+			// whatever type the transformer returns.
+			self::check_size( $value, $path );
 		}
 
 		// Every failure is rebuilt here, at this step: the transformer's own exception (of any
@@ -140,12 +144,28 @@ final class TransformPipeline {
 			return;
 		}
 
-		if ( strlen( $text ) > FlowSchema::MAX_BODY_BYTES ) {
-			EvaluationException::raise( 'webhook_craft_value_too_large', $path );
-		}
+		self::check_size( $output, $path );
 
 		if ( 1 !== preg_match( '//u', $text ) ) {
 			EvaluationException::raise( 'webhook_craft_invalid_utf8', $path );
+		}
+	}
+
+	/**
+	 * Checks that a present string is within the body size limit.
+	 *
+	 * @param DataValue $value Step input or output, possibly missing.
+	 * @param Path      $path  Step location.
+	 * @throws EvaluationException When the text is too large.
+	 */
+	private static function check_size( DataValue $value, Path $path ): void {
+		if ( $value->is_missing() || ValueType::STRING !== $value->type() ) {
+			return;
+		}
+
+		$text = $value->raw();
+		if ( is_string( $text ) && strlen( $text ) > FlowSchema::MAX_BODY_BYTES ) {
+			EvaluationException::raise( 'webhook_craft_value_too_large', $path );
 		}
 	}
 
