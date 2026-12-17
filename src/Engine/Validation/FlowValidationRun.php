@@ -284,13 +284,19 @@ final class FlowValidationRun {
 
 		$type = null;
 
+		// Whether the node can produce a missing value before its missing-value policy applies.
+		// Literals, object and array constructors, and map and filter (whose source applies
+		// its own policy) are always present. Field and template nodes are refined below; when
+		// their member is invalid they stay possibly missing, and the error is reported there.
+		$may_miss = 'field' === $kind || 'template' === $kind;
+
 		if ( 'literal' === $kind && isset( $members['value'] ) ) {
 			$type = $this->json_value( $members['value'], $path->with( 'value' ) );
 		} elseif ( 'field' === $kind && isset( $members['ref'] ) ) {
 			$reference = $this->string_value( $members['ref'], $path->with( 'ref' ) );
-			$type      = null === $reference ? null : $this->reference( $reference, $path->with( 'ref' ), $element );
+			$type      = null === $reference ? null : $this->reference( $reference, $path->with( 'ref' ), $element, $may_miss );
 		} elseif ( 'template' === $kind && isset( $members['template'] ) ) {
-			$type = $this->template( $members['template'], $path->with( 'template' ), $element );
+			$type = $this->template( $members['template'], $path->with( 'template' ), $element, $may_miss );
 		} elseif ( 'object' === $kind && isset( $members['entries'] ) ) {
 			$type = $this->object_node( $members['entries'], $path->with( 'entries' ), $depth, $element, $in_condition );
 		} elseif ( 'array' === $kind && isset( $members['items'] ) ) {
@@ -300,27 +306,35 @@ final class FlowValidationRun {
 		}
 
 		if ( isset( $members['transforms'] ) ) {
-			$type = $this->transforms( $members['transforms'], $path->with( 'transforms' ), $type );
+			$type = $this->transforms( $members['transforms'], $path->with( 'transforms' ), $type, $may_miss );
 		}
 
-		return $this->missing_policy( $members, $path, $object_entry, $type, self::may_be_missing( $kind, $members ) );
+		return $this->missing_policy( $members, $path, $object_entry, $type, $may_miss );
 	}
 
 	/**
 	 * Validates a field reference in its scope and returns the field's static type.
 	 *
-	 * @param string            $text    Reference text.
-	 * @param Path              $path    Location.
-	 * @param ElementScope|null $element Enclosing element scope.
+	 * Sets `$may_miss` when the reference can resolve to missing: root fields and
+	 * `item.<field>` can be absent; the bare `item` and `index` are always present. An
+	 * invalid reference counts as possibly missing; it is reported here.
+	 *
+	 * @param string            $text     Reference text.
+	 * @param Path              $path     Location.
+	 * @param ElementScope|null $element  Enclosing element scope.
+	 * @param bool              $may_miss Set to whether the reference can be missing.
 	 */
-	private function reference( string $text, Path $path, ?ElementScope $element ): ?StaticType {
+	private function reference( string $text, Path $path, ?ElementScope $element, bool &$may_miss ): ?StaticType {
 		try {
 			$reference = FieldReference::parse( $text );
 		} catch ( InvalidArgumentException $e ) {
+			$may_miss = true;
 			$this->error( 'webhook_craft_invalid_reference', $path );
 
 			return null;
 		}
+
+		$may_miss = FieldReference::ROOT === $reference->kind || FieldReference::ITEM === $reference->kind;
 
 		if ( FieldReference::ROOT === $reference->kind ) {
 			$field = $this->catalog->fields()->field( $reference->field_id );
@@ -384,11 +398,18 @@ final class FlowValidationRun {
 	/**
 	 * Validates a template's grammar and references.
 	 *
-	 * @param DataValue         $value   Template member.
-	 * @param Path              $path    Location.
-	 * @param ElementScope|null $element Enclosing element scope.
+	 * Sets `$may_miss` when any referenced value can be missing, computed in this single,
+	 * length-checked parse. A template that is too long or does not parse is reported and
+	 * counts as possibly missing.
+	 *
+	 * @param DataValue         $value    Template member.
+	 * @param Path              $path     Location.
+	 * @param ElementScope|null $element  Enclosing element scope.
+	 * @param bool              $may_miss Set to whether the template can be missing.
 	 */
-	private function template( DataValue $value, Path $path, ?ElementScope $element ): ?StaticType {
+	private function template( DataValue $value, Path $path, ?ElementScope $element, bool &$may_miss ): ?StaticType {
+		$may_miss = true;
+
 		$template = $this->string_value( $value, $path );
 		if ( null === $template ) {
 			return null;
@@ -408,12 +429,15 @@ final class FlowValidationRun {
 			return StaticType::of( ValueType::STRING );
 		}
 
+		$may_miss = false;
 		foreach ( $segments as $segment ) {
 			if ( TemplateParser::REFERENCE !== $segment['type'] ) {
 				continue;
 			}
 
-			$type = $this->reference( $segment['value'], $path, $element );
+			$reference_may_miss = false;
+			$type               = $this->reference( $segment['value'], $path, $element, $reference_may_miss );
+			$may_miss           = $may_miss || $reference_may_miss;
 			if ( null !== $type && $type->only( array( ValueType::OBJECT, ValueType::LIST ) ) ) {
 				$this->error( 'webhook_craft_template_reference_not_scalar', $path );
 			}
@@ -528,13 +552,21 @@ final class FlowValidationRun {
 	/**
 	 * Validates a transform chain and returns the resulting static type.
 	 *
-	 * @param DataValue       $value Transforms member.
-	 * @param Path            $path  Location.
-	 * @param StaticType|null $type  Input type, when known.
+	 * Tracks in `$may_miss` whether the chain's output can be missing. A missing input skips
+	 * a step that does not accept missing, so the possibility passes through it; a step that
+	 * accepts missing replaces it with its own; any step that can return missing adds it.
+	 * An unknown or invalid step counts as possibly missing; it is reported here.
+	 *
+	 * @param DataValue       $value    Transforms member.
+	 * @param Path            $path     Location.
+	 * @param StaticType|null $type     Input type, when known.
+	 * @param bool            $may_miss Whether the input can be missing; updated for the output.
 	 */
-	private function transforms( DataValue $value, Path $path, ?StaticType $type ): ?StaticType {
+	private function transforms( DataValue $value, Path $path, ?StaticType $type, bool &$may_miss ): ?StaticType {
 		$steps = $this->list_value( $value, $path );
 		if ( null === $steps ) {
+			$may_miss = true;
+
 			return null;
 		}
 
@@ -546,7 +578,8 @@ final class FlowValidationRun {
 			$step_path = $path->with( $index );
 			$members   = $this->members( $step, $step_path, array( 'id', 'options' ), array() );
 			if ( null === $members ) {
-				$type = null;
+				$type     = null;
+				$may_miss = true;
 				continue;
 			}
 
@@ -567,7 +600,8 @@ final class FlowValidationRun {
 				if ( isset( $members['options'] ) ) {
 					$this->options( $members['options'], $step_path->with( 'options' ), null );
 				}
-				$type = null;
+				$type     = null;
+				$may_miss = true;
 				continue;
 			}
 
@@ -593,7 +627,8 @@ final class FlowValidationRun {
 				$this->error( 'webhook_craft_transform_type_mismatch', $step_path );
 			}
 
-			$type = new StaticType( $definition->output_types() );
+			$type     = new StaticType( $definition->output_types() );
+			$may_miss = ( $may_miss && ! $definition->accepts_missing() ) || $definition->returns_missing();
 		}
 
 		return $type;
@@ -646,58 +681,6 @@ final class FlowValidationRun {
 		}
 
 		return $type;
-	}
-
-	/**
-	 * Whether a node can produce a missing value, before its missing-value policy applies.
-	 *
-	 * Root fields and `item.<field>` can be absent, and so can a template that references
-	 * one. Transforms pass missing through. Literals, object and array constructors, map and
-	 * filter (whose source applies its own policy), the bare `item` and `index` are always
-	 * present. An unparseable reference counts as possibly missing; it is reported elsewhere.
-	 *
-	 * @param string                   $kind    Node kind.
-	 * @param array<string, DataValue> $members Node members.
-	 */
-	private static function may_be_missing( string $kind, array $members ): bool {
-		$references = array();
-
-		if ( 'field' === $kind && isset( $members['ref'] ) ) {
-			$references[] = $members['ref']->raw();
-		} elseif ( 'template' === $kind && isset( $members['template'] ) ) {
-			$template = $members['template']->raw();
-			if ( ! is_string( $template ) ) {
-				return true;
-			}
-
-			try {
-				foreach ( TemplateParser::parse( $template ) as $segment ) {
-					if ( TemplateParser::REFERENCE === $segment['type'] ) {
-						$references[] = $segment['value'];
-					}
-				}
-			} catch ( InvalidArgumentException ) {
-				return true;
-			}
-		}
-
-		foreach ( $references as $reference ) {
-			if ( ! is_string( $reference ) ) {
-				return true;
-			}
-
-			try {
-				$kind_of = FieldReference::parse( $reference )->kind;
-			} catch ( InvalidArgumentException ) {
-				return true;
-			}
-
-			if ( FieldReference::ROOT === $kind_of || FieldReference::ITEM === $kind_of ) {
-				return true;
-			}
-		}
-
-		return false;
 	}
 
 	/**

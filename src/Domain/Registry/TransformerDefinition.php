@@ -13,7 +13,8 @@ use WPVibes\WebhookCraft\Domain\Data\ValueType;
 
 /**
  * Describes a pure transformer (ARCHITECTURE.md §8): accepted and produced types, options
- * schema, synthetic examples and whether it accepts missing input (e.g. `text.default`).
+ * schema, synthetic examples, whether it accepts missing input (e.g. `text.default`) and
+ * whether it can return missing for a present input (e.g. `collection.first` on an empty list).
  */
 final class TransformerDefinition implements DefinitionInterface {
 
@@ -30,6 +31,7 @@ final class TransformerDefinition implements DefinitionInterface {
 	 * @param bool                       $accepts_missing Whether missing input is passed to the transformer.
 	 * @param list<array<string, mixed>> $examples        Synthetic examples only.
 	 * @param int                        $version         Implementation version.
+	 * @param bool                       $returns_missing Whether the transformer can return missing.
 	 * @throws RegistryException When invalid.
 	 *
 	 * @phpstan-param list<ValueType> $accepted_types
@@ -45,7 +47,8 @@ final class TransformerDefinition implements DefinitionInterface {
 		private readonly array $options_schema = array( 'type' => 'object' ),
 		private readonly bool $accepts_missing = false,
 		private readonly array $examples = array(),
-		private readonly int $version = 1
+		private readonly int $version = 1,
+		private readonly bool $returns_missing = false
 	) {
 		DefinitionGuard::namespaced_id( $id );
 		DefinitionGuard::label( $label );
@@ -98,6 +101,13 @@ final class TransformerDefinition implements DefinitionInterface {
 	}
 
 	/**
+	 * Whether the transformer can return missing, even for a present input.
+	 */
+	public function returns_missing(): bool {
+		return $this->returns_missing;
+	}
+
+	/**
 	 * Catalog projection.
 	 *
 	 * @return array<string, mixed>
@@ -114,6 +124,7 @@ final class TransformerDefinition implements DefinitionInterface {
 			'accepts_missing' => $this->accepts_missing,
 			'examples'        => $this->examples,
 			'version'         => $this->version,
+			'returns_missing' => $this->returns_missing,
 		);
 	}
 }

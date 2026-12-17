@@ -1173,6 +1173,150 @@ final class FlowValidatorTest extends TestCase {
 		self::assertTrue( self::validate( $flow )->is_valid(), 'The scoped index is present.' );
 	}
 
+	public function test_transforms_that_can_return_missing_keep_the_fallback(): void {
+		$incompatible = 'webhook_craft_operands_incompatible';
+
+		$catalog = new PilotCatalog(
+			true,
+			array(),
+			array(
+				new StubTransformer( new TransformerDefinition( 'collection.first', 'First', 'Empty list returns missing.', 'collection', array( ValueType::LIST ), ValueType::cases(), returns_missing: true ) ),
+				new StubTransformer( new TransformerDefinition( 'collection.last', 'Last', 'Empty list returns missing.', 'collection', array( ValueType::LIST ), ValueType::cases(), returns_missing: true ) ),
+			)
+		);
+
+		// A present literal list, then a step that can return missing, then a pass-through step.
+		$chain = static function ( string $first ): stdClass {
+			$node             = self::literal( array() );
+			$node->transforms = array(
+				(object) array(
+					'id'      => $first,
+					'options' => new stdClass(),
+				),
+				(object) array(
+					'id'      => 'text.trim',
+					'options' => new stdClass(),
+				),
+			);
+
+			return $node;
+		};
+
+		foreach ( array( 'collection.first', 'collection.last' ) as $id ) {
+			foreach ( array( 'inherited', 'explicit' ) as $form ) {
+				$flow = self::pilot_flow();
+				$left = $chain( $id );
+
+				if ( 'inherited' === $form ) {
+					$flow->delivery->missing_value_policy = 'null';
+				} else {
+					$left->on_missing = 'null';
+				}
+
+				$flow->conditions = self::group( array( self::rule( $left, 'equals', self::literal( null ) ) ) );
+
+				self::assertSame( array(), self::validate( $flow, $catalog )->to_array(), $id . ', ' . $form . ' null: the chain can be missing, so the fallback adds null.' );
+			}
+
+			$flow = self::pilot_flow();
+			$left = $chain( $id );
+
+			$left->on_missing    = 'default';
+			$left->default_value = 42;
+
+			$flow->conditions = self::group( array( self::rule( $left, 'equals', self::literal( 42 ) ) ) );
+
+			self::assertSame( array(), self::validate( $flow, $catalog )->to_array(), $id . ': the default can replace a missing result.' );
+
+			$flow->conditions = self::group( array( self::rule( $chain( $id ), 'equals', self::literal( null ) ) ) );
+
+			self::assertTrue( self::validate( $flow, $catalog )->has( $incompatible, '/conditions/children/0' ), $id . ': under the error policy a trimmed string is never null.' );
+		}
+
+		// A step that accepts missing replaces the possibility with its own.
+		$flow   = self::pilot_flow();
+		$status = self::field( 'order.status' );
+
+		$status->transforms = array(
+			(object) array(
+				'id'      => 'text.default',
+				'options' => (object) array( 'value' => 'pending' ),
+			),
+			(object) array(
+				'id'      => 'text.trim',
+				'options' => new stdClass(),
+			),
+		);
+
+		$flow->delivery->missing_value_policy = 'null';
+		$flow->conditions                     = self::group( array( self::rule( $status, 'equals', self::literal( null ) ) ) );
+
+		self::assertTrue( self::validate( $flow, $catalog )->has( $incompatible, '/conditions/children/0' ), 'After text.default the chain is present, so null is not added.' );
+	}
+
+	public function test_templates_are_possibly_missing_only_through_their_references(): void {
+		$incompatible = 'webhook_craft_operands_incompatible';
+
+		$template = static function ( string $text ): stdClass {
+			return (object) array(
+				'kind'     => 'template',
+				'template' => $text,
+			);
+		};
+
+		$flow = self::pilot_flow();
+
+		$flow->delivery->missing_value_policy = 'null';
+
+		$flow->conditions = self::group( array( self::rule( $template( 'A {{order.number}}' ), 'equals', self::literal( null ) ) ) );
+		self::assertSame( array(), self::validate( $flow )->to_array(), 'A root field can be missing.' );
+
+		$flow->conditions = self::group( array( self::rule( $template( 'A \\{{order.number}}' ), 'equals', self::literal( null ) ) ) );
+		self::assertTrue( self::validate( $flow )->has( $incompatible, '/conditions/children/0' ), 'An escaped token is literal text.' );
+
+		$flow->conditions = null;
+
+		$filtered = static function ( string $text ) use ( $template ): stdClass {
+			return (object) array(
+				'kind'      => 'filter',
+				'source'    => self::field( 'order.items' ),
+				'condition' => self::group( array( self::rule( $template( $text ), 'equals', self::literal( null ) ) ) ),
+			);
+		};
+
+		$flow->payload = $filtered( 'Item {{item.name}}' );
+		self::assertSame( array(), self::validate( $flow )->to_array(), 'An item field can be missing.' );
+
+		$flow->payload = $filtered( 'Item {{index}}' );
+		self::assertTrue( self::validate( $flow )->has( $incompatible, '/payload/condition/children/0' ), 'The scoped index is always present.' );
+	}
+
+	public function test_oversized_templates_stop_before_parsing(): void {
+		$flow = self::pilot_flow();
+
+		$flow->delivery->missing_value_policy = 'null';
+
+		$flow->payload = (object) array(
+			'kind'   => 'map',
+			'source' => self::field( 'order.items' ),
+			'body'   => (object) array(
+				'kind'     => 'template',
+				'template' => str_repeat( 'x{{item}}', 2000 ),
+			),
+		);
+
+		self::assertSame(
+			array(
+				array(
+					'code'    => 'webhook_craft_template_too_long',
+					'pointer' => '/payload/body/template',
+				),
+			),
+			self::validate( $flow )->to_array(),
+			'One length diagnostic; the tokens are never parsed.'
+		);
+	}
+
 	public function test_comparisons_use_only_the_types_each_side_accepts(): void {
 		$nullable_paid_at = self::field( 'order.paid_at' );
 		$nullable_total   = self::field( 'order.total' );

@@ -75,5 +75,6 @@ final class RegistryTest extends TestCase {
 		$json = json_encode( $registry->catalog(), JSON_THROW_ON_ERROR );
 		self::assertStringContainsString( '"accepted_types":["string"]', $json );
 		self::assertStringContainsString( '"accepts_missing":false', $json );
+		self::assertStringContainsString( '"returns_missing":false', $json );
 	}
 }
