@@ -81,6 +81,10 @@ final class FieldDefinition implements DefinitionInterface {
 
 		DefinitionGuard::label( $label );
 
+		if ( ValueType::JSON_NUMBER === $type || ValueType::JSON_NUMBER === $item_type ) {
+			throw RegistryException::because( 'webhook_craft_json_number_output_only' );
+		}
+
 		if ( null !== $item_schema ) {
 			if ( ValueType::LIST !== $type ) {
 				throw RegistryException::because( 'webhook_craft_item_schema_requires_list' );

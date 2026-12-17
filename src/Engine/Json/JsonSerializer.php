@@ -20,7 +20,8 @@ use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
  *
  * Objects are written from their ordered entries, so `{}` stays `{}`, numeric-string keys
  * stay strings and order is kept. Integers are written exactly; decimals and datetimes are
- * JSON strings; nothing passes through a PHP float or `json_encode()`. The missing sentinel,
+ * JSON strings; output-only `json_number` values (ADR-0010) are bare number tokens with their
+ * exact digits, and only the payload serializer accepts them; nothing passes through a PHP float or `json_encode()`. The missing sentinel,
  * invalid UTF-8, excess depth and output beyond the byte limit are rejected.
  */
 final class JsonSerializer {
@@ -28,13 +29,16 @@ final class JsonSerializer {
 	/**
 	 * Constructor.
 	 *
-	 * @param int $max_bytes Maximum output size in bytes.
-	 * @param int $max_depth Maximum container nesting depth.
+	 * @param int  $max_bytes          Maximum output size in bytes.
+	 * @param int  $max_depth          Maximum container nesting depth.
+	 * @param bool $allow_json_numbers Whether output-only `json_number` values may be written
+	 *                                 (outbound payloads only, ADR-0010).
 	 * @throws InvalidArgumentException When a limit is not positive.
 	 */
 	public function __construct(
 		private readonly int $max_bytes,
-		private readonly int $max_depth
+		private readonly int $max_depth,
+		private readonly bool $allow_json_numbers = false
 	) {
 		if ( $max_bytes < 1 || $max_depth < 1 ) {
 			throw new InvalidArgumentException( 'webhook_craft_invalid_serializer_limits' );
@@ -45,7 +49,7 @@ final class JsonSerializer {
 	 * Serializer for outbound payloads (512 KiB encoded body, §7.2).
 	 */
 	public static function for_payloads(): self {
-		return new self( FlowSchema::MAX_BODY_BYTES, FlowSchema::MAX_JSON_DEPTH );
+		return new self( FlowSchema::MAX_BODY_BYTES, FlowSchema::MAX_JSON_DEPTH, true );
 	}
 
 	/**
@@ -121,6 +125,17 @@ final class JsonSerializer {
 		}
 
 		$raw = $value->raw();
+
+		if ( ValueType::JSON_NUMBER === $type ) {
+			// Canonical decimal text is already a valid JSON number token (no exponent, no
+			// leading zeros, no negative zero), so it is written as it is.
+			if ( ! $this->allow_json_numbers || ! is_string( $raw ) ) {
+				throw new JsonEncodeException( 'webhook_craft_json_number_not_allowed', $path->to_pointer() );
+			}
+			$this->append( $raw, $path, $output );
+
+			return;
+		}
 
 		if ( ValueType::NULL === $type ) {
 			$this->append( 'null', $path, $output );

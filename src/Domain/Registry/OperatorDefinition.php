@@ -56,7 +56,7 @@ final class OperatorDefinition implements DefinitionInterface {
 	) {
 		DefinitionGuard::simple_id( $id );
 		DefinitionGuard::label( $label );
-		DefinitionGuard::type_list( $left_types );
+		DefinitionGuard::data_type_list( $left_types );
 		DefinitionGuard::version( $version );
 
 		if ( OperandRelation::NONE === $relation ) {
@@ -64,7 +64,7 @@ final class OperatorDefinition implements DefinitionInterface {
 				throw RegistryException::because( 'webhook_craft_invalid_operand_contract' );
 			}
 		} else {
-			DefinitionGuard::type_list( $right_types );
+			DefinitionGuard::data_type_list( $right_types );
 
 			if ( OperandRelation::ELEMENT_OF === $relation && array( ValueType::LIST ) !== $right_types ) {
 				throw RegistryException::because( 'webhook_craft_invalid_operand_contract' );

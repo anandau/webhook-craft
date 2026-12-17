@@ -53,7 +53,7 @@ final class TransformerDefinition implements DefinitionInterface {
 		DefinitionGuard::namespaced_id( $id );
 		DefinitionGuard::label( $label );
 		DefinitionGuard::simple_id( $category );
-		DefinitionGuard::type_list( $accepted_types );
+		DefinitionGuard::data_type_list( $accepted_types );
 		DefinitionGuard::type_list( $output_types );
 		DefinitionGuard::version( $version );
 		OptionSchema::assert_supported( $options_schema );

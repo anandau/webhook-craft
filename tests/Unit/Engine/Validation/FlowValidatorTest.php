@@ -20,6 +20,7 @@ use WPVibes\WebhookCraft\Domain\Registry\OptionSchema;
 use WPVibes\WebhookCraft\Domain\Registry\TransformerDefinition;
 use WPVibes\WebhookCraft\Domain\Validation\ValidationResult;
 use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
+use WPVibes\WebhookCraft\Engine\Transform\Builtin\NumberToJsonNumber;
 use WPVibes\WebhookCraft\Engine\Validation\FlowValidator;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
 use WPVibes\WebhookCraft\Tests\Support\StubTransformer;
@@ -1315,6 +1316,41 @@ final class FlowValidatorTest extends TestCase {
 			self::validate( $flow )->to_array(),
 			'One length diagnostic; the tokens are never parsed.'
 		);
+	}
+
+	public function test_json_numbers_are_allowed_only_at_the_end_of_payload_nodes(): void {
+		$catalog = new PilotCatalog( true, array(), array( new NumberToJsonNumber() ) );
+		$step    = static fn ( string $id ): stdClass => (object) array(
+			'id'      => $id,
+			'options' => new stdClass(),
+		);
+
+		$flow = self::pilot_flow();
+
+		$flow->payload->entries[3]->value->transforms = array( $step( 'number.to_json_number' ) );
+		self::assertSame( array(), self::validate( $flow, $catalog )->to_array(), 'A payload value may be a JSON number.' );
+
+		$flow->payload->entries[3]->value->transforms = array( $step( 'number.to_json_number' ), $step( 'text.trim' ) );
+		self::assertTrue( self::validate( $flow, $catalog )->has( 'webhook_craft_transform_type_mismatch', '/payload/entries/3/value/transforms/1' ), 'Only as the last step.' );
+
+		$flow = self::pilot_flow();
+		$left = self::field( 'order.total' );
+
+		$left->transforms = array( $step( 'number.to_json_number' ) );
+		$flow->conditions = self::group( array( self::rule( $left, 'exists' ) ) );
+		self::assertTrue( self::validate( $flow, $catalog )->has( 'webhook_craft_json_number_not_allowed', '/conditions/children/0/left' ), 'Never in a condition.' );
+
+		$flow  = self::pilot_flow();
+		$value = self::field( 'order.total' );
+
+		$value->transforms        = array( $step( 'number.to_json_number' ) );
+		$flow->destination->query = array(
+			(object) array(
+				'key'   => 'amount',
+				'value' => $value,
+			),
+		);
+		self::assertTrue( self::validate( $flow, $catalog )->has( 'webhook_craft_json_number_not_allowed', '/destination/query/0/value' ), 'Never in a query parameter.' );
 	}
 
 	public function test_comparisons_use_only_the_types_each_side_accepts(): void {

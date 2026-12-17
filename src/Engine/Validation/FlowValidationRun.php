@@ -96,6 +96,14 @@ final class FlowValidationRun {
 	private string $flow_missing_policy = 'error';
 
 	/**
+	 * Whether a query parameter value is being validated. Output-only `json_number` values
+	 * (ADR-0010) belong in the payload only.
+	 *
+	 * @var bool
+	 */
+	private bool $in_query = false;
+
+	/**
 	 * Nodes seen.
 	 *
 	 * @var int
@@ -307,6 +315,12 @@ final class FlowValidationRun {
 
 		if ( isset( $members['transforms'] ) ) {
 			$type = $this->transforms( $members['transforms'], $path->with( 'transforms' ), $type, $may_miss );
+		}
+
+		// `json_number` is written only into the payload body (ADR-0010): never in a condition
+		// operand or a query parameter. Transformer inputs and templates already exclude it.
+		if ( null !== $type && $type->may_be( ValueType::JSON_NUMBER ) && ( $in_condition || $this->in_query ) ) {
+			$this->error( 'webhook_craft_json_number_not_allowed', $path );
 		}
 
 		return $this->missing_policy( $members, $path, $object_entry, $type, $may_miss );
@@ -961,7 +975,9 @@ final class FlowValidationRun {
 			}
 
 			if ( isset( $members['value'] ) ) {
+				$this->in_query = true;
 				$this->node( $members['value'], $parameter_path->with( 'value' ), 1, null, false, false );
+				$this->in_query = false;
 			}
 		}
 	}
