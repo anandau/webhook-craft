@@ -1,6 +1,6 @@
 # Phase 1 plan: core transformation engine
 
-Issue: #2. Authorized 2026-12-16, starting with checkpoint 1A only. The checkpoint plan was confirmed by product-owner decision D2 (2026-12-17); 1B and 1C each still need a separate start approval. Each checkpoint is a separately reviewed pull request on `feature/phase-1-core-engine`. Work stops at the end of each checkpoint until review.
+Issue: #2. Authorized 2026-12-16, starting with checkpoint 1A only. The checkpoint plan was confirmed by product-owner decision D2 (2026-12-17); 1B and 1C each still need a separate start approval. Checkpoint 1A is complete (PR #11, PR #14). **Checkpoint 1B was authorized on 2026-12-17**; 1C is not yet authorized. `phone.normalize` moved from 1B to Phase 4 (product-owner decision, 2026-12-17; see *Runtime dependencies* below). Each checkpoint is a separately reviewed pull request on `feature/phase-1-core-engine`. Work stops at the end of each checkpoint until review.
 
 Normative sources: ARCHITECTURE.md §5–§9, §16 A, §17.1 and accepted ADR-0001 to ADR-0009. Everything in Phase 1 is pure PHP under `src/Domain` and `src/Engine`. It has no WordPress or WooCommerce calls, no database, no network, no filesystem access and no global state. The boundary test enforces this.
 
@@ -9,7 +9,7 @@ Normative sources: ARCHITECTURE.md §5–§9, §16 A, §17.1 and accepted ADR-00
 | Checkpoint | Scope | Depends on | Out of scope |
 |---|---|---|---|
 | **1A** Data and validation foundation | `DataProviderInterface`, `ResolutionContext`, field references and scopes (root, `item.*`, `index`), registered field resolution with type checks, memoization and sensitivity; strict JSON decoder; typed JSON serializer; option-schema subset; template **syntax** parser; authoritative flow validator (structural and semantic); evaluation context (frozen clock, locale, timezone, budget, error paths, sensitivity, trace hook); ADR-0010 to ADR-0012 | Phase 0 contracts | Transformer implementations, condition evaluation, template interpolation, payload compilation |
-| **1B** Transformers, templates and conditions | Initial transformer set (table below) with option schemas, examples and tests; transformer execution pipeline (`transforms` chains, `accepts_missing`, runtime type checks); template interpolation; condition operators and evaluator (short-circuit, missing semantics, decimal comparison); dependency ADR for phone normalization | 1A validator, resolver, evaluation context | Node compilation, map/filter, traces |
+| **1B** Transformers, templates and conditions | Initial transformer set (table below) with option schemas, examples and tests; transformer execution pipeline (`transforms` chains, `accepts_missing`, runtime type checks); template interpolation; condition operators and evaluator (short-circuit, missing semantics, decimal comparison) | 1A validator, resolver, evaluation context | Node compilation, map/filter, traces; `phone.normalize` and its dependency ADR (Phase 4) |
 | **1C** Payload compilation and fixtures | Node compiler (literal, field, template, object, array, map, filter), missing-value policies (`error`, `null`, `omit`, `default`), collection iteration under the shared budget, transformation trace with redacted values, end-to-end fixture: `order-pilot.v1.json` + `order-1042.synthetic.json` → exactly `order-pilot.payload.json` and the expected trace | 1A, 1B | Real WordPress/WooCommerce providers, persistence, transport, REST, UI |
 
 ### Acceptance criteria
@@ -29,6 +29,8 @@ Normative sources: ARCHITECTURE.md §5–§9, §16 A, §17.1 and accepted ADR-00
 
 **1C**
 - The pilot fixture compiles to `order-pilot.payload.json` byte-for-byte after canonical serialization, with the expected redacted trace.
+  - The pilot flow and its expected output are unchanged, including the `phone.normalize` step and `"+919876543210"`. Because the real transformer ships in Phase 4, 1C registers a **test-only fixture double** under that ID. It lives in `tests/Support/`, never in `src/`, and it is never registered by the plugin. It returns the one expected value for the one synthetic input (`"9876543210"` with `IN`/`E164`) and fails the test for any other input, so it doesn't normalize anything. Every other step of the fixture runs on the real 1B transformers.
+  - **Phase 4 gate:** the same fixture, with the same expected bytes and trace, must pass with the real `phone.normalize`, and the double is then removed. The fixture is never edited to drop the phone step.
 - Missing-value policies behave per node and per flow default; `omit` only removes object entries; array indexes never shift.
 - Map/filter respect the 500-element limit and the shared 5,000-operation budget; nested iteration shares the budget; output is deterministic for frozen inputs and context.
 
@@ -61,12 +63,12 @@ General rules for every transformer: deterministic for the same input, options a
 | `collection.count` | list → integer | none | — | — | `[a,b,c]` → `3` (elements, not quantity sum) |
 | `collection.first` / `collection.last` | list → any | none | empty list → **missing** | — | `[]` → missing |
 | `number.to_json_number` | decimal, integer → `json_number` (output-only) | none | missing: policy; null: type error | allowed only as the last step of a payload node; rejected in conditions, templates and before other transformers | `849.00` (decimal) → the JSON number token `849.00`; exact digits, never a PHP float (ADR-0010, subject to acceptance) |
-| `phone.normalize` | string → string | `region` (ISO 3166-1 alpha-2, required for national numbers), `format` (`E164`\|`digits`, `E164`) | null: type error | `webhook_craft_invalid_phone`, `webhook_craft_invalid_region` | `"9876543210"`, `IN` → `"+919876543210"`; needs a maintained libphonenumber port (dependency ADR in 1B; GPL compatibility to be confirmed) |
 
 ### Remaining MVP converters (Phase 4, with the WooCommerce pilot and full catalog)
 
 | ID | Input → output | Key options | Notes |
 |---|---|---|---|
+| `phone.normalize` | string → string | `region` (ISO 3166-1 alpha-2, required for national numbers), `format` (`E164`\|`digits`, `E164`) | Moved from 1B (product-owner decision, 2026-12-17). `"9876543210"`, `IN` → `"+919876543210"`; null: type error; errors `webhook_craft_invalid_phone`, `webhook_craft_invalid_region`. Needs a maintained libphonenumber port, which is a runtime dependency: it requires a dependency ADR and explicit product-owner approval first (see *Runtime dependencies*). No interim or partial normalizer is built. |
 | `text.title` | string → string | none | Locale-sensitive casing; documented limitations |
 | `text.strip_html` | string → string | none | Plain text; documented entity decoding |
 | `text.split` | string → list of string | `delimiter` (non-empty), bounded output | Output ≤ 500 elements |
@@ -92,7 +94,15 @@ All transformers are deterministic. Dynamic option references (`{"kind":"field",
 4. **`number.to_json_number` moves to checkpoint 1B** (ADR-0010), in the table above. Outbound payloads may then contain fractional number tokens; configuration JSON keeps rejecting them. Outbound payloads are never round-tripped through the configuration decoder.
 5. **Resource limits stay provisional defaults** (`FlowSchema`). The 256 KiB configuration limit applies to the canonical serialization, with a 1 MiB raw-input guard (ADR-0012 amendment C).
 
+## Runtime dependencies (product-owner decision, 2026-12-17)
+
+- Webhook Craft stays lightweight: native PHP and WordPress APIs are preferred, and the core stays pure PHP.
+- **Every runtime dependency needs explicit product-owner approval first.** A recommendation must evaluate alternatives, package size, transitive dependencies, licensing and maintenance.
+- Complex validation or security-sensitive functionality is not reinvented just to avoid a dependency, and no temporary or incomplete substitute is shipped.
+- Applied to `phone.normalize`: deferred from 1B to Phase 4. The candidate evaluated in 1B was `giggsey/libphonenumber-for-php-lite` 9.0.45 (Apache-2.0, PHP ^8.1, requires `symfony/polyfill-mbstring`; it would need namespace prefixing in the release build). The dependency ADR is written in Phase 4.
+- Checkpoint 1B adds no runtime dependency. `text.upper` and `text.lower` use a generated, locale-independent Unicode case table instead of `mbstring` (ADR-0001: no runtime mbstring).
+
 ## Open questions for review
 
-1. The `phone.normalize` dependency choice and its licence (1B ADR).
+1. ~~The `phone.normalize` dependency choice and its licence.~~ Deferred to Phase 4 (see above).
 2. Whether null elements in typed lists are needed. They are not part of the v1 contract; a list whose elements can be null would need an explicit declaration.
