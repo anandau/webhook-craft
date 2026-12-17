@@ -130,7 +130,7 @@ final class MasterKeyring {
 	private function add( string $configured ): string {
 		$master = (string) MasterKeyReadiness::decode( $configured );
 
-		$id      = bin2hex( sodium_crypto_generichash( self::ID_LABEL, $master, 8 ) );
+		$id      = bin2hex( sodium_crypto_generichash( self::ID_LABEL, $master, SODIUM_CRYPTO_GENERICHASH_BYTES_MIN ) );
 		$derived = sodium_crypto_generichash( self::KEY_LABEL, $master, SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES );
 
 		MasterKeyReadiness::wipe( $master );

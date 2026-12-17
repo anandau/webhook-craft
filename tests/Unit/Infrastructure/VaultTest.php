@@ -50,7 +50,7 @@ final class VaultTest extends TestCase {
 
 		self::assertNotSame( $first, $second, 'Every record gets its own nonce.' );
 		self::assertStringNotContainsString( 'secret-path', $first );
-		self::assertMatchesRegularExpression( '/^wcv1\.[0-9a-f]{16}\.[A-Za-z0-9_-]+$/D', $first );
+		self::assertMatchesRegularExpression( '/^wcv1\.[0-9a-f]{32}\.[A-Za-z0-9_-]+$/D', $first );
 		self::assertSame( 'https://example.com/hooks/secret-path', $vault->decrypt( $first, 'flow:a:draft' ) );
 		self::assertSame( '', $vault->decrypt( $vault->encrypt( '', 'c' ), 'c' ), 'Empty plaintext is a value too.' );
 		self::assertTrue( $vault->is_current( $first ) );
@@ -127,7 +127,7 @@ final class VaultTest extends TestCase {
 
 		self::assertSame( MasterKeyReadiness::READY, $keyring->status() );
 		self::assertSame( MasterKeyReadiness::MALFORMED, $keyring->previous_status() );
-		self::assertMatchesRegularExpression( '/^[0-9a-f]{16}$/D', (string) $keyring->current_id() );
+		self::assertMatchesRegularExpression( '/^[0-9a-f]{32}$/D', (string) $keyring->current_id() );
 		self::assertSame( ( new MasterKeyring( $key ) )->current_id(), $keyring->current_id(), 'Key IDs are stable for a key.' );
 		self::assertStringNotContainsString( bin2hex( sodium_base642bin( $key, SODIUM_BASE64_VARIANT_ORIGINAL ) ), (string) $keyring->current_id() );
 		self::assertSame( MasterKeyReadiness::MISSING, ( new MasterKeyring( null ) )->status() );

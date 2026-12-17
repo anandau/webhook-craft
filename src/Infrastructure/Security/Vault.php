@@ -142,7 +142,7 @@ final class Vault {
 	 */
 	private static function parse( string $sealed ): array {
 		$parts = explode( '.', $sealed );
-		if ( 3 !== count( $parts ) || self::PREFIX !== $parts[0] || 1 !== preg_match( '/^[0-9a-f]{16}$/D', $parts[1] ) || 1 !== preg_match( '/^[A-Za-z0-9_-]+$/D', $parts[2] ) ) {
+		if ( 3 !== count( $parts ) || self::PREFIX !== $parts[0] || 1 !== preg_match( '/^[0-9a-f]{32}$/D', $parts[1] ) || 1 !== preg_match( '/^[A-Za-z0-9_-]+$/D', $parts[2] ) ) {
 			throw new VaultException( VaultException::MALFORMED );
 		}
 
