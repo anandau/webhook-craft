@@ -33,7 +33,7 @@ Default branch is `main`, and the merge method is squash. `main` currently has n
 
 ## Architecture sources (authoritative, in this order)
 - `ARCHITECTURE.md` is normative for technical contracts.
-- `docs/adr/`: ADRs 0001–0009 are Accepted. The register is `docs/adr/README.md`. Proposed ADRs are not binding until accepted.
+- `docs/adr/`: ADRs 0001–0009, 0011 and 0012 are Accepted; ADR-0010 is accepted as the direction for checkpoint 1B. The register is `docs/adr/README.md`. Proposed ADRs are not binding until accepted.
 - `docs/DECISIONS.md`, `docs/ROADMAP.md` (phase scope and gates), `docs/PRODUCT_SPEC.md`, `docs/UI_UX.md`, `docs/AI_READINESS.md`.
 - `docs/IMPLEMENTATION_STATUS.md` is maintained by the implementer at the end of each phase or checkpoint.
 
