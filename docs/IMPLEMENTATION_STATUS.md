@@ -1,9 +1,12 @@
 # Implementation status
 
-Status (16 December 2026): **Phase 0 is complete and accepted.** The independent review of PR #10 at `70d7899` approved it after findings 1–8 were corrected, and PR #10 merges it into `main`. ADR-0001 to ADR-0009 are accepted as the architectural baseline. Every check (JS, PHP on 8.1 and 8.4, and WordPress activation with and without WooCommerce, including the unauthorized-user check) passes in GitHub Actions. Nothing is deployed. **Phase 1 has not started** and needs separate authorization.
+Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is implemented on `feature/phase-1-core-engine` (draft PR #11). The Codex findings F2–F16 (rounds 1 and 2) are addressed, and product-owner decisions D1–D3 are applied; it awaits re-review.** Checkpoints 1B and 1C have not started and each needs a separate start approval (D2). Nothing is merged or deployed.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
-- [ ] Phase 1: Core engine
+- [ ] Phase 1: Core engine (plan: `docs/PHASE_1_PLAN.md`)
+  - [ ] 1A: data resolution, validation, strict JSON, serialization, evaluation context (implemented, round-1 corrections applied, **re-review pending**, PR #11)
+  - [ ] 1B: transformers, templates, conditions (not started)
+  - [ ] 1C: payload compilation, iteration, trace, end-to-end fixture (not started)
 - [ ] Phase 2: Durable standalone vertical slice
 - [ ] Phase 3: React admin
 - [ ] Phase 4: WooCommerce pilot
@@ -11,6 +14,74 @@ Status (16 December 2026): **Phase 0 is complete and accepted.** The independent
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
+
+## Phase 1, checkpoint 1A: what exists
+
+| Area | Delivered |
+|---|---|
+| Data resolution | `Domain\Contracts\DataProviderInterface` (`definition`, `supports`, `resolve`); `Domain\Data\ResolutionContext` (the event only; the memo is private to the resolver); `Engine\Data\FieldReference` (root, bare `item`, `item.<field>`, `index`; nothing else); `Scope` (root or innermost element); `FieldResolver`: registry lookup, trigger provider scoping, contextual availability (`supports`), declared type and nullability checks, missing preserved, per-event memoization, one budget operation per resolution, sensitivity propagation, value-free trace entries; any provider `Throwable` becomes `webhook_craft_provider_failed`, with the provider exception discarded (no chain). |
+| Catalog | `Engine\Catalog\EngineCatalog` over four frozen registries (checked kind) and `FieldCatalog` (unique field IDs; provider IDs `item`/`index` reserved). |
+| Strict JSON decoding | `Engine\Json\StrictJsonDecoder` (ADR-0011): own bounded parser; duplicate keys rejected at any depth; numeric-string keys kept; `{}`/`[]` distinct; invalid UTF-8, BOM, lone surrogates and control characters rejected; integers only (no fraction, exponent, `-0` or out-of-range); byte, depth and value-count limits; stable codes with byte offsets. |
+| Typed serialization | `Engine\Json\JsonSerializer` (ADR-0008): writes from ordered entries without `json_encode`; empty containers, key order and numeric keys kept; exact integers; decimals and datetimes as strings; RFC 8259 escaping plus U+2028/2029; rejects missing, invalid UTF-8, excess depth and bytes (512 KiB payload, 256 KiB configuration). |
+| Validation | `Engine\Validation\FlowValidator` (ADR-0012): every v1 schema rule plus semantic rules (registered trigger, transformer and operator IDs; option schemas and `validate_options`; static type compatibility for transforms and operands; duplicate and reserved keys at any depth; reference validity and scope; template grammar; node, depth, transform, entry, condition and size limits; numeric contract; missing-value policy constraints). Ordered, path-addressed, value-free errors, capped at 50. |
+| Option schemas | `Domain\Registry\OptionSchema`: closed JSON Schema subset, enforced when trigger and transformer definitions are created. |
+| Templates | `Engine\Payload\TemplateParser`: grammar only (`{{ref}}`, `\{{` escape, unclosed tokens rejected). Interpolation is 1B. |
+| Evaluation context | `Engine\Evaluation\EvaluationContext` (clock read once and frozen, validated locale, timezone, highest sensitivity seen), `EvaluationBudget` (5,000 operations, depth 32, 500 elements per collection), `EvaluationException` (code and JSON Pointer), bounded value-free `EvaluationTrace`. |
+| Plan and ADRs | `docs/PHASE_1_PLAN.md` (checkpoints, acceptance criteria, transformer matrix); ADR-0010 (decimals as JSON numbers, proposed design, no AST change), ADR-0011 (strict decoding), ADR-0012 (validation architecture). Accepted by decision D1 (2026-12-17), subject to re-review of PR #11; ADR-0010 as the 1B direction. |
+
+Not in 1A, deliberately: transformer implementations, template interpolation, condition evaluation (1B); payload compilation, map/filter iteration, missing-value policy execution, redacted traces, the end-to-end fixture (1C); real WordPress/WooCommerce providers and triggers, REST, UI, persistence, queue, transport and AI (later phases). In tests, transformers and operators are stubs that carry definitions only.
+
+### Checkpoint 1A review corrections
+
+| # | Finding | Change | Evidence |
+|---|---|---|---|
+| 1 | Condition operands | `OperatorDefinition` declares left types, right types and an `OperandRelation` (`none`, `same_type`, `element_of`, `independent`). `OperandCompatibility` classifies each side and the relation as always, runtime or never; only never is an error (`operand_type_mismatch`, `operands_incompatible`). Element types come from typed list fields, literal lists and map outputs. | `OperandCompatibilityTest`; validator cases for `in`/`not_in`, same-type mismatch, right-type mismatch, ordered comparisons, nullable runtime checks; definition contract tests |
+| 2 | Scalar collection references | Bare `item` (`FieldReference::ELEMENT`); optional `item_type` on list fields (object implied by an item schema); `Scope` carries element type, schema and source sensitivity; the resolver and validator check element types and never coerce; templates accept a scalar `item`. | Resolver and validator tests for typed, untyped and object elements, out of scope, nested scopes, template use |
+| 3 | Consistent resource limits | Shared depth semantics (scalars count at their level) in decoder, serializer and `JsonLimits`; identical value, depth, number and type rules for JSON text and `DataValue` input with the same codes; 256 KiB on the canonical serialization for both, behind a 1 MiB raw-input guard; serializer checks size before escaping; URL and header values limited in bytes. | Boundary tests through both entry points (depth 64/65, 20,000/20,001 values, 262,144/262,145 canonical bytes, safe-integer bounds); serializer allocation tests; URL/header byte cases |
+| 4 | Provider boundary and sensitivity | `Throwable` boundary around `supports()` and `resolve()`; the provider exception is discarded, never chained; memo private to the resolver (WeakMap per event) and re-checked on every read; failures not memoized; elements inherit source sensitivity. | Failing providers (exception with chained cause, `TypeError`, `Error` in `supports()`), leak assertions on the whole exception string, memo isolation, sensitivity tests |
+| 5 | Option schema declarations | `assert_supported()` rejects null and mistyped keyword values, negative or contradictory bounds, malformed `required`, duplicate or contradictory enums, invalid nested schemas and defaults that fail their own node; differences from JSON Schema documented. | 29 malformed-declaration cases and a valid declaration with defaults and enums |
+| 6 | Strict parser assurance | Differential tests against ext/json: 300 generated documents (five flag sets), 1,800 mutations, hand-picked Unicode, surrogate, UTF-8, number, trailing and duplicate-spelling cases, pathological bounded inputs, decoder reuse. | `StrictJsonDecoderDifferentialTest` |
+| 7 | Architecture decisions | Review recommendations recorded in ADR-0010 (1B scheduling, outbound vs configuration JSON), ADR-0011 (assurance tests, input guard) and ADR-0012 (amendments A–E); plan and matrix updated. Accepted later by decision D1. | `docs/adr/`, `docs/PHASE_1_PLAN.md` |
+
+### Checkpoint 1A round-1 review corrections (Codex review of `b8f3d78`)
+
+| ID | Finding | Change | Evidence |
+|---|---|---|---|
+| F2 | Invalid options reached callbacks after error overflow | Validity uses a count of every reported error, not the stored list; non-`Exception` throwables from `validate_options()` map to `webhook_craft_invalid_transform_options` | Callback count with and without 51 prior errors; `TypeError` callback |
+| F3 | Whole objects lost personal sensitivity | `FieldDefinition::contained_sensitivity()` (nested schemas included) for whole roots, bare `item` and `item.<field>` | Whole list, bare item, nested list and field reads; evaluation maximum |
+| F4 | Rejected provider values were cached | Full check before memoizing; shallow re-check on hits | Wrong type and forbidden null, then a successful retry in the same context |
+| F5 | Typed lists skipped element checks | Element type and non-null checks; present declared members checked recursively; bounded walk | Mixed lists, null elements, mistyped members, absent and undeclared members, 20,000/20,001 bound |
+| F6 | Disallowed types satisfied a relation | Relation uses only accepted types per side; disjoint `same_type` contracts rejected | Nullable date `gte` decimal rejected; nullable date `gte` date accepted; contract case |
+| F7 | List defaults kept wrong element types | `StaticType::union()` merges elements; schema kept only when guaranteed | `in` with `[1]`, `["x"]`, `[]`; map with `[]`, object and mixed defaults |
+| F8 | URL whitespace diverged from the schema | ECMAScript `\s` set in the PHP pattern | Shared fixture run by PHPUnit and Ajv |
+| F9 | Scoped references exceeded 100 characters | Whole-reference limit; item field IDs over 95 bytes rejected | 100/101-character references; registration case |
+| F10 | Malformed keys broke error encoding | Parent pointer for malformed keys in `JsonLimits` and the serializer; string values checked | Errors encode with `JSON_THROW_ON_ERROR`, including limit failures below a malformed key |
+| F11 | Option errors accumulated before the cap | `OptionSchema::validate()` limit; remaining budget passed | 100 rows × 2 required fields stop at 51 with stable order |
+
+Decision D3 (B) is applied: the `ExceptionNotEscaped` exclusion lists five Engine files instead of `src/Engine/*`.
+
+### Checkpoint 1A round-2 review corrections (Codex review of `26a552b`)
+
+| ID | Finding | Change | Evidence |
+|---|---|---|---|
+| F12 | Null alone admitted an incompatible transform | `StaticType::accepted_as_transform_input()`: a shared non-null type is required whenever a non-null input is possible; null-only input needs explicit null support. Operator semantics unchanged. | Nullable date into string-or-null rejected at `/payload/transforms/0`; nullable strings, null-only inputs with and without null support, mixed and date-or-null outputs |
+| F13 | Referenced list slots could change after validation | `DataValue::list_of()` copies elements by value | Reassigned slot (other type and same type): memoized and fresh reads keep the snapshot; provider call count |
+| F14 | A referenced schema entry could desynchronize sensitivity | `FieldDefinition` stores a by-value copy of the item schema; empty stays empty, distinct from null | Reassigned top-level and nested entries; schema and contained sensitivity agree |
+| F15 | The comparison fixture never shared null | Both operands use `on_missing: null` | Validator test |
+| F16 | Status contradicted D1 | This document | — |
+
+### Checkpoint 1A checks (GitHub Actions, PR #11, at `26a552b`)
+
+Counts below are from the round-2 commit `26a552b`. The results for the current head are in the latest handover on PR #11.
+
+| Check | Result |
+|---|---|
+| JS lint, typecheck, Jest (71), build | ✅ |
+| PHPCS/WPCS and PHPCompatibilityWP | ✅ PHP 8.1 and 8.4 |
+| PHPStan level 8 | ✅ (deliberate negative-test arguments are listed in `phpstan.neon.dist`; nothing else is suppressed) |
+| PHPUnit | ✅ 480 tests, 9,970 assertions on PHP 8.1 and 8.4 (all Phase 0 and earlier 1A tests preserved) |
+| wp-env activation matrix (3 environments, unauthorized-user check) | ✅ |
+| Local PHP | ⛔ not available on the development machine; PHP checks run in CI only |
 
 ## Phase 0: what exists
 
@@ -65,9 +136,9 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Phase 1 considerations (required at Phase 0 acceptance)
 
-1. **Decimal serialization as JSON numbers (ADR-0009).** The internal decimal-string representation is accepted. Phase 1 must evaluate an explicit, precision-safe way to emit a decimal as a JSON number for receivers that require fractional numbers: opt-in per value, the canonical decimal text written directly as a number token, never through a PHP `float`, with documented receiver-precision caveats and tests.
-2. **Duplicate-key policy for imported JSON (ADR-0008).** Phase 1 must set a deliberate policy, preferably **rejecting** repeated keys at any depth with a stable error code, instead of the silent last-wins behaviour of `ext/json` and `JSON.parse`. This needs a duplicate-detecting check before decoding.
-3. Carried forward by design: the PHP semantic validator (duplicate object-node keys, totals and depth, scopes, registered IDs, number lexical form such as `1.0` or `1e3`) and the serializer that follows ADR-0008.
+1. **Decimal serialization as JSON numbers (ADR-0009):** evaluated in checkpoint 1A. ADR-0010's opt-in `number.to_json_number` output type, written as exact digits, was accepted as the direction for checkpoint 1B (decision D1, 2026-12-17); the default stays strings. The implementation is reviewed in 1B, which needs its own start approval (D2). No AST change has been made in 1A.
+2. **Duplicate-key policy for imported JSON (ADR-0008):** implemented in checkpoint 1A. The strict decoder (ADR-0011) rejects repeated keys at any depth with `webhook_craft_json_duplicate_key` and a byte offset. ADR-0011 was accepted by decision D1 (2026-12-17), subject to the re-review of PR #11 passing before merge.
+3. **PHP semantic validator:** implemented in checkpoint 1A (ADR-0012, accepted with amendments by decision D1, subject to re-review). The serializer that follows ADR-0008 is implemented; payload compilation is 1C.
 
 ## Open issues and release blockers
 
@@ -78,4 +149,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phase 1 (core engine) is **not started** and awaits explicit authorization. It covers: resolver with fake providers, AST semantic validator, compiler, template interpolation, condition evaluator, the base transformers needed for §16 A (`text.trim`, `text.default`, `phone.normalize` via a maintained libphonenumber port, which needs a dependency ADR, and `collection.join`), the two considerations above, and a fixture test that compiles `order-pilot.v1.json` with `order-1042.synthetic.json` into exactly `order-pilot.payload.json`.
+Checkpoint 1B (transformers, template interpolation, conditions) starts only after checkpoint 1A is reviewed and accepted, followed by 1C (payload compilation, iteration, trace and the end-to-end fixture `order-pilot.v1.json` + `order-1042.synthetic.json` → `order-pilot.payload.json`). See `docs/PHASE_1_PLAN.md`.

@@ -53,6 +53,7 @@ final class TransformerDefinition implements DefinitionInterface {
 		DefinitionGuard::type_list( $accepted_types );
 		DefinitionGuard::type_list( $output_types );
 		DefinitionGuard::version( $version );
+		OptionSchema::assert_supported( $options_schema );
 	}
 
 	/**
@@ -60,6 +61,15 @@ final class TransformerDefinition implements DefinitionInterface {
 	 */
 	public function id(): string {
 		return $this->id;
+	}
+
+	/**
+	 * Options schema (OptionSchema subset, ADR-0012).
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function options_schema(): array {
+		return $this->options_schema;
 	}
 
 	/**

@@ -44,9 +44,16 @@
 	</rule>
 
 	<!-- ADR-0001: pure domain exceptions carry stable codes and are never echoed. The REST/admin layer maps them
-	     to safe, escaped errors, so output escaping does not apply at throw sites in the core. -->
+	     to safe, escaped errors, so output escaping does not apply at throw sites in the core.
+	     Engine (decision D3, PR #11): only the files whose throws pass a location (Path, byte offset) or a cause
+	     next to a literal code are listed, so new throw sites elsewhere in src/Engine stay checked. -->
 	<rule ref="WordPress.Security.EscapeOutput.ExceptionNotEscaped">
 		<exclude-pattern>*/src/Domain/*</exclude-pattern>
+		<exclude-pattern>*/src/Engine/Data/FieldResolver.php</exclude-pattern>
+		<exclude-pattern>*/src/Engine/Evaluation/EvaluationBudget.php</exclude-pattern>
+		<exclude-pattern>*/src/Engine/Json/JsonSerializer.php</exclude-pattern>
+		<exclude-pattern>*/src/Engine/Json/StrictJsonDecoder.php</exclude-pattern>
+		<exclude-pattern>*/src/Engine/Payload/TemplateParser.php</exclude-pattern>
 		<exclude-pattern>*/src/Infrastructure/Security/*</exclude-pattern>
 	</rule>
 

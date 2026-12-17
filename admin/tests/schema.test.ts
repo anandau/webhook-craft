@@ -6,6 +6,7 @@ import Ajv2020 from 'ajv/dist/2020';
 
 import schema from '../../schema/flow-definition.v1.schema.json';
 import orderFlow from '../../tests/Fixtures/flows/order-pilot.v1.json';
+import urlParity from '../../tests/Fixtures/schema-parity/destination-urls.json';
 import type { FlowDefinitionV1, PayloadNode } from '../src/types/ast';
 
 const ajv = new Ajv2020( {
@@ -144,6 +145,20 @@ describe( 'flow definition schema v1', () => {
 		} );
 		expect( validate( withPayload( node( 12 ) ) ) ).toBe( true );
 		expect( validate( withPayload( node( 13 ) ) ) ).toBe( false );
+	} );
+
+	describe( 'destination URL parity with the PHP validator (shared fixture)', () => {
+		it.each( urlParity.accepted )( 'accepts %j', ( url ) => {
+			const flow = baseFlow();
+			flow.destination.url = url;
+			expect( validate( flow ) ).toBe( true );
+		} );
+
+		it.each( urlParity.rejected )( 'rejects %j', ( url ) => {
+			const flow = baseFlow();
+			flow.destination.url = url;
+			expect( validate( flow ) ).toBe( false );
+		} );
 	} );
 
 	it( 'rejects non-HTTPS, fragment and oversized destination URLs', () => {

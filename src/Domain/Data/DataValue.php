@@ -201,14 +201,21 @@ final class DataValue {
 			throw new InvalidArgumentException( 'webhook_craft_list_not_contiguous' );
 		}
 
-		self::assert_members( $items );
+		// Copied element by element, so a caller holding a reference to one of the given
+		// slots cannot change the list after it was built (and validated).
+		$copy = array();
+		foreach ( $items as $item ) {
+			$copy[] = $item;
+		}
+
+		self::assert_members( $copy );
 
 		/**
 		 * Validated above.
 		 *
-		 * @var list<DataValue> $items
+		 * @var list<DataValue> $copy
 		 */
-		return new self( ValueType::LIST, $items );
+		return new self( ValueType::LIST, $copy );
 	}
 
 	/**

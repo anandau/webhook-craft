@@ -19,3 +19,7 @@ parameters:
 			identifier: argument.type
 			path: tests/Unit/Domain/Event/EventEnvelopeTest.php
 			count: 1
+		-
+			identifier: argument.type
+			path: tests/Unit/Engine/Catalog/EngineCatalogTest.php
+			count: 1

@@ -46,6 +46,15 @@ final class Registry {
 	}
 
 	/**
+	 * Interface every entry implements.
+	 *
+	 * @return class-string<T>
+	 */
+	public function accepts(): string {
+		return $this->accepts;
+	}
+
+	/**
 	 * Registers an entry.
 	 *
 	 * @param RegistrableInterface $entry Entry.

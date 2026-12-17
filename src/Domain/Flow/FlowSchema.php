@@ -43,6 +43,33 @@ final class FlowSchema {
 	public const DEFAULT_TIMEOUT_SECONDS = 15;
 
 	/**
+	 * Structural bounds shared by the JSON Schema and the PHP validator (ADR-0007, ADR-0012).
+	 */
+	public const MAX_OBJECT_ENTRIES          = 256;
+	public const MAX_ARRAY_ITEMS             = 256;
+	public const MAX_TEMPLATE_CHARACTERS     = 4096;
+	public const MAX_KEY_CHARACTERS          = 256;
+	public const MAX_OPTION_PROPERTIES       = 32;
+	public const MAX_CREDENTIAL_ALIAS_LENGTH = 100;
+	public const MIN_TIMEOUT_SECONDS         = 1;
+
+	/**
+	 * Engine resource limits (ADR-0011, ADR-0012). Proposed engineering defaults.
+	 */
+	public const MAX_JSON_DEPTH        = 64;
+	public const MAX_JSON_VALUES       = 20000;
+	public const MAX_VALIDATION_ERRORS = 50;
+	public const MAX_EVALUATION_DEPTH  = 32;
+	public const MAX_TRACE_ENTRIES     = 1000;
+
+	/**
+	 * Raw JSON input accepted before decoding: a whitespace guard. The configuration limit
+	 * (MAX_CONFIG_BYTES) applies to the canonical compact serialization, identically for JSON
+	 * input and for directly constructed definitions (ADR-0012).
+	 */
+	public const MAX_CONFIG_INPUT_BYTES = 1048576;
+
+	/**
 	 * Largest magnitude of a JSON number in configuration (ADR-0009): the JavaScript safe
 	 * integer range, so definitions round-trip losslessly through the admin UI. Fractional
 	 * configuration numbers are not allowed; use decimal strings with `type.decimal`.
