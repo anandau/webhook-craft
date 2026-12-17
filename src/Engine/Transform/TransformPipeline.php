@@ -136,9 +136,10 @@ final class TransformPipeline {
 
 		self::check_text( $output, $path );
 
-		// New text counts against the evaluation's data budget before it is kept (ADR-0014).
+		// Every string-backed scalar a step returns (text, decimals, JSON numbers, datetimes)
+		// counts against the evaluation's data budget before it is kept (ADR-0014).
 		$raw = $output->is_missing() ? null : $output->raw();
-		if ( is_string( $raw ) && ValueType::STRING === $output->type() ) {
+		if ( is_string( $raw ) ) {
 			$context->budget()->charge_bytes( strlen( $raw ), $path );
 		}
 

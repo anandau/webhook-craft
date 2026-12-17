@@ -651,6 +651,25 @@ final class NodeCompilerTest extends TestCase {
 		self::assertSame( '[["Ker Sangri Pickle-0","Lahsun Chutney-1"],["Ker Sangri Pickle-0","Lahsun Chutney-1"]]', JsonSerializer::for_payloads()->serialize( self::compile( self::flow( $nested ), array(), null, $budget( 70 ) )->payload() ) );
 	}
 
+	public function test_rounded_decimals_are_charged_to_the_data_budget(): void {
+		$rounded = static fn ( array $after ): stdClass => self::node(
+			'map',
+			array(
+				'source'     => self::literal( array( 1, 2, 3 ) ),
+				'body'       => self::field( 'order.total', array( 'transforms' => array( self::step( 'number.round', array( 'scale' => 2 ) ) ) ) ),
+				'transforms' => $after,
+			)
+		);
+		$budget  = static fn ( int $bytes ): EvaluationBudget => new EvaluationBudget( FlowSchema::MAX_EVALUATION_OPS, FlowSchema::MAX_EVALUATION_DEPTH, FlowSchema::MAX_LIST_ELEMENTS, $bytes );
+
+		// Each rounded total is the 6-byte decimal "849.00".
+		$within = self::compile( self::flow( $rounded( array() ) ), array(), null, $budget( 18 ) );
+		self::assertSame( '["849.00","849.00","849.00"]', JsonSerializer::for_payloads()->serialize( $within->payload() ), 'Decimals stay exact decimals.' );
+
+		self::assertSame( 'webhook_craft_data_budget_exceeded@/payload/body/transforms/0', self::failure( self::flow( $rounded( array() ) ), array(), $budget( 12 ) ), 'The third output exceeds 12 bytes.' );
+		self::assertSame( 'webhook_craft_data_budget_exceeded@/payload/body/transforms/0', self::failure( self::flow( $rounded( array( self::step( 'collection.count' ) ) ) ), array(), $budget( 12 ) ), 'A final count does not avoid the charge.' );
+	}
+
 	public function test_missing_and_omitted_results_are_traced_with_their_sensitivity(): void {
 		$flow = self::flow(
 			self::object(
