@@ -20,6 +20,9 @@ use WPVibes\WebhookCraft\Domain\Registry\OptionSchema;
 use WPVibes\WebhookCraft\Domain\Registry\TransformerDefinition;
 use WPVibes\WebhookCraft\Domain\Validation\ValidationResult;
 use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
+use WPVibes\WebhookCraft\Engine\Transform\Builtin\CollectionCount;
+use WPVibes\WebhookCraft\Engine\Transform\Builtin\CollectionFirst;
+use WPVibes\WebhookCraft\Engine\Transform\Builtin\NumberToJsonNumber;
 use WPVibes\WebhookCraft\Engine\Validation\FlowValidator;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
 use WPVibes\WebhookCraft\Tests\Support\StubTransformer;
@@ -1173,6 +1176,40 @@ final class FlowValidatorTest extends TestCase {
 		self::assertTrue( self::validate( $flow )->is_valid(), 'The scoped index is present.' );
 	}
 
+	public function test_template_tokens_must_be_able_to_render_a_scalar(): void {
+		$validator = new FlowValidator( ( new PilotCatalog() )->catalog );
+		$code      = 'webhook_craft_template_reference_not_scalar';
+
+		$cases = array(
+			'[null]'       => false,
+			'[null,{}]'    => false,
+			'[null,[]]'    => false,
+			'[{}]'         => false,
+			'["str",null]' => true,
+		);
+		foreach ( $cases as $items => $valid ) {
+			$flow = self::pilot_flow();
+
+			$flow->payload = (object) array(
+				'kind'   => 'map',
+				'source' => self::literal( json_decode( $items, false, 512, JSON_THROW_ON_ERROR ) ),
+				'body'   => (object) array(
+					'kind'     => 'template',
+					'template' => 'Item {{item}}',
+				),
+			);
+
+			$json = json_encode( $flow, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR );
+			foreach ( array( $validator->validate_json( $json ), $validator->validate( StrictJsonDecoder::for_configuration()->decode( $json ) ) ) as $result ) {
+				if ( $valid ) {
+					self::assertTrue( $result->is_valid(), $items . ': a nullable scalar may render.' );
+				} else {
+					self::assertTrue( $result->has( $code, '/payload/body/template' ), $items . ': no item can render.' );
+				}
+			}
+		}
+	}
+
 	public function test_transforms_that_can_return_missing_keep_the_fallback(): void {
 		$incompatible = 'webhook_craft_operands_incompatible';
 
@@ -1180,8 +1217,8 @@ final class FlowValidatorTest extends TestCase {
 			true,
 			array(),
 			array(
-				new StubTransformer( new TransformerDefinition( 'collection.first', 'First', 'Empty list returns missing.', 'collection', array( ValueType::LIST ), ValueType::cases(), returns_missing: true ) ),
-				new StubTransformer( new TransformerDefinition( 'collection.last', 'Last', 'Empty list returns missing.', 'collection', array( ValueType::LIST ), ValueType::cases(), returns_missing: true ) ),
+				new StubTransformer( new TransformerDefinition( 'collection.first', 'First', 'Empty list returns missing.', 'collection', array( ValueType::LIST ), ValueType::data_types(), returns_missing: true ) ),
+				new StubTransformer( new TransformerDefinition( 'collection.last', 'Last', 'Empty list returns missing.', 'collection', array( ValueType::LIST ), ValueType::data_types(), returns_missing: true ) ),
 			)
 		);
 
@@ -1315,6 +1352,107 @@ final class FlowValidatorTest extends TestCase {
 			self::validate( $flow )->to_array(),
 			'One length diagnostic; the tokens are never parsed.'
 		);
+	}
+
+	public function test_json_numbers_are_allowed_only_at_the_end_of_payload_nodes(): void {
+		$catalog = new PilotCatalog( true, array(), array( new NumberToJsonNumber() ) );
+		$step    = static fn ( string $id ): stdClass => (object) array(
+			'id'      => $id,
+			'options' => new stdClass(),
+		);
+
+		$flow = self::pilot_flow();
+
+		$flow->payload->entries[3]->value->transforms = array( $step( 'number.to_json_number' ) );
+		self::assertSame( array(), self::validate( $flow, $catalog )->to_array(), 'A payload value may be a JSON number.' );
+
+		$flow->payload->entries[3]->value->transforms = array( $step( 'number.to_json_number' ), $step( 'text.trim' ) );
+		self::assertTrue( self::validate( $flow, $catalog )->has( 'webhook_craft_json_number_not_allowed', '/payload/entries/3/value/transforms/1' ), 'Only as the last step.' );
+
+		$flow = self::pilot_flow();
+		$left = self::field( 'order.total' );
+
+		$left->transforms = array( $step( 'number.to_json_number' ) );
+		$flow->conditions = self::group( array( self::rule( $left, 'exists' ) ) );
+		self::assertTrue( self::validate( $flow, $catalog )->has( 'webhook_craft_json_number_not_allowed', '/conditions/children/0/left' ), 'Never in a condition.' );
+
+		$flow  = self::pilot_flow();
+		$value = self::field( 'order.total' );
+
+		$value->transforms        = array( $step( 'number.to_json_number' ) );
+		$flow->destination->query = array(
+			(object) array(
+				'key'   => 'amount',
+				'value' => $value,
+			),
+		);
+		self::assertTrue( self::validate( $flow, $catalog )->has( 'webhook_craft_json_number_not_allowed', '/destination/query/0/value' ), 'Never in a query parameter.' );
+	}
+
+	public function test_json_numbers_stay_final_through_maps_and_containers(): void {
+		$catalog = new PilotCatalog( true, array(), array( new NumberToJsonNumber(), new CollectionFirst(), new CollectionCount() ) );
+		$step    = static fn ( string $id ): stdClass => (object) array(
+			'id'      => $id,
+			'options' => new stdClass(),
+		);
+		$numbers = static function () use ( $step ): stdClass {
+			$quantity             = self::field( 'item.quantity' );
+			$quantity->transforms = array( $step( 'number.to_json_number' ) );
+
+			return (object) array(
+				'kind'   => 'map',
+				'source' => self::field( 'order.items' ),
+				'body'   => $quantity,
+			);
+		};
+		$at      = '/payload/entries/3/value';
+
+		$flow = self::pilot_flow();
+
+		$flow->payload->entries[3]->value = $numbers();
+		self::assertSame( array(), self::validate( $flow, $catalog )->to_array(), 'A payload list of exact numbers is valid.' );
+
+		$flow->payload->entries[3]->value = (object) array(
+			'kind'   => 'map',
+			'source' => $numbers(),
+			'body'   => (object) array(
+				'kind'     => 'template',
+				'template' => 'Qty {{item}}',
+			),
+		);
+		self::assertTrue( self::validate( $flow, $catalog )->has( 'webhook_craft_json_number_not_allowed', $at . '/body/template' ), 'A template cannot read a JSON number from a map.' );
+
+		foreach ( array( 'collection.first', 'collection.count' ) as $id ) {
+			$flow->payload->entries[3]->value             = $numbers();
+			$flow->payload->entries[3]->value->transforms = array( $step( $id ) );
+			self::assertTrue( self::validate( $flow, $catalog )->has( 'webhook_craft_json_number_not_allowed', $at . '/transforms/0' ), $id . ' cannot read a list of JSON numbers.' );
+		}
+
+		$flow->payload->entries[3]->value             = (object) array(
+			'kind'   => 'map',
+			'source' => self::field( 'order.items' ),
+			'body'   => $numbers(),
+		);
+		$flow->payload->entries[3]->value->transforms = array( $step( 'collection.first' ) );
+		self::assertTrue( self::validate( $flow, $catalog )->has( 'webhook_craft_json_number_not_allowed', $at . '/transforms/0' ), 'Nested lists are tracked.' );
+
+		$flow->payload->entries[3]->value = (object) array(
+			'kind'      => 'filter',
+			'source'    => $numbers(),
+			'condition' => self::group( array( self::rule( self::field( 'item' ), 'exists' ) ) ),
+		);
+		self::assertTrue( self::validate( $flow, $catalog )->has( 'webhook_craft_json_number_not_allowed', $at . '/condition/children/0/left' ), 'A filter condition cannot read one.' );
+
+		$flow->payload->entries[3]->value = (object) array(
+			'kind'    => 'object',
+			'entries' => array(
+				(object) array(
+					'key'   => 'quantities',
+					'value' => $numbers(),
+				),
+			),
+		);
+		self::assertSame( array(), self::validate( $flow, $catalog )->to_array(), 'Objects in the payload may hold them.' );
 	}
 
 	public function test_comparisons_use_only_the_types_each_side_accepts(): void {

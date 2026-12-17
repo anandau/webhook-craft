@@ -76,6 +76,21 @@ final class DefinitionGuard {
 	}
 
 	/**
+	 * Asserts a non-empty list of unique value types without the output-only `json_number`
+	 * (ADR-0010): field types, transformer inputs and operator operands.
+	 *
+	 * @param array<int|string, mixed> $types Types.
+	 * @throws RegistryException When invalid or when `json_number` is listed.
+	 */
+	public static function data_type_list( array $types ): void {
+		self::type_list( $types );
+
+		if ( in_array( ValueType::JSON_NUMBER, $types, true ) ) {
+			throw RegistryException::because( 'webhook_craft_json_number_output_only' );
+		}
+	}
+
+	/**
 	 * Asserts a non-empty list of unique value types.
 	 *
 	 * @param array<int|string, mixed> $types Types.

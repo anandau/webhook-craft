@@ -41,10 +41,11 @@ final class StaticType {
 	 * @param array                      $types         Possible types.
 	 * @param list<FieldDefinition>|null $item_schema   Element fields of a list of objects.
 	 * @param list<ValueType>|null       $element_types Possible element types; OBJECT is implied by an item schema.
+	 * @param bool                       $json_number   Whether the value may contain an output-only `json_number` at any depth.
 	 *
 	 * @phpstan-param list<ValueType> $types
 	 */
-	public function __construct( array $types, private readonly ?array $item_schema = null, ?array $element_types = null ) {
+	public function __construct( array $types, private readonly ?array $item_schema = null, ?array $element_types = null, private readonly bool $json_number = false ) {
 		$this->types         = self::unique( $types );
 		$this->element_types = null !== $item_schema ? array( ValueType::OBJECT ) : ( null === $element_types ? null : self::unique( $element_types ) );
 	}
@@ -99,6 +100,17 @@ final class StaticType {
 	 */
 	public function element_types(): ?array {
 		return $this->element_types;
+	}
+
+	/**
+	 * Whether the value may be, or contain at any depth, an output-only `json_number`.
+	 *
+	 * Such a value can only be written into the payload body (ADR-0010, ADR-0013 §5).
+	 */
+	public function holds_json_number(): bool {
+		return $this->json_number
+			|| $this->may_be( ValueType::JSON_NUMBER )
+			|| in_array( ValueType::JSON_NUMBER, $this->element_types ?? array(), true );
 	}
 
 	/**
@@ -170,7 +182,7 @@ final class StaticType {
 		$types   = $this->types;
 		$types[] = $type;
 
-		return new self( $types, $this->item_schema, $this->element_types );
+		return new self( $types, $this->item_schema, $this->element_types, $this->json_number );
 	}
 
 	/**
@@ -184,14 +196,15 @@ final class StaticType {
 	 * @param StaticType $other Other type.
 	 */
 	public function union( StaticType $other ): self {
-		$types = array_merge( $this->types, $other->types );
+		$types       = array_merge( $this->types, $other->types );
+		$json_number = $this->holds_json_number() || $other->holds_json_number();
 
 		if ( ! $other->may_be( ValueType::LIST ) || array() === $other->element_types ) {
-			return new self( $types, $this->item_schema, $this->element_types );
+			return new self( $types, $this->item_schema, $this->element_types, $json_number );
 		}
 
 		if ( ! $this->may_be( ValueType::LIST ) || array() === $this->element_types ) {
-			return new self( $types, $other->item_schema, $other->element_types );
+			return new self( $types, $other->item_schema, $other->element_types, $json_number );
 		}
 
 		if ( null === $this->element_types || null === $other->element_types ) {
@@ -202,7 +215,7 @@ final class StaticType {
 
 		$schema = $this->item_schema === $other->item_schema ? $this->item_schema : null;
 
-		return new self( $types, $schema, $elements );
+		return new self( $types, $schema, $elements, $json_number );
 	}
 
 	/**

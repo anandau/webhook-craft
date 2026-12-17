@@ -145,6 +145,22 @@ final class DataValue {
 	}
 
 	/**
+	 * Output-only JSON number (ADR-0010) from canonical decimal or integer text, such as
+	 * "849.00" or "-12". The payload serializer writes the text as a bare number token with
+	 * its exact digits; it never passes through a PHP float.
+	 *
+	 * @param string $value Canonical decimal or integer text; negative zero is rejected.
+	 * @throws InvalidArgumentException When the string is not canonical.
+	 */
+	public static function json_number( string $value ): self {
+		if ( 1 !== preg_match( self::DECIMAL_PATTERN, $value ) || 1 === preg_match( self::NEGATIVE_ZERO_PATTERN, $value ) ) {
+			throw new InvalidArgumentException( 'webhook_craft_invalid_json_number' );
+		}
+
+		return new self( ValueType::JSON_NUMBER, $value );
+	}
+
+	/**
 	 * Datetime value from a strictly valid RFC3339 date-time with an explicit offset.
 	 *
 	 * Supported: `YYYY-MM-DDTHH:MM:SS`, optional 1–9 fractional second digits, then `Z` or

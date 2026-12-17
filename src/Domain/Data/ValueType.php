@@ -14,6 +14,11 @@ namespace WPVibes\WebhookCraft\Domain\Data;
  *
  * "Missing" is intentionally not a member: it is an internal sentinel represented by
  * DataValue::missing() and can never be serialized into a payload.
+ *
+ * `json_number` is output-only (ADR-0010): only `number.to_json_number` produces it, and only
+ * the payload serializer writes it, as a bare number token. Fields, transformer inputs,
+ * operators, configuration JSON and templates never carry it. DATA_TYPES lists every other
+ * type.
  */
 enum ValueType: string {
 	case STRING   = 'string';
@@ -24,4 +29,15 @@ enum ValueType: string {
 	case NULL     = 'null';
 	case OBJECT   = 'object';
 	case LIST     = 'array';
+
+	case JSON_NUMBER = 'json_number';
+
+	/**
+	 * Every type except the output-only `json_number`.
+	 *
+	 * @return list<ValueType>
+	 */
+	public static function data_types(): array {
+		return array( self::STRING, self::INTEGER, self::DECIMAL, self::BOOLEAN, self::DATETIME, self::NULL, self::OBJECT, self::LIST );
+	}
 }

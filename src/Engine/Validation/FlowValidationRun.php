@@ -96,6 +96,14 @@ final class FlowValidationRun {
 	private string $flow_missing_policy = 'error';
 
 	/**
+	 * Whether a query parameter value is being validated. Output-only `json_number` values
+	 * (ADR-0010) belong in the payload only.
+	 *
+	 * @var bool
+	 */
+	private bool $in_query = false;
+
+	/**
 	 * Nodes seen.
 	 *
 	 * @var int
@@ -309,6 +317,13 @@ final class FlowValidationRun {
 			$type = $this->transforms( $members['transforms'], $path->with( 'transforms' ), $type, $may_miss );
 		}
 
+		// `json_number` is written only into the payload body (ADR-0010): never in a condition
+		// operand or a query parameter, including inside a list or object. Templates and
+		// transform steps reject it where they read it.
+		if ( null !== $type && $type->holds_json_number() && ( $in_condition || $this->in_query ) ) {
+			$this->error( 'webhook_craft_json_number_not_allowed', $path );
+		}
+
 		return $this->missing_policy( $members, $path, $object_entry, $type, $may_miss );
 	}
 
@@ -370,7 +385,7 @@ final class FlowValidationRun {
 				return null;
 			}
 
-			return new StaticType( $element->element_types, $element->item_schema );
+			return new StaticType( $element->element_types, $element->item_schema, null, $element->json_number );
 		}
 
 		if ( null !== $element->element_types && ! in_array( ValueType::OBJECT, $element->element_types, true ) ) {
@@ -438,8 +453,12 @@ final class FlowValidationRun {
 			$reference_may_miss = false;
 			$type               = $this->reference( $segment['value'], $path, $element, $reference_may_miss );
 			$may_miss           = $may_miss || $reference_may_miss;
-			if ( null !== $type && $type->only( array( ValueType::OBJECT, ValueType::LIST ) ) ) {
+			// A token must be able to render: a type that can only be null, an object or a
+			// list fails for every value (ADR-0012 §6, ADR-0013 §2). Nullable scalars pass.
+			if ( null !== $type && $type->only( array( ValueType::OBJECT, ValueType::LIST, ValueType::NULL ) ) ) {
 				$this->error( 'webhook_craft_template_reference_not_scalar', $path );
+			} elseif ( null !== $type && $type->holds_json_number() ) {
+				$this->error( 'webhook_craft_json_number_not_allowed', $path );
 			}
 		}
 
@@ -461,7 +480,8 @@ final class FlowValidationRun {
 			$this->error( 'webhook_craft_too_many_entries', $path );
 		}
 
-		$seen = array();
+		$seen        = array();
+		$json_number = false;
 		foreach ( $entries ?? array() as $index => $entry ) {
 			$entry_path = $path->with( $index );
 			$members    = $this->members( $entry, $entry_path, array( 'key', 'value' ), array() );
@@ -482,11 +502,12 @@ final class FlowValidationRun {
 			}
 
 			if ( isset( $members['value'] ) ) {
-				$this->node( $members['value'], $entry_path->with( 'value' ), $depth + 1, $element, true, $in_condition );
+				$type        = $this->node( $members['value'], $entry_path->with( 'value' ), $depth + 1, $element, true, $in_condition );
+				$json_number = $json_number || ( null !== $type && $type->holds_json_number() );
 			}
 		}
 
-		return StaticType::of( ValueType::OBJECT );
+		return new StaticType( array( ValueType::OBJECT ), null, null, $json_number );
 	}
 
 	/**
@@ -504,11 +525,13 @@ final class FlowValidationRun {
 			$this->error( 'webhook_craft_too_many_items', $path );
 		}
 
+		$json_number = false;
 		foreach ( $items ?? array() as $index => $item ) {
-			$this->node( $item, $path->with( $index ), $depth + 1, $element, false, $in_condition );
+			$type        = $this->node( $item, $path->with( $index ), $depth + 1, $element, false, $in_condition );
+			$json_number = $json_number || ( null !== $type && $type->holds_json_number() );
 		}
 
-		return StaticType::of( ValueType::LIST );
+		return new StaticType( array( ValueType::LIST ), null, null, $json_number );
 	}
 
 	/**
@@ -531,7 +554,8 @@ final class FlowValidationRun {
 		}
 
 		$item_schema = $source?->item_schema();
-		$inner       = new ElementScope( $source?->element_types(), $item_schema );
+		$json_number = null !== $source && $source->holds_json_number();
+		$inner       = new ElementScope( $source?->element_types(), $item_schema, $json_number );
 
 		if ( 'map' === $kind ) {
 			$body = null;
@@ -539,14 +563,14 @@ final class FlowValidationRun {
 				$body = $this->node( $members['body'], $path->with( 'body' ), $depth + 1, $inner, false, $in_condition );
 			}
 
-			return new StaticType( array( ValueType::LIST ), null, $body?->types() );
+			return new StaticType( array( ValueType::LIST ), null, $body?->types(), null !== $body && $body->holds_json_number() );
 		}
 
 		if ( isset( $members['condition'] ) ) {
 			$this->group( $members['condition'], $path->with( 'condition' ), 1, $depth, $inner );
 		}
 
-		return new StaticType( array( ValueType::LIST ), $item_schema, $source?->element_types() );
+		return new StaticType( array( ValueType::LIST ), $item_schema, $source?->element_types(), $json_number );
 	}
 
 	/**
@@ -623,7 +647,10 @@ final class FlowValidationRun {
 				}
 			}
 
-			if ( null !== $type && ! $type->accepted_as_transform_input( $definition->accepted_types() ) ) {
+			// A `json_number` is final (ADR-0013 §5): no step may read it, not even inside a list.
+			if ( null !== $type && $type->holds_json_number() ) {
+				$this->error( 'webhook_craft_json_number_not_allowed', $step_path );
+			} elseif ( null !== $type && ! $type->accepted_as_transform_input( $definition->accepted_types() ) ) {
 				$this->error( 'webhook_craft_transform_type_mismatch', $step_path );
 			}
 
@@ -961,7 +988,9 @@ final class FlowValidationRun {
 			}
 
 			if ( isset( $members['value'] ) ) {
+				$this->in_query = true;
 				$this->node( $members['value'], $parameter_path->with( 'value' ), 1, null, false, false );
+				$this->in_query = false;
 			}
 		}
 	}

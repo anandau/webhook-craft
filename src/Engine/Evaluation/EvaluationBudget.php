@@ -63,7 +63,7 @@ final class EvaluationBudget {
 		$this->operations += max( 0, $operations );
 
 		if ( $this->operations > $this->max_operations ) {
-			throw new EvaluationException( 'webhook_craft_operation_budget_exceeded', $path );
+			EvaluationException::raise( 'webhook_craft_operation_budget_exceeded', $path );
 		}
 	}
 
@@ -78,7 +78,7 @@ final class EvaluationBudget {
 
 		if ( $this->depth > $this->max_depth ) {
 			--$this->depth;
-			throw new EvaluationException( 'webhook_craft_recursion_limit_exceeded', $path );
+			EvaluationException::raise( 'webhook_craft_recursion_limit_exceeded', $path );
 		}
 	}
 
@@ -98,7 +98,7 @@ final class EvaluationBudget {
 	 */
 	public function assert_collection_size( int $size, Path $path ): void {
 		if ( $size > $this->max_collection_elements ) {
-			throw new EvaluationException( 'webhook_craft_collection_too_large', $path );
+			EvaluationException::raise( 'webhook_craft_collection_too_large', $path );
 		}
 	}
 

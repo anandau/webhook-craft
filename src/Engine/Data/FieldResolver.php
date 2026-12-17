@@ -85,7 +85,7 @@ final class FieldResolver {
 		if ( FieldReference::ROOT === $reference->kind ) {
 			$resolved = $this->resolve_root( $reference->field_id, $resolution, $path );
 		} elseif ( ! $scope->is_element() ) {
-			throw new EvaluationException( 'webhook_craft_reference_out_of_scope', $path );
+			EvaluationException::raise( 'webhook_craft_reference_out_of_scope', $path );
 		} elseif ( FieldReference::ELEMENT === $reference->kind ) {
 			$resolved = self::resolve_element( $scope, $path );
 		} elseif ( FieldReference::ITEM === $reference->kind ) {
@@ -133,17 +133,17 @@ final class FieldResolver {
 		$provider = $this->catalog->fields()->provider( $field_id );
 
 		if ( null === $field || null === $provider ) {
-			throw new EvaluationException( 'webhook_craft_unknown_field', $path );
+			EvaluationException::raise( 'webhook_craft_unknown_field', $path );
 		}
 
 		$trigger = $this->catalog->trigger( $resolution->event->trigger_id );
 		if ( null === $trigger ) {
-			throw new EvaluationException( 'webhook_craft_unknown_trigger', $path );
+			EvaluationException::raise( 'webhook_craft_unknown_trigger', $path );
 		}
 
 		$provider_id = $provider->definition()->id();
 		if ( ! in_array( $provider_id, $trigger->provider_ids(), true ) ) {
-			throw new EvaluationException( 'webhook_craft_field_not_available_for_trigger', $path );
+			EvaluationException::raise( 'webhook_craft_field_not_available_for_trigger', $path );
 		}
 
 		$memo = $this->memo[ $resolution ] ?? array(
@@ -157,7 +157,7 @@ final class FieldResolver {
 		}
 
 		if ( ! $memo['supports'][ $provider_id ] ) {
-			throw new EvaluationException( 'webhook_craft_provider_unavailable', $path );
+			EvaluationException::raise( 'webhook_craft_provider_unavailable', $path );
 		}
 
 		$value = $memo['values'][ $field_id ] ?? null;
@@ -191,7 +191,7 @@ final class FieldResolver {
 			return $provider->supports( $resolution->event );
 		} catch ( Throwable ) {
 			// The provider's exception is deliberately discarded: no message or chain is kept.
-			throw new EvaluationException( 'webhook_craft_provider_failed', $path );
+			EvaluationException::raise( 'webhook_craft_provider_failed', $path );
 		}
 	}
 
@@ -209,7 +209,7 @@ final class FieldResolver {
 			return $provider->resolve( $field_id, $resolution );
 		} catch ( Throwable ) {
 			// The provider's exception is deliberately discarded: no message or chain is kept.
-			throw new EvaluationException( 'webhook_craft_provider_failed', $path );
+			EvaluationException::raise( 'webhook_craft_provider_failed', $path );
 		}
 	}
 
@@ -223,12 +223,12 @@ final class FieldResolver {
 	private static function resolve_element( Scope $scope, Path $path ): ResolvedValue {
 		$type = $scope->item_type();
 		if ( null === $type ) {
-			throw new EvaluationException( 'webhook_craft_item_type_unknown', $path );
+			EvaluationException::raise( 'webhook_craft_item_type_unknown', $path );
 		}
 
 		$item = $scope->item();
 		if ( $item->is_missing() || $item->type() !== $type ) {
-			throw new EvaluationException( 'webhook_craft_item_type_mismatch', $path );
+			EvaluationException::raise( 'webhook_craft_item_type_mismatch', $path );
 		}
 
 		$budget = FlowSchema::MAX_JSON_VALUES;
@@ -247,17 +247,17 @@ final class FieldResolver {
 	 */
 	private static function resolve_item( string $field_id, Scope $scope, Path $path ): ResolvedValue {
 		if ( ! $scope->has_item_schema() ) {
-			throw new EvaluationException( 'webhook_craft_item_schema_unknown', $path );
+			EvaluationException::raise( 'webhook_craft_item_schema_unknown', $path );
 		}
 
 		$field = $scope->item_field( $field_id );
 		if ( null === $field ) {
-			throw new EvaluationException( 'webhook_craft_unknown_item_field', $path );
+			EvaluationException::raise( 'webhook_craft_unknown_item_field', $path );
 		}
 
 		$item = $scope->item();
 		if ( $item->is_missing() || ValueType::OBJECT !== $item->type() ) {
-			throw new EvaluationException( 'webhook_craft_item_not_object', $path );
+			EvaluationException::raise( 'webhook_craft_item_not_object', $path );
 		}
 
 		$value = $item->object_get( $field_id );
@@ -300,11 +300,11 @@ final class FieldResolver {
 			self::spend( $budget, $path );
 
 			if ( ValueType::NULL === $element->type() ) {
-				throw new EvaluationException( 'webhook_craft_provider_null_not_allowed', $path );
+				EvaluationException::raise( 'webhook_craft_provider_null_not_allowed', $path );
 			}
 
 			if ( $element->type() !== $element_type ) {
-				throw new EvaluationException( 'webhook_craft_provider_type_mismatch', $path );
+				EvaluationException::raise( 'webhook_craft_provider_type_mismatch', $path );
 			}
 
 			self::assert_members( $element, $field->item_schema(), $path, $budget );
@@ -347,7 +347,7 @@ final class FieldResolver {
 	private static function spend( int &$budget, Path $path ): void {
 		--$budget;
 		if ( $budget < 0 ) {
-			throw new EvaluationException( 'webhook_craft_provider_value_too_large', $path );
+			EvaluationException::raise( 'webhook_craft_provider_value_too_large', $path );
 		}
 	}
 
@@ -366,14 +366,14 @@ final class FieldResolver {
 
 		if ( ValueType::NULL === $value->type() ) {
 			if ( ! $field->is_nullable() ) {
-				throw new EvaluationException( 'webhook_craft_provider_null_not_allowed', $path );
+				EvaluationException::raise( 'webhook_craft_provider_null_not_allowed', $path );
 			}
 
 			return;
 		}
 
 		if ( $value->type() !== $field->type() ) {
-			throw new EvaluationException( 'webhook_craft_provider_type_mismatch', $path );
+			EvaluationException::raise( 'webhook_craft_provider_type_mismatch', $path );
 		}
 	}
 }
