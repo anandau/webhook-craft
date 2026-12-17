@@ -87,6 +87,15 @@ final class FlowValidationRun {
 	private int $error_count = 0;
 
 	/**
+	 * Flow-wide default for nodes without `on_missing` (ADR-0007): `error` or `null`.
+	 * Read before the conditions and payload are validated; invalid values are reported
+	 * by delivery() and treated as `error` here.
+	 *
+	 * @var string
+	 */
+	private string $flow_missing_policy = 'error';
+
+	/**
 	 * Nodes seen.
 	 *
 	 * @var int
@@ -151,6 +160,8 @@ final class FlowValidationRun {
 		if ( null === $members ) {
 			return new ValidationResult( $this->errors );
 		}
+
+		$this->flow_missing_policy = self::declared_flow_missing_policy( $members['delivery'] ?? null );
 
 		if ( isset( $members['schema_version'] ) ) {
 			$version = $members['schema_version'];
@@ -273,13 +284,19 @@ final class FlowValidationRun {
 
 		$type = null;
 
+		// Whether the node can produce a missing value before its missing-value policy applies.
+		// Literals, object and array constructors, and map and filter (whose source applies
+		// its own policy) are always present. Field and template nodes are refined below; when
+		// their member is invalid they stay possibly missing, and the error is reported there.
+		$may_miss = 'field' === $kind || 'template' === $kind;
+
 		if ( 'literal' === $kind && isset( $members['value'] ) ) {
 			$type = $this->json_value( $members['value'], $path->with( 'value' ) );
 		} elseif ( 'field' === $kind && isset( $members['ref'] ) ) {
 			$reference = $this->string_value( $members['ref'], $path->with( 'ref' ) );
-			$type      = null === $reference ? null : $this->reference( $reference, $path->with( 'ref' ), $element );
+			$type      = null === $reference ? null : $this->reference( $reference, $path->with( 'ref' ), $element, $may_miss );
 		} elseif ( 'template' === $kind && isset( $members['template'] ) ) {
-			$type = $this->template( $members['template'], $path->with( 'template' ), $element );
+			$type = $this->template( $members['template'], $path->with( 'template' ), $element, $may_miss );
 		} elseif ( 'object' === $kind && isset( $members['entries'] ) ) {
 			$type = $this->object_node( $members['entries'], $path->with( 'entries' ), $depth, $element, $in_condition );
 		} elseif ( 'array' === $kind && isset( $members['items'] ) ) {
@@ -289,27 +306,35 @@ final class FlowValidationRun {
 		}
 
 		if ( isset( $members['transforms'] ) ) {
-			$type = $this->transforms( $members['transforms'], $path->with( 'transforms' ), $type );
+			$type = $this->transforms( $members['transforms'], $path->with( 'transforms' ), $type, $may_miss );
 		}
 
-		return $this->missing_policy( $members, $path, $object_entry, $type );
+		return $this->missing_policy( $members, $path, $object_entry, $type, $may_miss );
 	}
 
 	/**
 	 * Validates a field reference in its scope and returns the field's static type.
 	 *
-	 * @param string            $text    Reference text.
-	 * @param Path              $path    Location.
-	 * @param ElementScope|null $element Enclosing element scope.
+	 * Sets `$may_miss` when the reference can resolve to missing: root fields and
+	 * `item.<field>` can be absent; the bare `item` and `index` are always present. An
+	 * invalid reference counts as possibly missing; it is reported here.
+	 *
+	 * @param string            $text     Reference text.
+	 * @param Path              $path     Location.
+	 * @param ElementScope|null $element  Enclosing element scope.
+	 * @param bool              $may_miss Set to whether the reference can be missing.
 	 */
-	private function reference( string $text, Path $path, ?ElementScope $element ): ?StaticType {
+	private function reference( string $text, Path $path, ?ElementScope $element, bool &$may_miss ): ?StaticType {
 		try {
 			$reference = FieldReference::parse( $text );
 		} catch ( InvalidArgumentException $e ) {
+			$may_miss = true;
 			$this->error( 'webhook_craft_invalid_reference', $path );
 
 			return null;
 		}
+
+		$may_miss = FieldReference::ROOT === $reference->kind || FieldReference::ITEM === $reference->kind;
 
 		if ( FieldReference::ROOT === $reference->kind ) {
 			$field = $this->catalog->fields()->field( $reference->field_id );
@@ -373,11 +398,18 @@ final class FlowValidationRun {
 	/**
 	 * Validates a template's grammar and references.
 	 *
-	 * @param DataValue         $value   Template member.
-	 * @param Path              $path    Location.
-	 * @param ElementScope|null $element Enclosing element scope.
+	 * Sets `$may_miss` when any referenced value can be missing, computed in this single,
+	 * length-checked parse. A template that is too long or does not parse is reported and
+	 * counts as possibly missing.
+	 *
+	 * @param DataValue         $value    Template member.
+	 * @param Path              $path     Location.
+	 * @param ElementScope|null $element  Enclosing element scope.
+	 * @param bool              $may_miss Set to whether the template can be missing.
 	 */
-	private function template( DataValue $value, Path $path, ?ElementScope $element ): ?StaticType {
+	private function template( DataValue $value, Path $path, ?ElementScope $element, bool &$may_miss ): ?StaticType {
+		$may_miss = true;
+
 		$template = $this->string_value( $value, $path );
 		if ( null === $template ) {
 			return null;
@@ -397,12 +429,15 @@ final class FlowValidationRun {
 			return StaticType::of( ValueType::STRING );
 		}
 
+		$may_miss = false;
 		foreach ( $segments as $segment ) {
 			if ( TemplateParser::REFERENCE !== $segment['type'] ) {
 				continue;
 			}
 
-			$type = $this->reference( $segment['value'], $path, $element );
+			$reference_may_miss = false;
+			$type               = $this->reference( $segment['value'], $path, $element, $reference_may_miss );
+			$may_miss           = $may_miss || $reference_may_miss;
 			if ( null !== $type && $type->only( array( ValueType::OBJECT, ValueType::LIST ) ) ) {
 				$this->error( 'webhook_craft_template_reference_not_scalar', $path );
 			}
@@ -517,13 +552,21 @@ final class FlowValidationRun {
 	/**
 	 * Validates a transform chain and returns the resulting static type.
 	 *
-	 * @param DataValue       $value Transforms member.
-	 * @param Path            $path  Location.
-	 * @param StaticType|null $type  Input type, when known.
+	 * Tracks in `$may_miss` whether the chain's output can be missing. A missing input skips
+	 * a step that does not accept missing, so the possibility passes through it; a step that
+	 * accepts missing replaces it with its own; any step that can return missing adds it.
+	 * An unknown or invalid step counts as possibly missing; it is reported here.
+	 *
+	 * @param DataValue       $value    Transforms member.
+	 * @param Path            $path     Location.
+	 * @param StaticType|null $type     Input type, when known.
+	 * @param bool            $may_miss Whether the input can be missing; updated for the output.
 	 */
-	private function transforms( DataValue $value, Path $path, ?StaticType $type ): ?StaticType {
+	private function transforms( DataValue $value, Path $path, ?StaticType $type, bool &$may_miss ): ?StaticType {
 		$steps = $this->list_value( $value, $path );
 		if ( null === $steps ) {
+			$may_miss = true;
+
 			return null;
 		}
 
@@ -535,7 +578,8 @@ final class FlowValidationRun {
 			$step_path = $path->with( $index );
 			$members   = $this->members( $step, $step_path, array( 'id', 'options' ), array() );
 			if ( null === $members ) {
-				$type = null;
+				$type     = null;
+				$may_miss = true;
 				continue;
 			}
 
@@ -556,7 +600,8 @@ final class FlowValidationRun {
 				if ( isset( $members['options'] ) ) {
 					$this->options( $members['options'], $step_path->with( 'options' ), null );
 				}
-				$type = null;
+				$type     = null;
+				$may_miss = true;
 				continue;
 			}
 
@@ -582,7 +627,8 @@ final class FlowValidationRun {
 				$this->error( 'webhook_craft_transform_type_mismatch', $step_path );
 			}
 
-			$type = new StaticType( $definition->output_types() );
+			$type     = new StaticType( $definition->output_types() );
+			$may_miss = ( $may_miss && ! $definition->accepts_missing() ) || $definition->returns_missing();
 		}
 
 		return $type;
@@ -595,8 +641,9 @@ final class FlowValidationRun {
 	 * @param Path                     $path         Node location.
 	 * @param bool                     $object_entry Whether the node is an object entry value.
 	 * @param StaticType|null          $type         Type so far.
+	 * @param bool                     $may_miss     Whether the node can produce a missing value.
 	 */
-	private function missing_policy( array $members, Path $path, bool $object_entry, ?StaticType $type ): ?StaticType {
+	private function missing_policy( array $members, Path $path, bool $object_entry, ?StaticType $type, bool $may_miss ): ?StaticType {
 		$policy = null;
 		if ( isset( $members['on_missing'] ) ) {
 			$policy = $this->enum_value( $members['on_missing'], $path->with( 'on_missing' ), self::MISSING_POLICIES );
@@ -616,18 +663,41 @@ final class FlowValidationRun {
 			$this->error( 'webhook_craft_default_value_without_default_policy', $path->with( 'default_value' ) );
 		}
 
+		// A fallback can only replace a missing value, so it widens the type only of nodes that
+		// can be missing; guaranteed-present nodes keep their exact types.
 		if ( $has_default ) {
 			$default = $this->json_value( $members['default_value'], $path->with( 'default_value' ) );
-			if ( null !== $type ) {
+			if ( null !== $type && $may_miss ) {
 				$type = $type->union( $default );
 			}
 		}
 
-		if ( 'null' === $policy && null !== $type ) {
+		// A node without `on_missing` inherits the flow-wide policy, so the inherited and the
+		// explicit form of the same policy infer the same type. Explicit policies win.
+		$effective = $policy ?? ( isset( $members['on_missing'] ) ? null : $this->flow_missing_policy );
+
+		if ( 'null' === $effective && null !== $type && $may_miss ) {
 			$type = $type->with( ValueType::NULL );
 		}
 
 		return $type;
+	}
+
+	/**
+	 * The flow-wide missing-value policy as declared, or `error` when absent or invalid.
+	 * Reports nothing: delivery() validates the member.
+	 *
+	 * @param DataValue|null $delivery Delivery member, if present.
+	 */
+	private static function declared_flow_missing_policy( ?DataValue $delivery ): string {
+		if ( null === $delivery || ValueType::OBJECT !== $delivery->type() ) {
+			return 'error';
+		}
+
+		$policy = $delivery->object_get( 'missing_value_policy' );
+		$raw    = $policy->is_missing() ? null : $policy->raw();
+
+		return is_string( $raw ) && in_array( $raw, self::FLOW_MISSING_POLICIES, true ) ? $raw : 'error';
 	}
 
 	/**
