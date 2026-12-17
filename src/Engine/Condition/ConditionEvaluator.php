@@ -39,8 +39,13 @@ use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationException;
  *   are `webhook_craft_*` codes.
  * - Each rule consumes one operation, and each group one level of depth, of the shared budget.
  *
- * Operand nodes are evaluated by the caller (the node compiler, checkpoint 1C), so transforms,
- * templates and missing-value policies apply exactly as in the payload.
+ * Operand nodes are evaluated by the caller (the node compiler), so transforms and templates
+ * apply exactly as in the payload. A missing-value policy applies to an operand only when the
+ * operand sets `on_missing` itself; the flow-wide policy does not (decision D7, ADR-0014).
+ *
+ * With a trace, each rule records its operator and outcome (and which operand was missing),
+ * each group its mode and outcome, and each short-circuited child `condition.skipped`.
+ * Operand values are described by the node compiler, redacted by default.
  */
 final class ConditionEvaluator {
 
@@ -93,16 +98,71 @@ final class ConditionEvaluator {
 		$context->budget()->enter( $path );
 		try {
 			$stop_on = 'any' === $mode_raw;
-			foreach ( $children->list_items() as $index => $child ) {
+			$result  = ! $stop_on;
+			$items   = $children->list_items();
+			foreach ( $items as $index => $child ) {
 				if ( $stop_on === $this->evaluate( $child, $path->with( 'children' )->with( $index ), $operands, $context ) ) {
-					return $stop_on;
+					$result = $stop_on;
+					self::trace_skipped( $items, $index + 1, $path, $context );
+					break;
 				}
 			}
 
-			return ! $stop_on;
+			$context->trace()?->record(
+				$path,
+				'condition.group',
+				array(
+					'mode'   => $mode_raw,
+					'result' => $result,
+				)
+			);
+
+			return $result;
 		} finally {
 			$context->budget()->leave();
 		}
+	}
+
+	/**
+	 * Records the children a group did not evaluate because it short-circuited.
+	 *
+	 * @param array             $children Children.
+	 * @param int               $from     First skipped index.
+	 * @param Path              $path     Group location.
+	 * @param EvaluationContext $context  Evaluation context.
+	 *
+	 * @phpstan-param list<DataValue> $children
+	 */
+	private static function trace_skipped( array $children, int $from, Path $path, EvaluationContext $context ): void {
+		$trace = $context->trace();
+		if ( null === $trace ) {
+			return;
+		}
+
+		for ( $index = $from, $count = count( $children ); $index < $count; ++$index ) {
+			$trace->record( $path->with( 'children' )->with( $index ), 'condition.skipped' );
+		}
+	}
+
+	/**
+	 * Records a rule outcome.
+	 *
+	 * @param Path              $path     Rule location.
+	 * @param string            $operator Operator ID.
+	 * @param bool              $result   Outcome.
+	 * @param string|null       $missing  `left` or `right` when that operand was missing.
+	 * @param EvaluationContext $context  Evaluation context.
+	 */
+	private static function trace_rule( Path $path, string $operator, bool $result, ?string $missing, EvaluationContext $context ): void {
+		$attributes = array(
+			'operator' => $operator,
+			'result'   => $result,
+		);
+		if ( null !== $missing ) {
+			$attributes['missing'] = $missing;
+		}
+
+		$context->trace()?->record( $path, 'condition.rule', $attributes );
 	}
 
 	/**
@@ -135,6 +195,8 @@ final class ConditionEvaluator {
 
 		$left = $operands( $left_node, $path->with( 'left' ) );
 		if ( $left->is_missing() ) {
+			self::trace_rule( $path, $definition->id(), false, 'left', $context );
+
 			return false;
 		}
 
@@ -142,6 +204,8 @@ final class ConditionEvaluator {
 		if ( $definition->requires_right() ) {
 			$right = $operands( $right_node, $path->with( 'right' ) );
 			if ( $right->is_missing() ) {
+				self::trace_rule( $path, $definition->id(), false, 'right', $context );
+
 				return false;
 			}
 		}
@@ -149,10 +213,14 @@ final class ConditionEvaluator {
 		self::check_operands( $operator, $left, $right, $path );
 
 		try {
-			return $operator->evaluate( $left, $right );
+			$result = $operator->evaluate( $left, $right );
 		} catch ( Throwable $e ) {
 			EvaluationException::raise_from( $e, 'webhook_craft_operator_failed', $path );
 		}
+
+		self::trace_rule( $path, $definition->id(), $result, null, $context );
+
+		return $result;
 	}
 
 	/**

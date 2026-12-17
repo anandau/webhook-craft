@@ -99,6 +99,8 @@ final class TransformPipeline {
 
 		if ( $value->is_missing() ) {
 			if ( ! $definition->accepts_missing() ) {
+				$context->trace()?->record( $path, 'transform.skipped', array( 'id' => $definition->id() ) );
+
 				return $value;
 			}
 		} elseif ( ! in_array( $value->type(), $definition->accepted_types(), true ) ) {
@@ -122,6 +124,16 @@ final class TransformPipeline {
 		}
 
 		self::check_text( $output, $path );
+
+		// Intermediate results are recorded by type only, never by value (ADR-0014).
+		$context->trace()?->record(
+			$path,
+			'transform.applied',
+			array(
+				'id'   => $definition->id(),
+				'type' => $output->is_missing() ? 'missing' : $output->type()->value,
+			)
+		);
 
 		return $output;
 	}

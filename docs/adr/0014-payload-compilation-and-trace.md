@@ -1,0 +1,99 @@
+# ADR-0014: Payload compilation and the redacted trace (checkpoint 1C)
+
+- Status: **Proposed**. Sections 3 and 5 record product-owner decisions D7 and D8 (2026-12-17, given before implementation). The rest of the ADR needs acceptance.
+- Date: 2026-12-17
+- Relates to: ARCHITECTURE.md §6.3, §7.2, §9, §12 and §16 A; ADR-0007 (AST v1), ADR-0012 (validation), ADR-0013 (runtime semantics); `docs/PHASE_1_PLAN.md` checkpoint 1C.
+
+## Context
+
+Checkpoint 1C connects the 1A resolver and validator with the 1B transformers, templates and conditions into one compiler. Two questions were not settled by the approved documents:
+
+- **Missing condition operands.** The validator (PR #14) let condition operands inherit the flow-wide `missing_value_policy`, which defaults to `error`. Applied at runtime, a missing field in a condition would then fail the evaluation, so `exists` could never be false and `not_equals` on a missing field would error. ARCHITECTURE.md §9 says that a missing value makes every comparison false.
+- **What the trace may contain.** §12 says that previews redact sensitive fields and transformation intermediate results by default, with reveal behind a capability. The 1A trace held no values at all.
+
+The product owner decided both before implementation (decisions D7 and D8). This ADR records them with the compiler semantics that follow from ARCHITECTURE.md §7.2.
+
+## Decision
+
+### 1. Compilation
+
+1. `Engine\Payload\FlowCompiler::compile()` validates the definition against the current catalog first. An invalid definition is `webhook_craft_definition_invalid` at the root, and nothing is resolved.
+2. The event must belong to the flow's trigger (`webhook_craft_trigger_mismatch` at `/trigger/id`).
+3. Conditions are evaluated before the payload. `conditions: null` matches every event. Unmatched conditions compile no payload, so payload fields are never resolved (§6.3).
+4. Root fields are resolved through one resolver per compiler, memoized per event, so several flows compiled for the same event share their reads.
+5. The result is a typed payload and its highest sensitivity. Serialization belongs to the request planner (Phase 2); JSON bodies use `JsonSerializer::for_payloads()`.
+6. Errors are evaluation exceptions with a stable code and a JSON Pointer. No partial payload is returned.
+
+### 2. Nodes
+
+Each node is evaluated in three stages, in the same order as the validator's type inference:
+
+1. **Its own value.** `literal` returns its JSON value exactly and is never interpolated. `field` returns the typed resolver result. `template` follows ADR-0013 §2. `object` keeps entry order, and `{}` stays `{}`. `array` keeps item order, and `[]` stays `[]`. `map` evaluates its body once per source element, in order. `filter` keeps the source elements whose condition holds, in order.
+2. **Its `transforms`**, as ADR-0013 §3 describes.
+3. **Its missing-value policy**, if the value is still missing:
+   - `error` is `webhook_craft_value_missing` at the node;
+   - `null` gives null;
+   - `omit` leaves out the object entry;
+   - `default` gives `default_value`.
+
+   A node without `on_missing` inherits the flow-wide policy, except a condition operand (section 3).
+
+Further rules:
+
+- `omit` exists only for object entries, so array items never shift.
+- The source of a map or filter is evaluated in the enclosing scope and must be a list (`webhook_craft_collection_source_not_list`).
+- `item`, `item.<field>` and `index` refer to the innermost map or filter. Root fields stay available.
+- A list's declared element type and schema come from its field declaration. They survive a filter and are dropped by any transform or map, as in ADR-0012. For a list with no declaration (a literal), the bare `item` takes the element's own type, which the validator has already constrained.
+- **Budget.** Every node consumes one operation and one level of depth from the shared budget. Every field read consumes one more. Map and filter check the 500-element limit before iterating, and nested iteration shares the 5,000-operation budget.
+- **Sensitivity.** A node's sensitivity is the highest sensitivity of the data it was built from:
+  - a field's contained sensitivity;
+  - the highest of a template's references;
+  - the highest of an object's, array's or map's parts;
+  - a filter's source.
+
+  Transforms and fallbacks keep the sensitivity they started with.
+
+### 3. Missing condition operands (decision D7: "§9 wins")
+
+1. A missing operand reaches the operator, so the rule is false (ADR-0013 §1.1): `exists` is false, and `not_equals` is false.
+2. The flow-wide `missing_value_policy` applies to payload nodes only, including nodes nested inside an operand, but not to a rule's operand node itself.
+3. An operand that sets `on_missing` explicitly applies it: `null` and `default` give a value to compare, and `error` fails the evaluation.
+4. The validator infers operand types the same way. An operand without `on_missing` adds no null for the flow-wide policy, so `order.number equals null` under a flow-wide `null` policy is now `webhook_craft_operands_incompatible`. This is a deliberate change to the operand inference merged in PR #14. Filter conditions follow the same rules.
+
+### 4. Pilot fixture
+
+The canonical pilot flow and its expected output are unchanged. `phone.normalize` runs on a test-only fixture double (decision D6, `docs/PHASE_1_PLAN.md`), and every other step runs on the real 1B transformers and operators. The expected payload is compared byte for byte after canonical serialization. The expected trace is `tests/Fixtures/expected/order-pilot.trace.json`.
+
+### 5. The trace (decision D8: "safe previews")
+
+Entries hold a JSON Pointer, a step name and scalar attributes. The steps are:
+
+| Step | Recorded at | Attributes |
+|---|---|---|
+| `field.resolved` | each field read (`ref`, or the template) | reference kind, whether missing |
+| `transform.applied` | each executed step | transformer ID and output type, **never the value** |
+| `transform.skipped` | each step skipped for a missing input | transformer ID |
+| `missing.policy` | each node whose value was still missing | the policy applied |
+| `node.evaluated` | each node, after its policy | kind, the value description below, and the element `index` inside a map or filter |
+| `collection.iterated` | each map or filter | kind, source size, output size |
+| `condition.rule` | each evaluated rule | operator, result, and which operand was missing |
+| `condition.skipped` | each child not evaluated because its group short-circuited | none |
+| `condition.group` | each group | mode, result |
+| `conditions.evaluated` | `/conditions` | whether the flow matched |
+
+How a node's final value is described (`Engine\Evaluation\TraceValue`):
+
+- Every value records its type and sensitivity. Lists and objects add their size only.
+- A **standard-sensitivity scalar** adds a preview: its text, cut to 64 code points and followed by `…` when cut. Text that is not valid UTF-8 gets no preview.
+- A **personal** value is never previewed. It is marked `redacted`.
+- **Intermediate transform results** carry their type only.
+- Revealing personal values needs a capability and an explicit request. That is added outside the engine in a later phase (ARCHITECTURE.md §12, §13), not in 1C.
+
+The trace is bounded by `FlowSchema::MAX_TRACE_ENTRIES` and is deterministic for the same definition, event data and context.
+
+## Consequences
+
+- Preview and live delivery share one compiler. A preview runs the same code with a trace attached.
+- A flow whose condition reads an optional field no longer fails when the field is absent. It simply does not match. Authors who want the failure set `on_missing: "error"` on that operand.
+- Validated flows that relied on an inherited `null` policy to compare an operand with null become invalid at publish. Publishing such a flow now reports `webhook_craft_operands_incompatible`. The fix is to set `on_missing: "null"` on the operand. No published flows exist yet.
+- The pilot fixture must pass unchanged with the real `phone.normalize` in Phase 4, when the fixture double is removed.

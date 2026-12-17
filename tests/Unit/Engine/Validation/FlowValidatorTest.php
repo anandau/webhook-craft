@@ -1085,8 +1085,30 @@ final class FlowValidatorTest extends TestCase {
 		return new StubTransformer( new TransformerDefinition( $id, 'Stub', '', 'text', $accepted, $output ) );
 	}
 
-	public function test_the_flow_wide_missing_policy_is_inherited_by_type_inference(): void {
+	public function test_the_flow_wide_missing_policy_is_inherited_by_payload_nodes_not_operands(): void {
 		$incompatible = 'webhook_craft_operands_incompatible';
+
+		// A map body is a payload node: it inherits the flow-wide policy, so under `null` its
+		// possibly missing `item.name` may become null, and the filter may compare it with null.
+		$names = static function ( string $flow_policy ): ValidationResult {
+			$flow = self::pilot_flow();
+
+			$flow->delivery->missing_value_policy = $flow_policy;
+			$flow->payload                        = (object) array(
+				'kind'      => 'filter',
+				'source'    => (object) array(
+					'kind'   => 'map',
+					'source' => self::field( 'order.items' ),
+					'body'   => self::field( 'item.name' ),
+				),
+				'condition' => self::group( array( self::rule( self::field( 'item' ), 'equals', self::literal( null ) ) ) ),
+			);
+
+			return self::validate( $flow );
+		};
+
+		self::assertSame( array(), $names( 'null' )->to_array(), 'Inherited null policy on a payload node.' );
+		self::assertTrue( $names( 'error' )->has( $incompatible, '/payload/condition/children/0' ), 'Inherited error policy: the names are never null.' );
 
 		$check = static function ( string $flow_policy, ?string $node_policy ): ValidationResult {
 			$number = self::field( 'order.number' );
@@ -1102,8 +1124,8 @@ final class FlowValidatorTest extends TestCase {
 			return self::validate( $flow );
 		};
 
-		self::assertSame( array(), $check( 'null', null )->to_array(), 'Inherited null policy.' );
-		self::assertSame( array(), $check( 'error', 'null' )->to_array(), 'The same policy set on the node.' );
+		self::assertTrue( $check( 'null', null )->has( $incompatible, '/conditions/children/0' ), 'Decision D7: a rule operand does not inherit the flow-wide policy; missing makes the rule false.' );
+		self::assertSame( array(), $check( 'error', 'null' )->to_array(), 'The null policy set on the operand itself.' );
 		self::assertTrue( $check( 'error', null )->has( $incompatible, '/conditions/children/0' ), 'Inherited error policy: a non-nullable field is never null.' );
 		self::assertTrue( $check( 'null', 'error' )->has( $incompatible, '/conditions/children/0' ), 'An explicit node policy overrides the flow-wide one.' );
 
@@ -1240,20 +1262,15 @@ final class FlowValidatorTest extends TestCase {
 		};
 
 		foreach ( array( 'collection.first', 'collection.last' ) as $id ) {
-			foreach ( array( 'inherited', 'explicit' ) as $form ) {
-				$flow = self::pilot_flow();
-				$left = $chain( $id );
+			// Operands set their policy explicitly (decision D7); payload nodes infer the same
+			// type from an inherited one (see the inheritance test above).
+			$flow = self::pilot_flow();
+			$left = $chain( $id );
 
-				if ( 'inherited' === $form ) {
-					$flow->delivery->missing_value_policy = 'null';
-				} else {
-					$left->on_missing = 'null';
-				}
+			$left->on_missing = 'null';
+			$flow->conditions = self::group( array( self::rule( $left, 'equals', self::literal( null ) ) ) );
 
-				$flow->conditions = self::group( array( self::rule( $left, 'equals', self::literal( null ) ) ) );
-
-				self::assertSame( array(), self::validate( $flow, $catalog )->to_array(), $id . ', ' . $form . ' null: the chain can be missing, so the fallback adds null.' );
-			}
+			self::assertSame( array(), self::validate( $flow, $catalog )->to_array(), $id . ', null: the chain can be missing, so the fallback adds null.' );
 
 			$flow = self::pilot_flow();
 			$left = $chain( $id );
@@ -1285,8 +1302,8 @@ final class FlowValidatorTest extends TestCase {
 			),
 		);
 
-		$flow->delivery->missing_value_policy = 'null';
-		$flow->conditions                     = self::group( array( self::rule( $status, 'equals', self::literal( null ) ) ) );
+		$status->on_missing = 'null';
+		$flow->conditions   = self::group( array( self::rule( $status, 'equals', self::literal( null ) ) ) );
 
 		self::assertTrue( self::validate( $flow, $catalog )->has( $incompatible, '/conditions/children/0' ), 'After text.default the chain is present, so null is not added.' );
 	}
@@ -1294,16 +1311,17 @@ final class FlowValidatorTest extends TestCase {
 	public function test_templates_are_possibly_missing_only_through_their_references(): void {
 		$incompatible = 'webhook_craft_operands_incompatible';
 
+		// The operand sets the null policy itself (decision D7), so null is added exactly when
+		// the template can be missing.
 		$template = static function ( string $text ): stdClass {
 			return (object) array(
-				'kind'     => 'template',
-				'template' => $text,
+				'kind'       => 'template',
+				'template'   => $text,
+				'on_missing' => 'null',
 			);
 		};
 
 		$flow = self::pilot_flow();
-
-		$flow->delivery->missing_value_policy = 'null';
 
 		$flow->conditions = self::group( array( self::rule( $template( 'A {{order.number}}' ), 'equals', self::literal( null ) ) ) );
 		self::assertSame( array(), self::validate( $flow )->to_array(), 'A root field can be missing.' );

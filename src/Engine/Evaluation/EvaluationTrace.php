@@ -13,10 +13,12 @@ use WPVibes\WebhookCraft\Domain\Data\Path;
 use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 
 /**
- * Bounded, value-free record of evaluation steps, for previews and diagnostics.
+ * Bounded record of evaluation steps, for previews and diagnostics.
  *
  * Entries hold a JSON Pointer, a step name and safe scalar attributes (codes, types,
- * counts). Values are never recorded; redacted value previews are added in checkpoint 1C.
+ * counts, outcomes). Values appear only as the redacted previews of TraceValue: a short
+ * preview of a node's final value when it is a standard-sensitivity scalar, never personal
+ * data and never intermediate transform results (ADR-0014, decision D8).
  * After MAX_TRACE_ENTRIES further entries are dropped and the trace is marked truncated.
  */
 final class EvaluationTrace {
@@ -48,7 +50,7 @@ final class EvaluationTrace {
 	 *
 	 * @param Path                           $path       Location.
 	 * @param string                         $step       Step name, e.g. `field.resolved`.
-	 * @param array<string, string|int|bool> $attributes Safe attributes; never values.
+	 * @param array<string, string|int|bool> $attributes Safe attributes; values only as TraceValue previews.
 	 */
 	public function record( Path $path, string $step, array $attributes = array() ): void {
 		if ( count( $this->entries ) >= $this->max_entries ) {
