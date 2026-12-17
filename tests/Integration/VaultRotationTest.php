@@ -121,7 +121,8 @@ final class VaultRotationTest extends IntegrationTestCase {
 		self::assertCount( 3, $rows );
 		foreach ( $rows as $row ) {
 			self::assertIsArray( $row );
-			self::assertStringStartsWith( Vault::key_prefix( (string) $row['key_version'] ), (string) $row['secret_cipher'] );
+			$prefix = Vault::key_prefix( (string) $row['key_version'] );
+			self::assertSame( $prefix, substr( (string) $row['secret_cipher'], 0, strlen( $prefix ) ), 'The key ID names the key of the ciphertext.' );
 		}
 	}
 
