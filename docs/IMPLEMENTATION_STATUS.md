@@ -1,11 +1,11 @@
 # Implementation status
 
-Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. One post-merge finding (flow-wide missing-value policy in type inference) is fixed in a separate PR. Checkpoints 1B and 1C have not started and each needs a separate start approval (D2). Nothing is deployed.
+Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B was authorized on 17 December 2026 and is in review** on `feature/phase-1b-transformers-conditions`; `phone.normalize` moved to Phase 4 by product-owner decision. Checkpoint 1C is not authorized. Nothing is deployed.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
 - [ ] Phase 1: Core engine (plan: `docs/PHASE_1_PLAN.md`)
   - [x] 1A: data resolution, validation, strict JSON, serialization, evaluation context (approved in round 3, merged through PR #11 as `58b8beb`)
-  - [ ] 1B: transformers, templates, conditions (not started)
+  - [ ] 1B: transformers, templates, conditions (implemented; in review; ADR-0013 proposed)
   - [ ] 1C: payload compilation, iteration, trace, end-to-end fixture (not started)
 - [ ] Phase 2: Durable standalone vertical slice
 - [ ] Phase 3: React admin
@@ -14,6 +14,20 @@ Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
+
+## Phase 1, checkpoint 1B: what exists
+
+| Area | Delivered |
+|---|---|
+| Exact numbers and dates | `Engine\Number\DecimalMath`: exact, scale-insensitive comparison and rounding (`half_up`, `half_even`, `down`, `up`) on canonical strings, never negative zero, no float, bcmath or gmp. `Engine\Data\ValueComparator`: type-strict equality and ordering; decimals by value, datetimes by instant (nine fractional digits, any offset, years 1–9999). |
+| Transform pipeline | `Engine\Transform\TransformPipeline`: options re-validated at execution (schema, then `validate_options`); missing skips steps that do not accept it; runtime input and output type checks; missing output only with `returns_missing`; `Domain\Transform\TransformException` codes at `<node>/transforms/<i>`; other messages kept only when they are `webhook_craft_*` codes; one budget operation per step. |
+| Core transformers | `Engine\Transform\CoreTransformers`: `text.trim`, `text.upper`, `text.lower`, `text.replace`, `text.truncate`, `text.default`, `value.map`, `type.string`, `type.integer`, `type.decimal`, `type.boolean`, `number.round`, `number.to_json_number`, `collection.join`, `collection.count`, `collection.first`, `collection.last`. Case mapping uses the generated `Unicode\CaseMap` (`tools/generate-case-map.mjs`, Unicode 17.0), not mbstring. Text results are bounded by the 512 KiB body limit. `phone.normalize` is deferred to Phase 4 (no runtime dependency in 1B). |
+| `json_number` (ADR-0010) | Output-only `ValueType::JSON_NUMBER`, `DataValue::json_number()`, written as exact digits by the payload serializer only; rejected in field, transformer-input and operator definitions and, by the validator, in condition operands and query values. |
+| Templates | `Engine\Payload\TemplateInterpolator`: scalars only (decimals exact, booleans `true`/`false`, datetimes as RFC3339), null and containers are errors, a missing reference makes the template missing, values never re-parsed, bounded output. |
+| Conditions | `Engine\Condition\ConditionEvaluator` and `CoreOperators` (the 16 §9 operators): short-circuit groups, missing makes every rule false (right operand skipped), runtime operand checks with stable codes, no coercion, shared budget. Operand nodes are evaluated by a caller-supplied closure; the node compiler supplies it in 1C. |
+| Decisions | ADR-0013 (proposed): runtime semantics that ARCHITECTURE.md leaves open. `docs/PHASE_1_PLAN.md`: `phone.normalize` deferred to Phase 4, runtime dependency policy, and how the 1C pilot fixture is tested without weakening it. |
+
+Not in 1B, deliberately: node compilation, missing-value policy execution, map/filter iteration, traces and the end-to-end fixture (1C); `phone.normalize` (Phase 4); registering the core transformers and operators with WordPress (later phase). The validator tests still use the stub catalog; the real transformers and operators are tested directly.
 
 ## Phase 1, checkpoint 1A: what exists
 
