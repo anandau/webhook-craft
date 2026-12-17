@@ -1043,7 +1043,10 @@ final class FlowValidatorTest extends TestCase {
 
 		$check = static function ( stdClass $node, string ...$transforms ) use ( $catalog ): ValidationResult {
 			$node->transforms = array_map(
-				static fn ( string $id ): stdClass => (object) array( 'id' => $id ),
+				static fn ( string $id ): stdClass => (object) array(
+					'id'      => $id,
+					'options' => new stdClass(),
+				),
 				$transforms
 			);
 
