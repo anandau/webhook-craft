@@ -1,11 +1,11 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-17 by Claude (checkpoint 1C round-1 handover)_
+_Last updated: 2026-12-17 by Claude (checkpoint 1C round-2 handover)_
 
 ## Now
 - **Milestone:** Phase 1: typed data transformation and payload compiler (issue #2, open)
 - **Active task:** checkpoint 1C (payload compilation, iteration, trace, end-to-end fixture), PR #18 (draft), branch `feature/phase-1c-payload-compilation`.
-- **Round:** 1 of 3 (Codex findings F1–F6 addressed).
+- **Round:** 2 of 3 (Codex findings F7–F8 addressed).
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions. Flow JSON cannot create such references.
 
 ## Next step
@@ -15,6 +15,7 @@ _Last updated: 2026-12-17 by Claude (checkpoint 1C round-1 handover)_
 - None. D7–D10 are recorded on PR #18.
 
 ## Recently done
+- 2026-12-17 PR #18 round 2: Codex findings F7 (rounded decimals charged to the data budget) and F8 (ADR-0014 size wording) addressed.
 - 2026-12-17 PR #18 round 1: Codex findings F1–F6 addressed; ADR-0014 accepted with corrections (D9 B); WP-CLI memory limit raised in the latest activation job (D10 A).
 - 2026-12-17 Checkpoint 1C implemented (PR #18): flow and node compiler, policies, map/filter, redacted trace; the pilot fixture compiles byte for byte with the expected trace.
 - 2026-12-17 Checkpoint 1B merged (PR #16, `4526269`) after the round-2 Codex review approved `ca3b64a`.
