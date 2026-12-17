@@ -60,7 +60,7 @@ final class EvaluationContextTest extends TestCase {
 
 		$budget->assert_collection_size( FlowSchema::MAX_LIST_ELEMENTS, $path );
 
-		$this->expectExceptionObject( new EvaluationException( 'webhook_craft_operation_budget_exceeded', $path ) );
+		$this->expectExceptionObject( EvaluationException::at( 'webhook_craft_operation_budget_exceeded', $path ) );
 		$budget->consume( $path );
 	}
 

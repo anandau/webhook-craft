@@ -31,7 +31,15 @@ final class TypeString extends BuiltinTransformer {
 			'type',
 			self::text_scalars(),
 			array( ValueType::STRING ),
-			array( 'type' => 'object' )
+			array( 'type' => 'object' ),
+			false,
+			array(
+				array(
+					'input'      => '849.50',
+					'input_type' => 'decimal',
+					'output'     => '849.50',
+				),
+			)
 		);
 	}
 

@@ -9,11 +9,11 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Engine\Transform;
 
-use Exception;
 use Throwable;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\Path;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 use WPVibes\WebhookCraft\Domain\Registry\OptionSchema;
 use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationContext;
@@ -36,8 +36,6 @@ use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationException;
  */
 final class TransformPipeline {
 
-	private const ERROR_CODE_PATTERN = '/^webhook_craft_[a-z0-9_]+\z/';
-
 	/**
 	 * Constructor.
 	 *
@@ -57,7 +55,7 @@ final class TransformPipeline {
 	 */
 	public function apply( DataValue $value, DataValue $steps, Path $path, EvaluationContext $context ): DataValue {
 		if ( ValueType::LIST !== $steps->type() ) {
-			throw new EvaluationException( 'webhook_craft_invalid_type', $path );
+			EvaluationException::raise( 'webhook_craft_invalid_type', $path );
 		}
 
 		foreach ( $steps->list_items() as $index => $step ) {
@@ -80,14 +78,14 @@ final class TransformPipeline {
 		$context->budget()->consume( $path );
 
 		if ( ValueType::OBJECT !== $step->type() ) {
-			throw new EvaluationException( 'webhook_craft_invalid_type', $path );
+			EvaluationException::raise( 'webhook_craft_invalid_type', $path );
 		}
 
 		$id          = $step->object_get( 'id' );
 		$id_text     = $id->is_missing() ? null : $id->raw();
 		$transformer = is_string( $id_text ) ? $this->catalog->transformer( $id_text ) : null;
 		if ( null === $transformer ) {
-			throw new EvaluationException( 'webhook_craft_unknown_transformer', $path->with( 'id' ) );
+			EvaluationException::raise( 'webhook_craft_unknown_transformer', $path->with( 'id' ) );
 		}
 
 		$definition = $transformer->definition();
@@ -95,10 +93,8 @@ final class TransformPipeline {
 
 		try {
 			$transformer->validate_options( $options );
-		} catch ( Exception $e ) {
-			throw new EvaluationException( self::code( $e, 'webhook_craft_invalid_transform_options' ), $path->with( 'options' ) );
-		} catch ( Throwable ) {
-			throw new EvaluationException( 'webhook_craft_invalid_transform_options', $path->with( 'options' ) );
+		} catch ( Throwable $e ) {
+			EvaluationException::raise_from( $e, 'webhook_craft_invalid_transform_options', $path->with( 'options' ) );
 		}
 
 		if ( $value->is_missing() ) {
@@ -106,24 +102,51 @@ final class TransformPipeline {
 				return $value;
 			}
 		} elseif ( ! in_array( $value->type(), $definition->accepted_types(), true ) ) {
-			throw new EvaluationException( 'webhook_craft_transform_type_mismatch', $path );
+			EvaluationException::raise( 'webhook_craft_transform_type_mismatch', $path );
 		}
 
+		// Every failure is rebuilt here, at this step: the transformer's own exception (of any
+		// class, including EvaluationException) keeps nothing but a stable code.
 		try {
 			$output = $transformer->transform( $value, $options, $context->transform_context() );
-		} catch ( EvaluationException $e ) {
-			throw $e;
-		} catch ( Exception $e ) {
-			throw new EvaluationException( self::code( $e, 'webhook_craft_transform_failed' ), $path );
-		} catch ( Throwable ) {
-			throw new EvaluationException( 'webhook_craft_transform_failed', $path );
+		} catch ( Throwable $e ) {
+			EvaluationException::raise_from( $e, 'webhook_craft_transform_failed', $path );
 		}
 
 		if ( $output->is_missing() ? ! $definition->returns_missing() : ! in_array( $output->type(), $definition->output_types(), true ) ) {
-			throw new EvaluationException( 'webhook_craft_transform_output_invalid', $path );
+			EvaluationException::raise( 'webhook_craft_transform_output_invalid', $path );
 		}
 
+		self::check_text( $output, $path );
+
 		return $output;
+	}
+
+	/**
+	 * Checks that a string result is valid UTF-8 and within the body size limit, whatever
+	 * transformer produced it.
+	 *
+	 * @param DataValue $output Step output.
+	 * @param Path      $path   Step location.
+	 * @throws EvaluationException When the text is invalid or too large.
+	 */
+	private static function check_text( DataValue $output, Path $path ): void {
+		if ( $output->is_missing() ) {
+			return;
+		}
+
+		$text = $output->raw();
+		if ( ValueType::STRING !== $output->type() || ! is_string( $text ) ) {
+			return;
+		}
+
+		if ( strlen( $text ) > FlowSchema::MAX_BODY_BYTES ) {
+			EvaluationException::raise( 'webhook_craft_value_too_large', $path );
+		}
+
+		if ( 1 !== preg_match( '//u', $text ) ) {
+			EvaluationException::raise( 'webhook_craft_invalid_utf8', $path );
+		}
 	}
 
 	/**
@@ -141,12 +164,12 @@ final class TransformPipeline {
 		}
 
 		if ( ValueType::OBJECT !== $value->type() ) {
-			throw new EvaluationException( 'webhook_craft_invalid_type', $path );
+			EvaluationException::raise( 'webhook_craft_invalid_type', $path );
 		}
 
 		$errors = OptionSchema::validate( $schema, $value, $path, 1 );
 		if ( array() !== $errors ) {
-			throw new EvaluationException( $errors[0]->code, $path );
+			EvaluationException::raise( $errors[0]->code, $path );
 		}
 
 		$options = array();
@@ -155,15 +178,5 @@ final class TransformPipeline {
 		}
 
 		return $options;
-	}
-
-	/**
-	 * A safe error code from an exception.
-	 *
-	 * @param Exception $e        Exception.
-	 * @param string    $fallback Code when the message is not a stable code.
-	 */
-	private static function code( Exception $e, string $fallback ): string {
-		return 1 === preg_match( self::ERROR_CODE_PATTERN, $e->getMessage() ) ? $e->getMessage() : $fallback;
 	}
 }

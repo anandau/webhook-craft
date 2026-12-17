@@ -33,7 +33,12 @@ final class CollectionLast extends BuiltinTransformer {
 			ValueType::data_types(),
 			array( 'type' => 'object' ),
 			false,
-			array(),
+			array(
+				array(
+					'input'  => array( 'A', 'B', 'C' ),
+					'output' => 'C',
+				),
+			),
 			1,
 			true
 		);

@@ -33,7 +33,15 @@ final class TypeDecimal extends BuiltinTransformer {
 			'type',
 			array( ValueType::STRING, ValueType::INTEGER, ValueType::DECIMAL ),
 			array( ValueType::DECIMAL ),
-			array( 'type' => 'object' )
+			array( 'type' => 'object' ),
+			false,
+			array(
+				array(
+					'input'       => '849.50',
+					'output'      => '849.50',
+					'output_type' => 'decimal',
+				),
+			)
 		);
 	}
 

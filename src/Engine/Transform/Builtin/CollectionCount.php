@@ -30,7 +30,14 @@ final class CollectionCount extends BuiltinTransformer {
 			'collection',
 			array( ValueType::LIST ),
 			array( ValueType::INTEGER ),
-			array( 'type' => 'object' )
+			array( 'type' => 'object' ),
+			false,
+			array(
+				array(
+					'input'  => array( 'A', 'B', 'C' ),
+					'output' => 3,
+				),
+			)
 		);
 	}
 

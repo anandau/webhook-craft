@@ -143,12 +143,17 @@ abstract class BuiltinTransformer implements TransformerInterface {
 	 * The text of a string input.
 	 *
 	 * @param DataValue $input Input.
-	 * @throws TransformException When the input is not a string.
+	 * @throws TransformException When the input is not a string, or is larger than the body limit.
 	 */
 	final protected static function text( DataValue $input ): string {
 		$raw = $input->raw();
 		if ( ValueType::STRING !== $input->type() || ! is_string( $raw ) ) {
 			throw new TransformException( 'webhook_craft_transform_type_mismatch' );
+		}
+
+		// Bounds the work and any expansion (such as full case mapping) before it starts.
+		if ( strlen( $raw ) > FlowSchema::MAX_BODY_BYTES ) {
+			throw new TransformException( 'webhook_craft_value_too_large' );
 		}
 
 		return $raw;

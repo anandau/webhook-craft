@@ -32,7 +32,14 @@ final class TypeBoolean extends BuiltinTransformer {
 			'type',
 			array( ValueType::STRING, ValueType::BOOLEAN ),
 			array( ValueType::BOOLEAN ),
-			array( 'type' => 'object' )
+			array( 'type' => 'object' ),
+			false,
+			array(
+				array(
+					'input'  => 'true',
+					'output' => true,
+				),
+			)
 		);
 	}
 

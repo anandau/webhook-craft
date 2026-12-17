@@ -34,7 +34,14 @@ final class TypeInteger extends BuiltinTransformer {
 			'type',
 			array( ValueType::STRING, ValueType::INTEGER, ValueType::DECIMAL ),
 			array( ValueType::INTEGER ),
-			array( 'type' => 'object' )
+			array( 'type' => 'object' ),
+			false,
+			array(
+				array(
+					'input'  => '4',
+					'output' => 4,
+				),
+			)
 		);
 	}
 

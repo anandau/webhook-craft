@@ -53,9 +53,11 @@ final class NumberRound extends BuiltinTransformer {
 			false,
 			array(
 				array(
-					'input'   => '849.005',
-					'options' => array( 'scale' => 2 ),
-					'output'  => '849.01',
+					'input'       => '849.005',
+					'input_type'  => 'decimal',
+					'options'     => array( 'scale' => 2 ),
+					'output'      => '849.01',
+					'output_type' => 'decimal',
 				),
 			)
 		);

@@ -44,35 +44,38 @@ final class TemplateInterpolator {
 	 */
 	public static function render( string $template, Closure $resolve, Path $path ): DataValue {
 		if ( 1 !== preg_match( '//u', $template ) ) {
-			throw new EvaluationException( 'webhook_craft_invalid_utf8', $path );
+			EvaluationException::raise( 'webhook_craft_invalid_utf8', $path );
 		}
 
 		if ( preg_match_all( '/./su', $template ) > FlowSchema::MAX_TEMPLATE_CHARACTERS ) {
-			throw new EvaluationException( 'webhook_craft_template_too_long', $path );
+			EvaluationException::raise( 'webhook_craft_template_too_long', $path );
 		}
 
 		try {
 			$segments = TemplateParser::parse( $template );
 		} catch ( InvalidArgumentException $e ) {
-			throw new EvaluationException( $e->getMessage(), $path );
+			EvaluationException::raise_from( $e, 'webhook_craft_invalid_template', $path );
 		}
 
 		$output = '';
 		foreach ( $segments as $segment ) {
-			if ( TemplateParser::REFERENCE !== $segment['type'] ) {
-				$output .= $segment['value'];
-				continue;
+			if ( TemplateParser::REFERENCE === $segment['type'] ) {
+				$value = $resolve( $segment['value'], $path );
+				if ( $value->is_missing() ) {
+					return DataValue::missing();
+				}
+
+				$text = self::text( $value, $path );
+			} else {
+				$text = $segment['value'];
 			}
 
-			$value = $resolve( $segment['value'], $path );
-			if ( $value->is_missing() ) {
-				return DataValue::missing();
+			// Measured before appending, so the result never grows past the limit.
+			if ( strlen( $text ) > FlowSchema::MAX_BODY_BYTES - strlen( $output ) ) {
+				EvaluationException::raise( 'webhook_craft_value_too_large', $path );
 			}
 
-			$output .= self::text( $value, $path );
-			if ( strlen( $output ) > FlowSchema::MAX_BODY_BYTES ) {
-				throw new EvaluationException( 'webhook_craft_value_too_large', $path );
-			}
+			$output .= $text;
 		}
 
 		return DataValue::string( $output );
@@ -90,7 +93,7 @@ final class TemplateInterpolator {
 		$raw  = $value->raw();
 
 		if ( ValueType::NULL === $type ) {
-			throw new EvaluationException( 'webhook_craft_template_reference_null', $path );
+			EvaluationException::raise( 'webhook_craft_template_reference_null', $path );
 		}
 
 		if ( is_bool( $raw ) ) {
@@ -102,9 +105,14 @@ final class TemplateInterpolator {
 		}
 
 		if ( is_string( $raw ) && ValueType::JSON_NUMBER !== $type ) {
+			// Values come from providers and transforms; never write malformed text.
+			if ( 1 !== preg_match( '//u', $raw ) ) {
+				EvaluationException::raise( 'webhook_craft_invalid_utf8', $path );
+			}
+
 			return $raw;
 		}
 
-		throw new EvaluationException( 'webhook_craft_template_reference_not_scalar', $path );
+		EvaluationException::raise( 'webhook_craft_template_reference_not_scalar', $path );
 	}
 }

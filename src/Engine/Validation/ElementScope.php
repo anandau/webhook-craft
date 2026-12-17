@@ -24,10 +24,12 @@ final class ElementScope {
 	 *
 	 * @param list<ValueType>|null       $element_types Possible element types, or null when unknown.
 	 * @param list<FieldDefinition>|null $item_schema   Element fields, or null when not declared.
+	 * @param bool                       $json_number   Whether an element may be or contain an output-only `json_number`.
 	 */
 	public function __construct(
 		public readonly ?array $element_types,
-		public readonly ?array $item_schema
+		public readonly ?array $item_schema,
+		public readonly bool $json_number = false
 	) {
 	}
 

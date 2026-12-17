@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace WPVibes\WebhookCraft\Engine\Condition;
 
 use Closure;
-use Exception;
 use Throwable;
 use WPVibes\WebhookCraft\Domain\Contracts\ConditionOperatorInterface;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
@@ -45,7 +44,6 @@ use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationException;
  */
 final class ConditionEvaluator {
 
-	private const ERROR_CODE_PATTERN = '/^webhook_craft_[a-z0-9_]+\z/';
 
 	/**
 	 * Constructor.
@@ -68,7 +66,7 @@ final class ConditionEvaluator {
 	 */
 	public function evaluate( DataValue $group, Path $path, Closure $operands, EvaluationContext $context ): bool {
 		if ( ValueType::OBJECT !== $group->type() ) {
-			throw new EvaluationException( 'webhook_craft_invalid_type', $path );
+			EvaluationException::raise( 'webhook_craft_invalid_type', $path );
 		}
 
 		$kind = $group->object_get( 'kind' );
@@ -78,18 +76,18 @@ final class ConditionEvaluator {
 		}
 
 		if ( 'group' !== $kind ) {
-			throw new EvaluationException( 'webhook_craft_invalid_condition', $path );
+			EvaluationException::raise( 'webhook_craft_invalid_condition', $path );
 		}
 
 		$mode     = $group->object_get( 'mode' );
 		$children = $group->object_get( 'children' );
 		$mode_raw = $mode->is_missing() ? null : $mode->raw();
 		if ( ( 'all' !== $mode_raw && 'any' !== $mode_raw ) || $children->is_missing() || ValueType::LIST !== $children->type() ) {
-			throw new EvaluationException( 'webhook_craft_invalid_condition', $path );
+			EvaluationException::raise( 'webhook_craft_invalid_condition', $path );
 		}
 
 		if ( array() === $children->list_items() ) {
-			throw new EvaluationException( 'webhook_craft_empty_group', $path );
+			EvaluationException::raise( 'webhook_craft_empty_group', $path );
 		}
 
 		$context->budget()->enter( $path );
@@ -125,14 +123,14 @@ final class ConditionEvaluator {
 		$operator_id = $operator_id->is_missing() ? null : $operator_id->raw();
 		$operator    = is_string( $operator_id ) ? $this->catalog->operator( $operator_id ) : null;
 		if ( null === $operator ) {
-			throw new EvaluationException( 'webhook_craft_unknown_operator', $path->with( 'operator' ) );
+			EvaluationException::raise( 'webhook_craft_unknown_operator', $path->with( 'operator' ) );
 		}
 
 		$definition = $operator->definition();
 		$left_node  = $rule->object_get( 'left' );
 		$right_node = $rule->object_get( 'right' );
 		if ( $left_node->is_missing() || $definition->requires_right() === $right_node->is_missing() ) {
-			throw new EvaluationException( 'webhook_craft_invalid_condition', $path );
+			EvaluationException::raise( 'webhook_craft_invalid_condition', $path );
 		}
 
 		$left = $operands( $left_node, $path->with( 'left' ) );
@@ -152,11 +150,8 @@ final class ConditionEvaluator {
 
 		try {
 			return $operator->evaluate( $left, $right );
-		} catch ( Exception $e ) {
-			$code = 1 === preg_match( self::ERROR_CODE_PATTERN, $e->getMessage() ) ? $e->getMessage() : 'webhook_craft_operator_failed';
-			throw new EvaluationException( $code, $path );
-		} catch ( Throwable ) {
-			throw new EvaluationException( 'webhook_craft_operator_failed', $path );
+		} catch ( Throwable $e ) {
+			EvaluationException::raise_from( $e, 'webhook_craft_operator_failed', $path );
 		}
 	}
 
@@ -173,7 +168,7 @@ final class ConditionEvaluator {
 		$definition = $operator->definition();
 
 		if ( ! in_array( $left->type(), $definition->left_types(), true ) ) {
-			throw new EvaluationException( 'webhook_craft_operand_type_mismatch', $path->with( 'left' ) );
+			EvaluationException::raise( 'webhook_craft_operand_type_mismatch', $path->with( 'left' ) );
 		}
 
 		if ( null === $right ) {
@@ -181,14 +176,14 @@ final class ConditionEvaluator {
 		}
 
 		if ( ! in_array( $right->type(), $definition->right_types(), true ) ) {
-			throw new EvaluationException( 'webhook_craft_operand_type_mismatch', $path->with( 'right' ) );
+			EvaluationException::raise( 'webhook_craft_operand_type_mismatch', $path->with( 'right' ) );
 		}
 
 		if ( OperandRelation::SAME_TYPE === $definition->relation()
 			&& $left->type() !== $right->type()
 			&& ValueType::NULL !== $left->type()
 			&& ValueType::NULL !== $right->type() ) {
-			throw new EvaluationException( 'webhook_craft_operands_incompatible', $path );
+			EvaluationException::raise( 'webhook_craft_operands_incompatible', $path );
 		}
 	}
 }

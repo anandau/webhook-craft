@@ -54,7 +54,11 @@ final class TextTrim extends BuiltinTransformer {
 	 * @throws TransformException When the input is not valid UTF-8.
 	 */
 	public function transform( DataValue $input, array $options, TransformContext $context ): DataValue {
-		$trimmed = preg_replace( '/^[' . self::WHITESPACE . ']+|[' . self::WHITESPACE . ']+\z/u', '', self::text( $input ) );
+		// Linear time: the leading run is anchored, and a trailing run is only tried where a
+		// whitespace run starts (the lookbehind), so an internal run is scanned once rather
+		// than once per character (which would be quadratic).
+		$whitespace = '[' . self::WHITESPACE . ']';
+		$trimmed    = preg_replace( '/^' . $whitespace . '++|(?<!' . $whitespace . ')' . $whitespace . '++\z/u', '', self::text( $input ) );
 		if ( null === $trimmed ) {
 			throw new TransformException( 'webhook_craft_invalid_utf8' );
 		}

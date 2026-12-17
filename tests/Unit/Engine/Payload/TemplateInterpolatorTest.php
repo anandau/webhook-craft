@@ -12,6 +12,7 @@ namespace WPVibes\WebhookCraft\Tests\Unit\Engine\Payload;
 use PHPUnit\Framework\TestCase;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\Path;
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationException;
 use WPVibes\WebhookCraft\Engine\Payload\TemplateInterpolator;
 
@@ -113,5 +114,21 @@ final class TemplateInterpolatorTest extends TestCase {
 
 		$big = array( 'order.a' => DataValue::string( str_repeat( 'y', 300000 ) ) );
 		self::assertSame( 'webhook_craft_value_too_large@/payload/template', $this->failure( '{{order.a}}{{order.a}}', $big ) );
+	}
+
+	public function test_the_body_limit_covers_literal_text_and_every_value(): void {
+		$limit = FlowSchema::MAX_BODY_BYTES;
+		$exact = array( 'order.a' => DataValue::string( str_repeat( 'y', $limit ) ) );
+		$short = array( 'order.a' => DataValue::string( str_repeat( 'y', $limit - 1 ) ) );
+		$over  = array( 'order.a' => DataValue::string( str_repeat( 'y', $limit + 1 ) ) );
+
+		self::assertSame( str_repeat( 'y', $limit ), $this->render( '{{order.a}}', $exact )->raw(), 'The limit itself is allowed.' );
+		self::assertSame( str_repeat( 'y', $limit - 1 ) . '!', $this->render( '{{order.a}}!', $short )->raw() );
+		self::assertSame( 'webhook_craft_value_too_large@/payload/template', $this->failure( '{{order.a}}!', $exact ), 'A trailing literal cannot pass the limit.' );
+		self::assertSame( 'webhook_craft_value_too_large@/payload/template', $this->failure( '{{order.a}}', $over ) );
+	}
+
+	public function test_resolved_text_must_be_valid_utf8(): void {
+		self::assertSame( 'webhook_craft_invalid_utf8@/payload/template', $this->failure( 'x {{order.a}}', array( 'order.a' => DataValue::string( "Jodhpur\xFF" ) ) ) );
 	}
 }

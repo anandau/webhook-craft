@@ -18,6 +18,7 @@ use TypeError;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\Path;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 use WPVibes\WebhookCraft\Domain\Registry\TransformerDefinition;
 use WPVibes\WebhookCraft\Domain\Transform\TransformException;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationBudget;
@@ -143,6 +144,26 @@ final class TransformPipelineTest extends TestCase {
 		self::assertSame( 'webhook_craft_transform_failed@/payload/transforms/0', self::failure( array( $leaky ), '[{"id":"test.leaky","options":{}}]', DataValue::string( 'a' ) ) );
 		self::assertSame( 'webhook_craft_transform_failed@/payload/transforms/0', self::failure( array( $broken ), '[{"id":"test.broken","options":{}}]', DataValue::string( 'a' ) ) );
 		self::assertSame( 'webhook_craft_looks_like_a_code@/payload/transforms/0', self::failure( array( $logic ), '[{"id":"test.logic","options":{}}]', DataValue::string( 'a' ) ) );
+	}
+
+	public function test_evaluation_exceptions_from_a_transformer_are_rebuilt_at_the_step(): void {
+		$elsewhere = EvaluationException::at( 'webhook_craft_custom_failure', Path::root()->with( 'synthetic' ) );
+		$generic   = EvaluationException::at( 'secret 9876543210', Path::root()->with( 'synthetic' ) );
+		$relocated = self::scripted( 'test.relocated', static fn (): DataValue => throw $elsewhere );
+		$uncoded   = self::scripted( 'test.uncoded', static fn (): DataValue => throw $generic );
+
+		self::assertSame( 'webhook_craft_custom_failure@/payload/transforms/0', self::failure( array( $relocated ), '[{"id":"test.relocated","options":{}}]', DataValue::string( 'a' ) ), 'The step location wins.' );
+		self::assertSame( 'webhook_craft_evaluation_failed@/payload/transforms/0', self::failure( array( $uncoded ), '[{"id":"test.uncoded","options":{}}]', DataValue::string( 'a' ) ), 'A non-code message never survives.' );
+	}
+
+	public function test_string_outputs_are_checked_for_utf8_and_size(): void {
+		$malformed = self::scripted( 'test.malformed', static fn (): DataValue => DataValue::string( "Jodhpur\xC3" ) );
+		$oversized = self::scripted( 'test.oversized', static fn (): DataValue => DataValue::string( str_repeat( 'x', FlowSchema::MAX_BODY_BYTES + 1 ) ) );
+		$at_limit  = self::scripted( 'test.at_limit', static fn (): DataValue => DataValue::string( str_repeat( 'x', FlowSchema::MAX_BODY_BYTES ) ) );
+
+		self::assertSame( 'webhook_craft_invalid_utf8@/payload/transforms/0', self::failure( array( $malformed ), '[{"id":"test.malformed","options":{}}]', DataValue::string( 'a' ) ) );
+		self::assertSame( 'webhook_craft_value_too_large@/payload/transforms/0', self::failure( array( $oversized ), '[{"id":"test.oversized","options":{}}]', DataValue::string( 'a' ) ) );
+		self::assertSame( str_repeat( 'x', FlowSchema::MAX_BODY_BYTES ), self::apply( array( $at_limit ), '[{"id":"test.at_limit","options":{}}]', DataValue::string( 'a' ) )->raw(), 'The limit itself is allowed.' );
 	}
 
 	public function test_each_step_consumes_the_shared_budget(): void {

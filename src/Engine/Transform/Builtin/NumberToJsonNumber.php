@@ -32,7 +32,16 @@ final class NumberToJsonNumber extends BuiltinTransformer {
 			'number',
 			array( ValueType::DECIMAL, ValueType::INTEGER ),
 			array( ValueType::JSON_NUMBER ),
-			array( 'type' => 'object' )
+			array( 'type' => 'object' ),
+			false,
+			array(
+				array(
+					'input'       => '849.50',
+					'input_type'  => 'decimal',
+					'output'      => '849.50',
+					'output_type' => 'json_number',
+				),
+			)
 		);
 	}
 
