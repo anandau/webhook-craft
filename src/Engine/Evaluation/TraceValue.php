@@ -16,13 +16,14 @@ use WPVibes\WebhookCraft\Domain\Data\ValueType;
 /**
  * Describes a node's final value for the trace, redacted by default (ADR-0014, decision D8).
  *
- * - Every value is described by its type and sensitivity. Lists and objects add their size.
+ * - Every value is described by its type and sensitivity, including `missing`. Lists and
+ *   objects add their size.
  * - A scalar of standard sensitivity adds a preview: its text, cut to PREVIEW_CHARACTERS code
  *   points with a trailing `…`.
  * - A personal value is never previewed: it is marked `redacted`. Revealing it needs a
  *   capability and an explicit request, which later phases add outside the engine.
  * - Intermediate transform results are never described with a value; the pipeline records
- *   only their type.
+ *   only their type and sensitivity.
  */
 final class TraceValue {
 
@@ -37,7 +38,10 @@ final class TraceValue {
 	 */
 	public static function describe( DataValue $value, Sensitivity $sensitivity ): array {
 		if ( $value->is_missing() ) {
-			return array( 'type' => 'missing' );
+			return array(
+				'type'        => 'missing',
+				'sensitivity' => $sensitivity->value,
+			);
 		}
 
 		$type       = $value->type();

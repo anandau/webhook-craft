@@ -100,7 +100,10 @@ final class NodeCompiler {
 	 * @throws EvaluationException When evaluation fails.
 	 */
 	public function condition( DataValue $group, Path $path ): bool {
-		return $this->conditions->evaluate( $group, $path, $this->operands( Scope::root() ), $this->context );
+		// Flow conditions decide whether a payload exists, not what it contains.
+		$ignored = Sensitivity::STANDARD;
+
+		return $this->conditions->evaluate( $group, $path, $this->operands( Scope::root(), $ignored ), $this->context );
 	}
 
 	/**
@@ -156,17 +159,34 @@ final class NodeCompiler {
 			};
 
 			$transforms = $node->object_get( 'transforms' );
-			if ( ! $transforms->is_missing() ) {
-				// Any transform drops the declared element type and schema (ADR-0012).
-				$output = $this->pipeline->apply( $result->value, $transforms, $path->with( 'transforms' ), $this->context );
+			if ( ! $transforms->is_missing() && array() !== self::items( $transforms, $path->with( 'transforms' ) ) ) {
+				// Any executed step drops the declared element type and schema (ADR-0012); an
+				// empty chain keeps them, as the validator infers. Sensitivity is kept.
+				$output = $this->pipeline->apply( $result->value, $transforms, $path->with( 'transforms' ), $this->context, $result->sensitivity );
 				$result = new NodeResult( $output, $result->sensitivity );
 			}
 
-			$result = $this->missing_policy( $node, $path, $result, $object_entry, $operand );
+			$final = $this->missing_policy( $node, $path, $result, $object_entry, $operand );
 
-			$this->trace( $path, $scope, 'node.evaluated', $result, array( 'kind' => $kind ) );
+			if ( null === $final ) {
+				$this->trace(
+					$path,
+					$scope,
+					'node.evaluated',
+					null,
+					array(
+						'kind'        => $kind,
+						'type'        => 'omitted',
+						'sensitivity' => $result->sensitivity->value,
+					)
+				);
 
-			return $result;
+				return null;
+			}
+
+			$this->trace( $path, $scope, 'node.evaluated', $final, array( 'kind' => $kind ) );
+
+			return $final;
 		} finally {
 			$budget->leave();
 		}
@@ -214,6 +234,12 @@ final class NodeCompiler {
 			},
 			$path
 		);
+
+		// New text counts against the evaluation's data budget before it is kept (ADR-0014).
+		$raw = $value->is_missing() ? null : $value->raw();
+		if ( is_string( $raw ) ) {
+			$this->context->budget()->charge_bytes( strlen( $raw ), $path );
+		}
 
 		return new NodeResult( $value, $sensitivity );
 	}
@@ -279,10 +305,13 @@ final class NodeCompiler {
 	 * @throws EvaluationException When the source or a body fails.
 	 */
 	private function map( DataValue $node, Path $path, Scope $scope ): NodeResult {
-		$source      = $this->source( $node, $path, $scope );
-		$body        = self::member( $node, 'body', $path );
-		$built       = array();
-		$sensitivity = Sensitivity::STANDARD;
+		$source = $this->source( $node, $path, $scope );
+		$body   = self::member( $node, 'body', $path );
+		$built  = array();
+
+		// A mapped value is derived from its source: it keeps the source's sensitivity even
+		// when the body reads only `index` (ADR-0012 amendment D).
+		$sensitivity = $source->sensitivity;
 
 		foreach ( $source->value->list_items() as $index => $element ) {
 			$value       = $this->present( $body, $path->with( 'body' ), self::element( $source, $element, $index ), false );
@@ -309,9 +338,13 @@ final class NodeCompiler {
 		$elements  = $source->value->list_items();
 		$kept      = array();
 
+		// Which elements are kept reveals the data the condition compared, so the result is as
+		// sensitive as the source and every operand evaluated for this filter.
+		$sensitivity = $source->sensitivity;
+
 		foreach ( $elements as $index => $element ) {
-			$element_scope = self::element( $source, $element, $index );
-			if ( $this->conditions->evaluate( $condition, $path->with( 'condition' ), $this->operands( $element_scope ), $this->context ) ) {
+			$operands = $this->operands( self::element( $source, $element, $index ), $sensitivity );
+			if ( $this->conditions->evaluate( $condition, $path->with( 'condition' ), $operands, $this->context ) ) {
 				$kept[] = $element;
 			}
 		}
@@ -319,7 +352,7 @@ final class NodeCompiler {
 		$this->trace_collection( $path, $scope, 'filter', count( $elements ), count( $kept ) );
 
 		// A filter keeps the source's element declaration (ADR-0012).
-		return $source->with_value( self::list_value( $kept, $path ) );
+		return new NodeResult( self::list_value( $kept, $path ), $sensitivity, $source->item_type, $source->item_schema );
 	}
 
 	/**
@@ -357,13 +390,20 @@ final class NodeCompiler {
 	}
 
 	/**
-	 * The operand evaluator handed to the condition evaluator for a scope.
+	 * The operand evaluator handed to the condition evaluator for a scope. It raises
+	 * `$sensitivity` to that of every operand it evaluates.
 	 *
-	 * @param Scope $scope Scope.
+	 * @param Scope       $scope       Scope.
+	 * @param Sensitivity $sensitivity Highest operand sensitivity, updated.
 	 * @return \Closure(DataValue, Path): DataValue
 	 */
-	private function operands( Scope $scope ): \Closure {
-		return fn ( DataValue $node, Path $path ): DataValue => $this->present( $node, $path, $scope, true )->value;
+	private function operands( Scope $scope, Sensitivity &$sensitivity ): \Closure {
+		return function ( DataValue $node, Path $path ) use ( $scope, &$sensitivity ): DataValue {
+			$operand     = $this->present( $node, $path, $scope, true );
+			$sensitivity = Sensitivity::highest( $sensitivity, $operand->sensitivity );
+
+			return $operand->value;
+		};
 	}
 
 	/**
@@ -394,13 +434,24 @@ final class NodeCompiler {
 			$policy = self::text_member( $node, 'on_missing', $path );
 		}
 
-		$this->trace( $path, null, 'missing.policy', null, array( 'policy' => $policy ) );
+		$this->trace(
+			$path,
+			null,
+			'missing.policy',
+			null,
+			array(
+				'policy'      => $policy,
+				'sensitivity' => $result->sensitivity->value,
+			)
+		);
 
+		// A fallback is a literal: it carries no element declaration of the absent value
+		// (ADR-0012 amendment G), but keeps the node's sensitivity.
 		return match ( $policy ) {
 			'error'   => EvaluationException::raise( 'webhook_craft_value_missing', $path ),
-			'null'    => $result->with_value( DataValue::null() ),
+			'null'    => new NodeResult( DataValue::null(), $result->sensitivity ),
 			'omit'    => $object_entry ? null : EvaluationException::raise( 'webhook_craft_omit_outside_object_entry', $path->with( 'on_missing' ) ),
-			'default' => $result->with_value( self::member( $node, 'default_value', $path ) ),
+			'default' => new NodeResult( self::member( $node, 'default_value', $path ), $result->sensitivity ),
 			default   => EvaluationException::raise( 'webhook_craft_invalid_value', $path->with( 'on_missing' ) ),
 		};
 	}

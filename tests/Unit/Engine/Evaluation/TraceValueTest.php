@@ -76,7 +76,13 @@ final class TraceValueTest extends TestCase {
 		self::assertSame( 0, TraceValue::describe( DataValue::object_of( array() ), Sensitivity::PERSONAL )['count'] );
 	}
 
-	public function test_missing_has_no_sensitivity_or_value(): void {
-		self::assertSame( array( 'type' => 'missing' ), TraceValue::describe( DataValue::missing(), Sensitivity::PERSONAL ) );
+	public function test_missing_keeps_its_sensitivity_and_has_no_value(): void {
+		self::assertSame(
+			array(
+				'type'        => 'missing',
+				'sensitivity' => 'personal',
+			),
+			TraceValue::describe( DataValue::missing(), Sensitivity::PERSONAL )
+		);
 	}
 }

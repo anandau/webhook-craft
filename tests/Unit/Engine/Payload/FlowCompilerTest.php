@@ -184,7 +184,7 @@ final class FlowCompilerTest extends TestCase {
 		self::assertContains( '/conditions/children/1 condition.rule {"operator":"equals","result":true}', $steps );
 		self::assertContains( '/conditions/children/2 condition.skipped []', $steps );
 		self::assertContains( '/conditions condition.group {"mode":"any","result":true}', $steps );
-		self::assertContains( '/payload/entries/2/value missing.policy {"policy":"omit"}', $steps );
+		self::assertContains( '/payload/entries/2/value missing.policy {"policy":"omit","sensitivity":"personal"}', $steps );
 		self::assertArrayNotHasKey( 'order.billing.email', $catalog->providers['order']->calls, 'A short-circuited rule is never evaluated.' );
 	}
 

@@ -15,8 +15,9 @@ use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 
 /**
  * Shared resource budget for one evaluation (ARCHITECTURE.md §7.2): operations, recursion
- * depth and collection size. Nested iteration shares the same budget. Exceeding a limit is
- * a typed error, never a partial result.
+ * depth, collection size and the bytes of text the evaluation creates (templates and
+ * transform results, ADR-0014). Nested iteration shares the same budget. Exceeding a limit
+ * is a typed error, never a partial result.
  */
 final class EvaluationBudget {
 
@@ -35,19 +36,28 @@ final class EvaluationBudget {
 	private int $depth = 0;
 
 	/**
+	 * Bytes of created text charged so far.
+	 *
+	 * @var int
+	 */
+	private int $data_bytes = 0;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param int $max_operations          Maximum operations per evaluation.
 	 * @param int $max_depth               Maximum recursion depth.
 	 * @param int $max_collection_elements Maximum elements per iterated collection.
+	 * @param int $max_data_bytes          Maximum bytes of text created per evaluation.
 	 * @throws InvalidArgumentException When a limit is not positive.
 	 */
 	public function __construct(
 		private readonly int $max_operations = FlowSchema::MAX_EVALUATION_OPS,
 		private readonly int $max_depth = FlowSchema::MAX_EVALUATION_DEPTH,
-		private readonly int $max_collection_elements = FlowSchema::MAX_LIST_ELEMENTS
+		private readonly int $max_collection_elements = FlowSchema::MAX_LIST_ELEMENTS,
+		private readonly int $max_data_bytes = FlowSchema::MAX_EVALUATION_DATA_BYTES
 	) {
-		if ( $max_operations < 1 || $max_depth < 1 || $max_collection_elements < 1 ) {
+		if ( $max_operations < 1 || $max_depth < 1 || $max_collection_elements < 1 || $max_data_bytes < 1 ) {
 			throw new InvalidArgumentException( 'webhook_craft_invalid_budget' );
 		}
 	}
@@ -100,6 +110,29 @@ final class EvaluationBudget {
 		if ( $size > $this->max_collection_elements ) {
 			EvaluationException::raise( 'webhook_craft_collection_too_large', $path );
 		}
+	}
+
+	/**
+	 * Charges bytes of newly created text. Called before the text is kept, so an evaluation
+	 * stops before it retains more than the limit, wherever the text ends up.
+	 *
+	 * @param int  $bytes Bytes created.
+	 * @param Path $path  Location, for errors.
+	 * @throws EvaluationException When the data budget is exhausted.
+	 */
+	public function charge_bytes( int $bytes, Path $path ): void {
+		$this->data_bytes += max( 0, $bytes );
+
+		if ( $this->data_bytes > $this->max_data_bytes ) {
+			EvaluationException::raise( 'webhook_craft_data_budget_exceeded', $path );
+		}
+	}
+
+	/**
+	 * Bytes of created text charged so far.
+	 */
+	public function data_bytes_used(): int {
+		return $this->data_bytes;
 	}
 
 	/**

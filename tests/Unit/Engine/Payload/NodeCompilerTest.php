@@ -14,6 +14,9 @@ use PHPUnit\Framework\TestCase;
 use stdClass;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\ResolutionContext;
+use WPVibes\WebhookCraft\Domain\Data\Sensitivity;
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
+use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationBudget;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationContext;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationException;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationTrace;
@@ -54,11 +57,12 @@ final class NodeCompilerTest extends TestCase {
 	 * @param stdClass                 $flow      Flow.
 	 * @param array<string, DataValue> $overrides Replacement field values.
 	 * @param EvaluationTrace|null     $trace     Trace collector.
+	 * @param EvaluationBudget|null    $budget    Budget; the default limits when null.
 	 */
-	private static function compile( stdClass $flow, array $overrides = array(), ?EvaluationTrace $trace = null ): CompilationResult {
+	private static function compile( stdClass $flow, array $overrides = array(), ?EvaluationTrace $trace = null, ?EvaluationBudget $budget = null ): CompilationResult {
 		$json       = json_encode( $flow, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR );
 		$definition = StrictJsonDecoder::for_configuration()->decode( $json );
-		$context    = EvaluationContext::create( new FixedClock(), 'en_IN', new DateTimeZone( 'Asia/Kolkata' ), $trace );
+		$context    = new EvaluationContext( new FixedClock(), 'en_IN', new DateTimeZone( 'Asia/Kolkata' ), $budget ?? new EvaluationBudget(), $trace );
 
 		return ( new FlowCompiler( PilotCatalog::runtime( $overrides )->catalog ) )->compile( $definition, new ResolutionContext( PilotCatalog::order_event() ), $context );
 	}
@@ -78,10 +82,11 @@ final class NodeCompilerTest extends TestCase {
 	 *
 	 * @param stdClass                 $flow      Flow.
 	 * @param array<string, DataValue> $overrides Replacement field values.
+	 * @param EvaluationBudget|null    $budget    Budget; the default limits when null.
 	 */
-	private static function failure( stdClass $flow, array $overrides = array() ): string {
+	private static function failure( stdClass $flow, array $overrides = array(), ?EvaluationBudget $budget = null ): string {
 		try {
-			self::compile( $flow, $overrides );
+			self::compile( $flow, $overrides, null, $budget );
 		} catch ( EvaluationException $e ) {
 			return $e->getMessage() . '@' . $e->pointer;
 		}
@@ -477,5 +482,206 @@ final class NodeCompilerTest extends TestCase {
 			JsonSerializer::for_payloads()->serialize( self::compile( $flow, array(), $second )->payload() )
 		);
 		self::assertSame( $first->entries(), $second->entries() );
+	}
+
+	/**
+	 * A transform step.
+	 *
+	 * @param string               $id      Transformer ID.
+	 * @param array<string, mixed> $options Options.
+	 */
+	private static function step( string $id, array $options = array() ): stdClass {
+		return (object) array(
+			'id'      => $id,
+			'options' => (object) $options,
+		);
+	}
+
+	/**
+	 * Trace entries as `pointer step attributes-json` lines.
+	 *
+	 * @param EvaluationTrace $trace Trace.
+	 * @return list<string>
+	 */
+	private static function lines( EvaluationTrace $trace ): array {
+		$lines = array();
+		foreach ( $trace->entries() as $entry ) {
+			$lines[] = $entry['pointer'] . ' ' . $entry['step'] . ' ' . json_encode( $entry['attributes'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR );
+		}
+
+		return $lines;
+	}
+
+	public function test_values_derived_from_personal_data_stay_personal(): void {
+		// Which label survives the filter reveals the customer's name.
+		$matching = self::node(
+			'filter',
+			array(
+				'source'    => self::literal( array( 'ramesh sharma', 'someone else' ) ),
+				'condition' => self::rule_group( self::field( 'order.billing.full_name' ), 'equals', self::field( 'item' ) ),
+			)
+		);
+
+		$first             = clone $matching;
+		$first->transforms = array( self::step( 'collection.first' ) );
+
+		$trace  = new EvaluationTrace();
+		$result = self::compile( self::flow( $first ), array(), $trace );
+
+		self::assertSame( '"ramesh sharma"', JsonSerializer::for_payloads()->serialize( $result->payload() ) );
+		self::assertSame( Sensitivity::PERSONAL, $result->sensitivity );
+		self::assertContains( '/payload node.evaluated {"kind":"filter","type":"string","sensitivity":"personal","redacted":true}', self::lines( $trace ), 'A derived personal scalar is never previewed.' );
+
+		// A map over personal data is personal, even when its body reads only the index.
+		$indexes = self::node(
+			'map',
+			array(
+				'source'     => $matching,
+				'body'       => self::field( 'index' ),
+				'transforms' => array( self::step( 'collection.count' ) ),
+			)
+		);
+
+		$trace  = new EvaluationTrace();
+		$result = self::compile( self::flow( $indexes ), array(), $trace );
+
+		self::assertSame( '1', JsonSerializer::for_payloads()->serialize( $result->payload() ) );
+		self::assertSame( Sensitivity::PERSONAL, $result->sensitivity );
+		self::assertContains( '/payload node.evaluated {"kind":"map","type":"integer","sensitivity":"personal","redacted":true}', self::lines( $trace ) );
+
+		// A filter whose condition reads only standard data stays standard.
+		$standard = self::node(
+			'filter',
+			array(
+				'source'    => self::literal( array( 'INR', 'USD' ) ),
+				'condition' => self::rule_group( self::field( 'order.currency' ), 'equals', self::field( 'item' ) ),
+			)
+		);
+		self::assertSame( Sensitivity::STANDARD, self::compile( self::flow( $standard ) )->sensitivity );
+	}
+
+	public function test_an_empty_transform_chain_keeps_the_element_declaration(): void {
+		$items = static fn ( array $extra ): stdClass => self::field( 'order.items', $extra );
+
+		foreach ( array( array(), array( 'transforms' => array() ) ) as $extra ) {
+			$names = self::node(
+				'map',
+				array(
+					'source' => $items( $extra ),
+					'body'   => self::field( 'item.name' ),
+				)
+			);
+			self::assertSame( '["Ker Sangri Pickle","Lahsun Chutney"]', self::body( $names ) );
+
+			$with_sku = self::node(
+				'map',
+				array(
+					'source' => self::node(
+						'filter',
+						array(
+							'source'    => $items( $extra ),
+							'condition' => self::rule_group( self::field( 'item.sku' ), 'is_null' ),
+						)
+					),
+					'body'   => self::field( 'item.name' ),
+				)
+			);
+			self::assertSame( '["Lahsun Chutney"]', self::body( $with_sku ) );
+		}
+
+		// An executed step drops the declaration, so `item.name` is rejected before compiling.
+		$stepped = self::node(
+			'map',
+			array(
+				'source' => $items( array( 'transforms' => array( self::step( 'text.default', array( 'value' => array() ) ) ) ) ),
+				'body'   => self::field( 'item.name' ),
+			)
+		);
+		self::assertSame( 'webhook_craft_definition_invalid@', self::failure( self::flow( $stepped ) ) );
+	}
+
+	public function test_a_fallback_list_carries_no_declaration_of_the_absent_field(): void {
+		$mapped = static fn ( string $ref ): stdClass => self::node(
+			'map',
+			array(
+				'source' => self::field(
+					$ref,
+					array(
+						'on_missing'    => 'default',
+						'default_value' => array( 1 ),
+					)
+				),
+				'body'   => self::field( 'item' ),
+			)
+		);
+
+		self::assertSame( '[1]', self::body( $mapped( 'order.coupons' ), array( 'order.coupons' => DataValue::missing() ) ), 'A string list field, integer fallback.' );
+		self::assertSame( '[1]', self::body( $mapped( 'order.items' ), array( 'order.items' => DataValue::missing() ) ), 'An object list field, integer fallback.' );
+		self::assertSame( '["C"]', self::body( $mapped( 'order.coupons' ), array( 'order.coupons' => DataValue::list_of( array( DataValue::string( 'C' ) ) ) ) ), 'A present field keeps its own elements.' );
+	}
+
+	public function test_created_text_is_charged_to_the_data_budget(): void {
+		$labels = self::node(
+			'map',
+			array(
+				'source' => self::field( 'order.items' ),
+				'body'   => self::node( 'template', array( 'template' => '{{item.name}}-{{index}}' ) ),
+			)
+		);
+
+		// The two labels are 19 and 16 bytes long, 35 in all.
+		$budget = static fn ( int $bytes ): EvaluationBudget => new EvaluationBudget( FlowSchema::MAX_EVALUATION_OPS, FlowSchema::MAX_EVALUATION_DEPTH, FlowSchema::MAX_LIST_ELEMENTS, $bytes );
+
+		$within = self::compile( self::flow( $labels ), array(), null, $budget( 35 ) );
+		self::assertSame( '["Ker Sangri Pickle-0","Lahsun Chutney-1"]', JsonSerializer::for_payloads()->serialize( $within->payload() ) );
+		self::assertSame( 'webhook_craft_data_budget_exceeded@/payload/body/template', self::failure( self::flow( $labels ), array(), $budget( 34 ) ), 'Stops at the element that would exceed it, before keeping it.' );
+
+		$joined             = clone $labels;
+		$joined->transforms = array( self::step( 'collection.join', array( 'separator' => ',' ) ) );
+		self::assertSame( 'webhook_craft_data_budget_exceeded@/payload/transforms/0', self::failure( self::flow( $joined ), array(), $budget( 64 ) ), 'Transform results count too (35 + 36 bytes).' );
+
+		$nested = self::node(
+			'map',
+			array(
+				'source' => self::literal( array( 1, 2 ) ),
+				'body'   => $labels,
+			)
+		);
+		self::assertSame( 'webhook_craft_data_budget_exceeded@/payload/body/body/template', self::failure( self::flow( $nested ), array(), $budget( 69 ) ), 'Nested iteration shares the data budget.' );
+		self::assertSame( '[["Ker Sangri Pickle-0","Lahsun Chutney-1"],["Ker Sangri Pickle-0","Lahsun Chutney-1"]]', JsonSerializer::for_payloads()->serialize( self::compile( self::flow( $nested ), array(), null, $budget( 70 ) )->payload() ) );
+	}
+
+	public function test_missing_and_omitted_results_are_traced_with_their_sensitivity(): void {
+		$flow = self::flow(
+			self::object(
+				array(
+					'phone'  => self::field(
+						'order.shipping.phone',
+						array(
+							'transforms' => array( self::step( 'text.trim' ) ),
+							'on_missing' => 'omit',
+						)
+					),
+					'number' => self::field( 'order.number', array( 'transforms' => array( self::step( 'text.trim' ) ) ) ),
+				)
+			)
+		);
+
+		$flow->conditions = self::rule_group( self::field( 'order.shipping.phone' ), 'exists' );
+		$flow->conditions = (object) array(
+			'kind'     => 'group',
+			'mode'     => 'any',
+			'children' => array( $flow->conditions->children[0], self::rule_group( self::field( 'order.number' ), 'exists' )->children[0] ),
+		);
+
+		$trace = new EvaluationTrace();
+		self::compile( $flow, array(), $trace );
+		$lines = self::lines( $trace );
+
+		self::assertContains( '/conditions/children/0/left node.evaluated {"kind":"field","type":"missing","sensitivity":"personal"}', $lines );
+		self::assertContains( '/payload/entries/0/value/transforms/0 transform.skipped {"id":"text.trim","type":"missing","sensitivity":"personal"}', $lines );
+		self::assertContains( '/payload/entries/0/value missing.policy {"policy":"omit","sensitivity":"personal"}', $lines );
+		self::assertContains( '/payload/entries/0/value node.evaluated {"kind":"field","type":"omitted","sensitivity":"personal"}', $lines );
+		self::assertContains( '/payload/entries/1/value/transforms/0 transform.applied {"id":"text.trim","type":"string","sensitivity":"standard"}', $lines );
 	}
 }

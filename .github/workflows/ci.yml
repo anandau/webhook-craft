@@ -74,6 +74,10 @@ jobs:
             core: null
             php: '8.3'
             woocommerce: 'latest'
+    env:
+      # Decision D10: latest WordPress and WooCommerce exhaust WP-CLI's default 128 MB, so the
+      # latest job raises the limit for WP-CLI commands only. Versions and assertions are unchanged.
+      WP_CLI_MEMORY_LIMIT: ${{ matrix.woocommerce == 'latest' && '512M' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -93,27 +97,62 @@ jobs:
           echo '{"core": ${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}, "phpVersion": "${{ matrix.php }}"}' > .wp-env.override.json
           cat .wp-env.override.json
       - run: npx wp-env start
+      - name: WP-CLI memory limit in effect
+        if: env.WP_CLI_MEMORY_LIMIT != ''
+        run: |
+          # WP-CLI with the memory limit of this matrix entry (decision D10); plain `wp` elsewhere.
+          wpcli() {
+            if [ -n "$WP_CLI_MEMORY_LIMIT" ]; then
+              npx wp-env run cli wp --exec="ini_set('memory_limit', '$WP_CLI_MEMORY_LIMIT');" "$@"
+            else
+              npx wp-env run cli wp "$@"
+            fi
+          }
+          limit=$(wpcli eval 'echo ini_get("memory_limit");')
+          echo "WP-CLI memory_limit: ${limit}"
+          if [ "$limit" != "$WP_CLI_MEMORY_LIMIT" ]; then
+            echo "::error::WP-CLI memory_limit is ${limit}, expected ${WP_CLI_MEMORY_LIMIT}"
+            exit 1
+          fi
       - name: Install optional WooCommerce
         if: matrix.woocommerce != ''
         run: |
+          # WP-CLI with the memory limit of this matrix entry (decision D10); plain `wp` elsewhere.
+          wpcli() {
+            if [ -n "$WP_CLI_MEMORY_LIMIT" ]; then
+              npx wp-env run cli wp --exec="ini_set('memory_limit', '$WP_CLI_MEMORY_LIMIT');" "$@"
+            else
+              npx wp-env run cli wp "$@"
+            fi
+          }
           if [ "${{ matrix.woocommerce }}" = "latest" ]; then
-            npx wp-env run cli wp plugin install woocommerce --activate
+            wpcli plugin install woocommerce --activate
           else
             # wp-env consumes a bare --version flag, so install the pinned release package by URL.
-            npx wp-env run cli wp plugin install "https://downloads.wordpress.org/plugin/woocommerce.${{ matrix.woocommerce }}.zip" --activate
+            wpcli plugin install "https://downloads.wordpress.org/plugin/woocommerce.${{ matrix.woocommerce }}.zip" --activate
           fi
           # Older WooCommerce releases redirect the first admin request to the setup wizard.
-          npx wp-env run cli wp transient delete _wc_activation_redirect || true
+          wpcli transient delete _wc_activation_redirect || true
       - name: Activate, verify, deactivate, reactivate
         run: |
-          npx wp-env run cli wp plugin deactivate webhook-craft || true
-          npx wp-env run cli wp plugin activate webhook-craft
-          npx wp-env run cli wp plugin is-active webhook-craft
-          npx wp-env run cli wp cap list administrator | grep -x webhook_craft_manage_settings
-          npx wp-env run cli wp eval 'echo function_exists("wp_register_ability") ? "abilities:yes\n" : "abilities:no\n";'
-          npx wp-env run cli wp plugin deactivate webhook-craft
-          npx wp-env run cli wp plugin activate webhook-craft
-          npx wp-env run cli wp plugin is-active webhook-craft
+          # WP-CLI with the memory limit of this matrix entry (decision D10); plain `wp` elsewhere.
+          wpcli() {
+            if [ -n "$WP_CLI_MEMORY_LIMIT" ]; then
+              npx wp-env run cli wp --exec="ini_set('memory_limit', '$WP_CLI_MEMORY_LIMIT');" "$@"
+            else
+              npx wp-env run cli wp "$@"
+            fi
+          }
+          wpcli plugin deactivate webhook-craft || true
+          wpcli plugin activate webhook-craft
+          wpcli plugin is-active webhook-craft
+          # Captured first, so a failing query fails the step instead of looking like an empty list.
+          admin_caps=$(wpcli cap list administrator)
+          printf '%s\n' "$admin_caps" | grep -x webhook_craft_manage_settings
+          wpcli eval 'echo function_exists("wp_register_ability") ? "abilities:yes\n" : "abilities:no\n";'
+          wpcli plugin deactivate webhook-craft
+          wpcli plugin activate webhook-craft
+          wpcli plugin is-active webhook-craft
       - name: Admin screen renders for an administrator
         run: |
           base=http://localhost:8888
@@ -134,16 +173,26 @@ jobs:
           ! grep -q 'webhook-craft-admin-js' dashboard.html
       - name: Admin screen is denied to users without the capability
         run: |
+          # WP-CLI with the memory limit of this matrix entry (decision D10); plain `wp` elsewhere.
+          wpcli() {
+            if [ -n "$WP_CLI_MEMORY_LIMIT" ]; then
+              npx wp-env run cli wp --exec="ini_set('memory_limit', '$WP_CLI_MEMORY_LIMIT');" "$@"
+            else
+              npx wp-env run cli wp "$@"
+            fi
+          }
           base=http://localhost:8888
-          # Roles must not receive plugin capabilities on activation.
-          if npx wp-env run cli wp cap list editor | grep -q '^webhook_craft_'; then
+          # Roles must not receive plugin capabilities on activation. The query is captured
+          # first, so a failing command fails the step instead of passing as "no capability".
+          editor_caps=$(wpcli cap list editor)
+          if printf '%s\n' "$editor_caps" | grep -q '^webhook_craft_'; then
             echo "::error::editor received a webhook_craft_ capability"
             exit 1
           fi
           for role in editor subscriber; do
             user="webhook_craft_check_${role}"
             pass=$(openssl rand -hex 16)
-            npx wp-env run cli wp user create "$user" "${user}@example.com" --role="$role" --user_pass="$pass" --porcelain >/dev/null
+            wpcli user create "$user" "${user}@example.com" --role="$role" --user_pass="$pass" --porcelain >/dev/null
             rm -f "jar_${role}"
             curl -s -c "jar_${role}" -b 'wordpress_test_cookie=WP+Cookie+check' \
               --data-urlencode "log=${user}" --data-urlencode "pwd=${pass}" \

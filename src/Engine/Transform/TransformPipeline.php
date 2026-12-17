@@ -12,6 +12,7 @@ namespace WPVibes\WebhookCraft\Engine\Transform;
 use Throwable;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\Path;
+use WPVibes\WebhookCraft\Domain\Data\Sensitivity;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
 use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 use WPVibes\WebhookCraft\Domain\Registry\OptionSchema;
@@ -50,16 +51,17 @@ final class TransformPipeline {
 	 * @param DataValue         $value   Input, possibly missing.
 	 * @param DataValue         $steps   The node's `transforms` list.
 	 * @param Path              $path    Location of the `transforms` member.
-	 * @param EvaluationContext $context Evaluation context.
+	 * @param EvaluationContext $context     Evaluation context.
+	 * @param Sensitivity       $sensitivity Sensitivity of the input's data, for the trace.
 	 * @throws EvaluationException When a step fails.
 	 */
-	public function apply( DataValue $value, DataValue $steps, Path $path, EvaluationContext $context ): DataValue {
+	public function apply( DataValue $value, DataValue $steps, Path $path, EvaluationContext $context, Sensitivity $sensitivity = Sensitivity::STANDARD ): DataValue {
 		if ( ValueType::LIST !== $steps->type() ) {
 			EvaluationException::raise( 'webhook_craft_invalid_type', $path );
 		}
 
 		foreach ( $steps->list_items() as $index => $step ) {
-			$value = $this->step( $value, $step, $path->with( $index ), $context );
+			$value = $this->step( $value, $step, $path->with( $index ), $context, $sensitivity );
 		}
 
 		return $value;
@@ -71,10 +73,11 @@ final class TransformPipeline {
 	 * @param DataValue         $value   Input, possibly missing.
 	 * @param DataValue         $step    Step `{id, options}`.
 	 * @param Path              $path    Step location.
-	 * @param EvaluationContext $context Evaluation context.
+	 * @param EvaluationContext $context     Evaluation context.
+	 * @param Sensitivity       $sensitivity Sensitivity of the input's data, for the trace.
 	 * @throws EvaluationException When the step fails.
 	 */
-	private function step( DataValue $value, DataValue $step, Path $path, EvaluationContext $context ): DataValue {
+	private function step( DataValue $value, DataValue $step, Path $path, EvaluationContext $context, Sensitivity $sensitivity ): DataValue {
 		$context->budget()->consume( $path );
 
 		if ( ValueType::OBJECT !== $step->type() ) {
@@ -99,7 +102,15 @@ final class TransformPipeline {
 
 		if ( $value->is_missing() ) {
 			if ( ! $definition->accepts_missing() ) {
-				$context->trace()?->record( $path, 'transform.skipped', array( 'id' => $definition->id() ) );
+				$context->trace()?->record(
+					$path,
+					'transform.skipped',
+					array(
+						'id'          => $definition->id(),
+						'type'        => 'missing',
+						'sensitivity' => $sensitivity->value,
+					)
+				);
 
 				return $value;
 			}
@@ -125,13 +136,21 @@ final class TransformPipeline {
 
 		self::check_text( $output, $path );
 
-		// Intermediate results are recorded by type only, never by value (ADR-0014).
+		// New text counts against the evaluation's data budget before it is kept (ADR-0014).
+		$raw = $output->is_missing() ? null : $output->raw();
+		if ( is_string( $raw ) && ValueType::STRING === $output->type() ) {
+			$context->budget()->charge_bytes( strlen( $raw ), $path );
+		}
+
+		// Intermediate results are recorded by type and sensitivity only, never by value
+		// (ADR-0014, decision D8).
 		$context->trace()?->record(
 			$path,
 			'transform.applied',
 			array(
-				'id'   => $definition->id(),
-				'type' => $output->is_missing() ? 'missing' : $output->type()->value,
+				'id'          => $definition->id(),
+				'type'        => $output->is_missing() ? 'missing' : $output->type()->value,
+				'sensitivity' => $sensitivity->value,
 			)
 		);
 

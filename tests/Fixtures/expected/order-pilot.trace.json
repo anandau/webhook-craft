@@ -84,7 +84,8 @@
 			"step": "transform.applied",
 			"attributes": {
 				"id": "text.trim",
-				"type": "string"
+				"type": "string",
+				"sensitivity": "personal"
 			}
 		},
 		{
@@ -92,7 +93,8 @@
 			"step": "transform.applied",
 			"attributes": {
 				"id": "text.default",
-				"type": "string"
+				"type": "string",
+				"sensitivity": "personal"
 			}
 		},
 		{
@@ -118,7 +120,8 @@
 			"step": "transform.applied",
 			"attributes": {
 				"id": "phone.normalize",
-				"type": "string"
+				"type": "string",
+				"sensitivity": "personal"
 			}
 		},
 		{
@@ -388,7 +391,8 @@
 			"step": "transform.applied",
 			"attributes": {
 				"id": "collection.join",
-				"type": "string"
+				"type": "string",
+				"sensitivity": "standard"
 			}
 		},
 		{
