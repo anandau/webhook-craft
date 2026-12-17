@@ -12,7 +12,6 @@ namespace WPVibes\WebhookCraft\Bootstrap;
 use WPVibes\WebhookCraft\Admin\AdminPage;
 use WPVibes\WebhookCraft\Admin\SystemStatus;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
-use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
 
 /**
  * Small composition root (ARCHITECTURE.md §2): constructs services with explicit
@@ -67,6 +66,6 @@ final class Plugin {
 	public static function migrator(): Migrator {
 		global $wpdb;
 
-		return new Migrator( $wpdb, new SystemClock() );
+		return new Migrator( $wpdb );
 	}
 }

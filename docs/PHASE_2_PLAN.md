@@ -12,6 +12,8 @@ Normative sources: ARCHITECTURE.md §3, §6.1, §10–§12, §15, §16 B and §1
 | D12 | Queue | Bundle `woocommerce/action-scheduler` as a runtime dependency (GPL-3.0-or-later, no transitive runtime dependencies), loaded so it coexists with WooCommerce's copy. Added in 2C, with an ADR that records the evaluation and the shipped size |
 | D13 | Key rotation | Previous-key slot: `WEBHOOK_CRAFT_MASTER_KEY` encrypts; optional `WEBHOOK_CRAFT_MASTER_KEY_PREVIOUS` only decrypts while records are re-encrypted |
 | D14 | Tests | A WordPress integration suite (`phpunit.integration.xml.dist`, `composer test:integration`) that runs in wp-env in a new CI job on WP 6.6 / PHP 8.1 and latest / PHP 8.3. The unit suite and existing checks are unchanged |
+| D16 | Release zip | The integration test configuration is excluded from the release zip (`.distignore`) |
+| D17 | ADR-0015 | Accepted with the corrections of the 2A review (F1–F9): a disposable integration site, checked database results, session-locked and verified migrations, cursor-paged and fenced rotation, checked publishing, revision ownership, idempotent revocation |
 | D15 | Lint | `WordPress.DB.DirectDatabaseQuery` excluded only for `src/Infrastructure/Persistence/*` and `tests/Integration/*`; every query still uses `$wpdb->prepare()` with `%i` table placeholders, and the PreparedSQL sniffs stay on |
 
 ## Checkpoints
@@ -25,11 +27,12 @@ Normative sources: ARCHITECTURE.md §3, §6.1, §10–§12, §15, §16 B and §1
 ## Acceptance criteria
 
 **2A**
-- Migrations create InnoDB tables with the documented unique indexes, record `webhook_craft_db_version` only after the tables exist, repeat safely after an interruption, never run twice at once (an expiring lock row), and leave a newer schema untouched. Activation and boot apply pending migrations; the health screen reports `current`, `pending` or `newer`.
-- The vault rejects a missing or malformed key, an unknown key ID, a tampered or relabelled ciphertext and a ciphertext moved to another record; it never encrypts without a ready key. Rotation reseals drafts, definitions and credential secrets in bounded, fenced batches; after it, the previous key can be removed. No plaintext URL, token or definition is stored.
-- Flow writes are guarded by `lock_version`; a stale write changes nothing. Publishing is one transaction: lock, next revision number, revision insert, active pointer; a failure rolls everything back. Definitions are checksummed and verified on load. Deletes are soft.
-- Credentials validate per type (no CR, LF or control characters in header text, no reserved header names); type and public configuration never change; revoked credentials cannot be read or rotated.
+- Migrations create InnoDB tables with the documented columns, indexes and binary cipher columns. They raise `webhook_craft_db_version` only after the whole schema is verified, and read it back. They repeat safely after an interruption, never run twice at once (a database session lock held by its owner for the whole run), and leave a newer or unreadable schema version untouched. Activation and boot apply pending migrations; the health screen reports the schema status.
+- The vault rejects a missing or malformed key, an unknown key ID, a tampered or relabelled ciphertext and a ciphertext moved to another record; it never encrypts without a ready key. Rotation reseals drafts, definitions and credential secrets in bounded, cursor-paged, fenced batches; an unreadable record never blocks the others, and the previous key can be removed only when a complete scan leaves nothing pending. A failed count is an error, never zero. No plaintext URL, token or definition is stored.
+- Flow writes are guarded by `lock_version`; a stale write changes nothing, and a failed query is an error, never a conflict. Publishing is one transaction with every step checked: lock, next revision number, revision insert, active pointer; a failure rolls everything back, and a failed commit is reported as uncertain. Definitions are checksummed and verified on load; an active revision must belong to its flow. Deletes are soft.
+- Credentials validate per type (no CR, LF or control characters in header text, no reserved header names); type and public configuration never change; revoked credentials cannot be read or rotated, and revocation is idempotent and never reports an active credential.
 - Publishing rejects definitions that fail the authoritative validator, or that reference a missing, revoked or wrongly typed credential. Enabling needs a ready master key and a revision that still validates against the current catalog.
+- The integration suite runs only on its disposable site and refuses the development site; failure paths are covered by injected database failures and a second connection.
 - PHPCS, PHPStan level 8, the unit suite, the JS checks, the new integration jobs and the existing activation matrix pass.
 
 **2B** and **2C** criteria are those of ARCHITECTURE.md §17.2 for their scope (event semantics, dedupe, concurrency, crash windows, retry, SSRF, encryption and redaction). They are detailed in this plan before each checkpoint starts.

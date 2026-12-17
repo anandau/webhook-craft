@@ -178,4 +178,19 @@ final class FlowLifecycleTest extends IntegrationTestCase {
 		$saved = $lifecycle->save_draft( $flow->id, '{ "name" : "partial" }', 0, 1 );
 		self::assertSame( '{"name":"partial"}', $this->flows->draft( $saved ) );
 	}
+
+	public function test_a_revision_of_another_flow_is_never_enabled(): void {
+		$bearer    = $this->credentials->create( 'Bearer', CredentialType::BEARER, array(), array( 'token' => 't' ), 1 );
+		$lifecycle = $this->lifecycle();
+		$victim    = $this->flows->create( 'A', 1 );
+		$owner     = $this->flows->create( 'B', 1 );
+		$revision  = $lifecycle->publish( $owner->id, self::pilot( $bearer->uuid ), 0, 1 );
+
+		// A's pointer names B's valid revision.
+		self::wpdb()->update( self::wpdb()->prefix . Schema::FLOWS, array( 'active_revision_id' => $revision->id ), array( 'id' => $victim->id ) );
+
+		self::assertSame( array( 'webhook_craft_revision_mismatch' ), self::rejection( fn () => $lifecycle->enable( $victim->id, 0, 1 ) ) );
+		self::assertSame( '0', self::value( Schema::FLOWS, 'enabled', $victim->id ) );
+		self::assertSame( '0', self::value( Schema::FLOWS, 'lock_version', $victim->id ), 'Nothing changed.' );
+	}
 }

@@ -130,7 +130,7 @@ final class FlowRepositoryTest extends IntegrationTestCase {
 		self::assertSame( array( '1', '2' ), self::column( Schema::REVISIONS, 'revision_no' ), 'A rejected publish leaves no revision behind.' );
 	}
 
-	public function test_competing_publishes_with_the_same_lock_create_one_revision(): void {
+	public function test_a_second_publish_with_the_same_lock_creates_no_revision(): void {
 		$flow = $this->flows->create( 'Race', 1 );
 
 		$results = array();
@@ -190,5 +190,78 @@ final class FlowRepositoryTest extends IntegrationTestCase {
 		$after = $this->flows->find( $flow->id );
 		self::assertNotNull( $after );
 		self::assertSame( 0, $after->lock_version, 'The failed publish rolled back its lock bump.' );
+	}
+
+	/**
+	 * Lock version and revision count, read on the site's own connection.
+	 *
+	 * @param int $flow_id Flow ID.
+	 * @return array{0: string|null, 1: int}
+	 */
+	private static function state( int $flow_id ): array {
+		return array( self::value( Schema::FLOWS, 'lock_version', $flow_id ), count( self::column( Schema::REVISIONS, 'id' ) ) );
+	}
+
+	public function test_a_failed_publish_step_writes_nothing(): void {
+		$flow = $this->flows->create( 'Steps', 1 );
+
+		$failures = array(
+			'/^START TRANSACTION/'            => 'webhook_craft_database_error',
+			'/MAX\(revision_no\)/'            => 'webhook_craft_database_error',
+			'/^INSERT INTO .*flow_revisions/' => 'webhook_craft_database_error',
+			'/SET active_revision_id/'        => 'webhook_craft_database_error',
+			'/^COMMIT/'                       => 'webhook_craft_commit_uncertain',
+		);
+
+		foreach ( $failures as $pattern => $code ) {
+			$faulty = new FlowRepository( $this->connection( array( $pattern ) ), $this->vault, new FixedClock() );
+
+			self::assertSame( $code, self::code_of( fn () => $faulty->publish( $flow->id, 'wp.post.published', 1, self::definition( 1 ), 0, 1 ) ), $pattern );
+			self::assertSame( array( '0', 0 ), self::state( $flow->id ), $pattern . ': nothing was kept.' );
+			self::assertNull( self::value( Schema::FLOWS, 'active_revision_id', $flow->id ), $pattern );
+		}
+
+		self::assertSame( 1, $this->flows->publish( $flow->id, 'wp.post.published', 1, self::definition( 1 ), 0, 1 )->revision_no );
+	}
+
+	public function test_a_failed_write_is_an_error_not_a_conflict(): void {
+		$flow   = $this->flows->create( 'Errors', 1 );
+		$faulty = new FlowRepository( $this->connection( array( '/^UPDATE /', '/^SELECT id, uuid/' ) ), $this->vault, new FixedClock() );
+
+		self::assertSame( 'webhook_craft_database_error', self::code_of( fn () => $faulty->find( $flow->id ) ), 'A failed read is not "not found".' );
+
+		$writer = new FlowRepository( $this->connection( array( '/^UPDATE /' ) ), $this->vault, new FixedClock() );
+		self::assertSame( 'webhook_craft_database_error', self::code_of( fn () => $writer->set_enabled( $flow->id, true, 0, 1 ) ) );
+		self::assertSame( 'webhook_craft_database_error', self::code_of( fn () => $writer->save_draft( $flow->id, '{}', 0, 1 ) ) );
+		self::assertSame( array( '0', 0 ), self::state( $flow->id ) );
+	}
+
+	public function test_competing_publishes_on_two_connections_create_one_revision(): void {
+		$flow   = $this->flows->create( 'Race', 1 );
+		$first  = $this->connection();
+		$second = $this->connection();
+		$second->query( 'SET SESSION innodb_lock_wait_timeout = 1' );
+
+		$one = new FlowRepository( $first, $this->vault, new FixedClock() );
+		$two = new FlowRepository( $second, $this->vault, new FixedClock() );
+
+		// The second publish starts while the first holds its transaction open, just before
+		// its COMMIT: it waits for the row lock, times out, and rolls back.
+		$codes         = array();
+		$first->before = array(
+			'/^COMMIT/' => function () use ( $two, $flow, &$codes ): void {
+				$codes[] = self::code_of( fn () => $two->publish( $flow->id, 'wp.post.published', 1, self::definition( 2 ), 0, 2 ) );
+			},
+		);
+
+		$revision = $one->publish( $flow->id, 'wp.post.published', 1, self::definition( 1 ), 0, 1 );
+
+		self::assertSame( array( 'webhook_craft_database_error' ), $codes );
+		self::assertSame( 1, $revision->revision_no );
+		self::assertSame( array( '1', 1 ), self::state( $flow->id ) );
+
+		// Once the first has committed, the same stale lock is a conflict.
+		self::assertSame( 'webhook_craft_flow_conflict', self::code_of( fn () => $two->publish( $flow->id, 'wp.post.published', 1, self::definition( 2 ), 0, 2 ) ) );
+		self::assertSame( array( '1', 1 ), self::state( $flow->id ) );
 	}
 }

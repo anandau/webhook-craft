@@ -21,7 +21,11 @@ use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
  *   `flow:<uuid>:revision:<n>`. A definition's SHA-256 checksum of its canonical JSON is
  *   checked on every load (`webhook_craft_revision_corrupt`). The checksum is never exposed.
  * - Revisions are insert-only. Publishing bumps the lock, allocates the next number, inserts
- *   the revision and points the flow at it, in one transaction.
+ *   the revision and points the flow at it, in one transaction. Every step is checked: a
+ *   failed start writes nothing, a failed step rolls back, and a failed COMMIT is
+ *   `webhook_craft_commit_uncertain`, because the outcome is then unknown and the caller
+ *   must read the flow again before retrying.
+ * - A failed query is `webhook_craft_database_error`, never "not found" or a stale lock.
  * - Deleting is soft: the flow is disabled and hidden, its revisions stay for history.
  * - Validation of definitions belongs to the caller (`FlowLifecycle`); this class stores
  *   what it is given.
@@ -67,7 +71,7 @@ final class FlowRepository {
 			array( '%s', '%s', '%d', '%d', '%d', '%s', '%s' )
 		);
 
-		if ( 1 !== $inserted ) {
+		if ( 1 !== Database::rows( $wpdb, $inserted ) ) {
 			throw new PersistenceException( 'webhook_craft_database_error' );
 		}
 
@@ -78,16 +82,20 @@ final class FlowRepository {
 	 * A flow that is not deleted.
 	 *
 	 * @param int $id Flow ID.
+	 * @throws PersistenceException When the read fails.
 	 */
 	public function find( int $id ): ?FlowRecord {
 		$wpdb = $this->wpdb;
-		$row  = $wpdb->get_row(
-			$wpdb->prepare(
-				'SELECT id, uuid, name, enabled, active_revision_id, draft_cipher IS NOT NULL AS has_draft, lock_version, created_at, updated_at, deleted_at FROM %i WHERE id = %d AND deleted_at IS NULL',
-				$this->table( Schema::FLOWS ),
-				$id
-			),
-			ARRAY_A
+		$row  = Database::read(
+			$wpdb,
+			$wpdb->get_row(
+				$wpdb->prepare(
+					'SELECT id, uuid, name, enabled, active_revision_id, draft_cipher IS NOT NULL AS has_draft, lock_version, created_at, updated_at, deleted_at FROM %i WHERE id = %d AND deleted_at IS NULL',
+					$this->table( Schema::FLOWS ),
+					$id
+				),
+				ARRAY_A
+			)
 		);
 
 		return is_array( $row ) ? self::flow( $row ) : null;
@@ -107,6 +115,7 @@ final class FlowRepository {
 
 		$wpdb = $this->wpdb;
 		self::assert_guarded(
+			$wpdb,
 			$wpdb->query(
 				(string) $wpdb->prepare(
 					'UPDATE %i SET draft_cipher = %s, lock_version = lock_version + 1, updated_by = %d, updated_at = %s WHERE id = %d AND lock_version = %d AND deleted_at IS NULL',
@@ -127,11 +136,11 @@ final class FlowRepository {
 	 * The decrypted draft, or null when none is stored.
 	 *
 	 * @param FlowRecord $flow Flow.
-	 * @throws PersistenceException When the flow is missing.
+	 * @throws PersistenceException When the read fails.
 	 */
 	public function draft( FlowRecord $flow ): ?string {
 		$wpdb   = $this->wpdb;
-		$cipher = $wpdb->get_var( $wpdb->prepare( 'SELECT draft_cipher FROM %i WHERE id = %d AND deleted_at IS NULL', $this->table( Schema::FLOWS ), $flow->id ) );
+		$cipher = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT draft_cipher FROM %i WHERE id = %d AND deleted_at IS NULL', $this->table( Schema::FLOWS ), $flow->id ) ) );
 
 		return is_string( $cipher ) ? $this->vault->decrypt( $cipher, self::draft_context( $flow ) ) : null;
 	}
@@ -145,7 +154,8 @@ final class FlowRepository {
 	 * @param string $canonical_json Canonical definition JSON, already validated.
 	 * @param int    $expected_lock  Lock version the caller read.
 	 * @param int    $user_id        Acting user.
-	 * @throws PersistenceException When the flow is missing or changed, or a write fails.
+	 * @throws PersistenceException When the flow is missing or changed, a query fails, or the
+	 *                              commit's outcome is unknown (`webhook_craft_commit_uncertain`).
 	 * @throws \Throwable          Any other failure, after the transaction is rolled back.
 	 */
 	public function publish( int $id, string $trigger_id, int $schema_version, string $canonical_json, int $expected_lock, int $user_id ): RevisionRecord {
@@ -155,24 +165,29 @@ final class FlowRepository {
 		$revisions = $this->table( Schema::REVISIONS );
 		$now       = $this->now();
 
-		$wpdb->query( 'START TRANSACTION' );
+		if ( 0 !== Database::rows( $wpdb, $wpdb->query( 'START TRANSACTION' ) ) ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
 
 		try {
-			$locked = $wpdb->query(
-				(string) $wpdb->prepare(
-					'UPDATE %i SET lock_version = lock_version + 1, updated_by = %d, updated_at = %s WHERE id = %d AND lock_version = %d AND deleted_at IS NULL',
-					$flows,
-					$user_id,
-					$now,
-					$flow->id,
-					$expected_lock
+			$locked = Database::rows(
+				$wpdb,
+				$wpdb->query(
+					(string) $wpdb->prepare(
+						'UPDATE %i SET lock_version = lock_version + 1, updated_by = %d, updated_at = %s WHERE id = %d AND lock_version = %d AND deleted_at IS NULL',
+						$flows,
+						$user_id,
+						$now,
+						$flow->id,
+						$expected_lock
+					)
 				)
 			);
 			if ( 1 !== $locked ) {
 				throw new PersistenceException( 'webhook_craft_flow_conflict' );
 			}
 
-			$number = 1 + (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(MAX(revision_no), 0) FROM %i WHERE flow_id = %d FOR UPDATE', $revisions, $flow->id ) );
+			$number = 1 + Database::count( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(MAX(revision_no), 0) FROM %i WHERE flow_id = %d FOR UPDATE', $revisions, $flow->id ) ) );
 
 			$inserted = $wpdb->insert(
 				$revisions,
@@ -188,21 +203,36 @@ final class FlowRepository {
 				),
 				array( '%d', '%d', '%s', '%d', '%s', '%s', '%d', '%s' )
 			);
-			if ( 1 !== $inserted ) {
+			if ( 1 !== Database::rows( $wpdb, $inserted ) || $wpdb->insert_id < 1 ) {
 				throw new PersistenceException( 'webhook_craft_database_error' );
 			}
 
 			$revision_id = (int) $wpdb->insert_id;
-			$pointed     = $wpdb->update( $flows, array( 'active_revision_id' => $revision_id ), array( 'id' => $flow->id ), array( '%d' ), array( '%d' ) );
-			if ( false === $pointed ) {
+			$pointed     = Database::rows(
+				$wpdb,
+				$wpdb->query(
+					(string) $wpdb->prepare(
+						'UPDATE %i SET active_revision_id = %d WHERE id = %d AND lock_version = %d',
+						$flows,
+						$revision_id,
+						$flow->id,
+						$expected_lock + 1
+					)
+				)
+			);
+			if ( 1 !== $pointed ) {
 				throw new PersistenceException( 'webhook_craft_database_error' );
 			}
-
-			$wpdb->query( 'COMMIT' );
 		} catch ( \Throwable $e ) {
 			$wpdb->query( 'ROLLBACK' );
 
 			throw $e;
+		}
+
+		if ( false === $wpdb->query( 'COMMIT' ) || '' !== $wpdb->last_error ) {
+			$wpdb->query( 'ROLLBACK' );
+
+			throw new PersistenceException( 'webhook_craft_commit_uncertain' );
 		}
 
 		$revision = $this->revision( $revision_id );
@@ -217,17 +247,21 @@ final class FlowRepository {
 	 * A revision.
 	 *
 	 * @param int $revision_id Revision ID.
+	 * @throws PersistenceException When the read fails.
 	 */
 	public function revision( int $revision_id ): ?RevisionRecord {
 		$wpdb = $this->wpdb;
-		$row  = $wpdb->get_row(
-			$wpdb->prepare(
-				'SELECT r.id, r.flow_id, f.uuid AS flow_uuid, r.revision_no, r.trigger_id, r.schema_version, r.created_at FROM %i r INNER JOIN %i f ON f.id = r.flow_id WHERE r.id = %d',
-				$this->table( Schema::REVISIONS ),
-				$this->table( Schema::FLOWS ),
-				$revision_id
-			),
-			ARRAY_A
+		$row  = Database::read(
+			$wpdb,
+			$wpdb->get_row(
+				$wpdb->prepare(
+					'SELECT r.id, r.flow_id, f.uuid AS flow_uuid, r.revision_no, r.trigger_id, r.schema_version, r.created_at FROM %i r INNER JOIN %i f ON f.id = r.flow_id WHERE r.id = %d',
+					$this->table( Schema::REVISIONS ),
+					$this->table( Schema::FLOWS ),
+					$revision_id
+				),
+				ARRAY_A
+			)
 		);
 
 		if ( ! is_array( $row ) ) {
@@ -246,14 +280,35 @@ final class FlowRepository {
 	}
 
 	/**
+	 * The flow's active revision, which must belong to that flow.
+	 *
+	 * @param FlowRecord $flow Flow.
+	 * @throws PersistenceException When the flow is unpublished (`webhook_craft_flow_not_published`),
+	 *                              its pointer names another flow's or a missing revision
+	 *                              (`webhook_craft_revision_mismatch`), or the read fails.
+	 */
+	public function active_revision( FlowRecord $flow ): RevisionRecord {
+		if ( null === $flow->active_revision_id ) {
+			throw new PersistenceException( 'webhook_craft_flow_not_published' );
+		}
+
+		$revision = $this->revision( $flow->active_revision_id );
+		if ( null === $revision || $revision->flow_id !== $flow->id || $revision->flow_uuid !== $flow->uuid ) {
+			throw new PersistenceException( 'webhook_craft_revision_mismatch' );
+		}
+
+		return $revision;
+	}
+
+	/**
 	 * The decrypted, checksum-verified canonical definition of a revision.
 	 *
 	 * @param RevisionRecord $revision Revision.
-	 * @throws PersistenceException When it is missing or does not match its checksum.
+	 * @throws PersistenceException When it is missing, does not match its checksum, or the read fails.
 	 */
 	public function definition( RevisionRecord $revision ): string {
 		$wpdb = $this->wpdb;
-		$row  = $wpdb->get_row( $wpdb->prepare( 'SELECT definition_cipher, checksum FROM %i WHERE id = %d', $this->table( Schema::REVISIONS ), $revision->id ), ARRAY_A );
+		$row  = Database::read( $wpdb, $wpdb->get_row( $wpdb->prepare( 'SELECT definition_cipher, checksum FROM %i WHERE id = %d AND flow_id = %d', $this->table( Schema::REVISIONS ), $revision->id, $revision->flow_id ), ARRAY_A ) );
 
 		if ( ! is_array( $row ) ) {
 			throw new PersistenceException( 'webhook_craft_revision_not_found' );
@@ -279,6 +334,7 @@ final class FlowRepository {
 	public function set_enabled( int $id, bool $enabled, int $expected_lock, int $user_id ): FlowRecord {
 		$wpdb = $this->wpdb;
 		self::assert_guarded(
+			$wpdb,
 			$wpdb->query(
 				(string) $wpdb->prepare(
 					'UPDATE %i SET enabled = %d, lock_version = lock_version + 1, updated_by = %d, updated_at = %s WHERE id = %d AND lock_version = %d AND deleted_at IS NULL',
@@ -306,6 +362,7 @@ final class FlowRepository {
 	public function delete( int $id, int $expected_lock, int $user_id ): void {
 		$wpdb = $this->wpdb;
 		self::assert_guarded(
+			$wpdb,
 			$wpdb->query(
 				(string) $wpdb->prepare(
 					'UPDATE %i SET enabled = 0, deleted_at = %s, lock_version = lock_version + 1, updated_by = %d, updated_at = %s WHERE id = %d AND lock_version = %d AND deleted_at IS NULL',
@@ -343,11 +400,13 @@ final class FlowRepository {
 	 * Checks that a guarded update changed exactly the one row: the lock version still
 	 * matched, and it was bumped.
 	 *
+	 * @param \wpdb    $wpdb    Database that ran the update.
 	 * @param int|bool $updated Result of `$wpdb->query()`.
-	 * @throws PersistenceException When it did not.
+	 * @throws PersistenceException When it failed (`webhook_craft_database_error`) or the lock
+	 *                              version was stale (`webhook_craft_flow_conflict`).
 	 */
-	private static function assert_guarded( int|bool $updated ): void {
-		if ( 1 !== $updated ) {
+	private static function assert_guarded( \wpdb $wpdb, int|bool $updated ): void {
+		if ( 1 !== Database::rows( $wpdb, $updated ) ) {
 			throw new PersistenceException( 'webhook_craft_flow_conflict' );
 		}
 	}

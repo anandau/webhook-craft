@@ -14,7 +14,6 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
 use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyring;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
-use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 
 /**
  * Gives each test a current schema and empty plugin tables, and synthetic keys only: never
@@ -23,12 +22,19 @@ use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 abstract class IntegrationTestCase extends TestCase {
 
 	/**
+	 * Extra connections opened by the test, closed after it.
+	 *
+	 * @var list<Connection>
+	 */
+	private array $connections = array();
+
+	/**
 	 * Ensures the schema is current and empties the plugin's tables.
 	 */
 	protected function setUp(): void {
 		parent::setUp();
 
-		$migrator = new Migrator( self::wpdb(), new FixedClock() );
+		$migrator = new Migrator( self::wpdb() );
 		self::assertContains( $migrator->migrate(), array( Migrator::CURRENT, Migrator::MIGRATED ) );
 
 		foreach ( Schema::tables_by_version() as $tables ) {
@@ -36,6 +42,59 @@ abstract class IntegrationTestCase extends TestCase {
 				self::wpdb()->query( (string) self::wpdb()->prepare( 'TRUNCATE TABLE %i', self::wpdb()->prefix . $table ) );
 			}
 		}
+	}
+
+	/**
+	 * Closes the test's extra connections.
+	 */
+	protected function tearDown(): void {
+		foreach ( $this->connections as $connection ) {
+			$connection->close();
+		}
+
+		$this->connections = array();
+		parent::tearDown();
+	}
+
+	/**
+	 * A second connection to the integration database, closed after the test.
+	 *
+	 * @param string[] $fail Patterns of queries that fail.
+	 */
+	protected function connection( array $fail = array() ): Connection {
+		$connection          = Connection::open();
+		$connection->fail    = array_values( $fail );
+		$this->connections[] = $connection;
+
+		return $connection;
+	}
+
+	/**
+	 * The stable code of a failure.
+	 *
+	 * @param callable $callback Callback expected to throw.
+	 */
+	protected static function code_of( callable $callback ): string {
+		try {
+			$callback();
+		} catch ( \Throwable $e ) {
+			return $e->getMessage();
+		}
+
+		self::fail( 'Expected a failure.' );
+	}
+
+	/**
+	 * One column of one row, read on the site's own connection.
+	 *
+	 * @param string $table  Table constant.
+	 * @param string $column Column.
+	 * @param int    $id     Row ID.
+	 */
+	protected static function value( string $table, string $column, int $id ): ?string {
+		$value = self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT %i FROM %i WHERE id = %d', $column, self::wpdb()->prefix . $table, $id ) );
+
+		return null === $value ? null : (string) $value;
 	}
 
 	/**

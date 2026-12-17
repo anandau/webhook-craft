@@ -9,15 +9,17 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
 
-use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
-
 /**
  * Applies the ordered schema migrations (ARCHITECTURE.md §15; ADR-0015).
  *
- * - One migrator at a time: an expiring lock row is inserted with `INSERT IGNORE`, so only
- *   one concurrent request wins. A stale lock (older than LOCK_SECONDS) is removed first.
- * - Each step is applied, its tables are verified to exist, and only then is
- *   `webhook_craft_db_version` raised. A failure leaves the previous version recorded, so
+ * - One migrator at a time: a database session lock (`GET_LOCK`), named for this database
+ *   and table prefix, is held for the whole run. The server releases it when the connection
+ *   ends, it never expires while its owner is alive, and only its owner can release it, so
+ *   a slow migrator can neither be overtaken nor release a successor's lock.
+ * - Under the lock, the stored version is read again from the database, not the cache.
+ * - Each step is applied, then every table is checked against `Schema::expected()` (engine,
+ *   columns, indexes, binary cipher columns), and only then is `webhook_craft_db_version`
+ *   raised and read back. Any failure stops the run with the previous version recorded, so
  *   the next attempt repeats the step.
  * - A database newer than this code is never touched, and callers fail closed for
  *   persistence and delivery until the schema is current.
@@ -25,12 +27,11 @@ use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 final class Migrator {
 
 	public const VERSION_OPTION = 'webhook_craft_db_version';
-	public const LOCK_OPTION    = 'webhook_craft_migration_lock';
-	public const LOCK_SECONDS   = 300;
 
 	public const CURRENT  = 'current';
 	public const PENDING  = 'pending';
 	public const NEWER    = 'newer';
+	public const UNKNOWN  = 'unknown';
 	public const MIGRATED = 'migrated';
 	public const LOCKED   = 'locked';
 	public const FAILED   = 'failed';
@@ -38,38 +39,30 @@ final class Migrator {
 	/**
 	 * Constructor.
 	 *
-	 * @param \wpdb          $wpdb  Database.
-	 * @param ClockInterface $clock Clock.
+	 * @param \wpdb $wpdb Database.
 	 */
-	public function __construct( private readonly \wpdb $wpdb, private readonly ClockInterface $clock ) {
+	public function __construct( private readonly \wpdb $wpdb ) {
 	}
 
 	/**
-	 * Recorded schema version; 0 when nothing is installed.
+	 * Recorded schema version (cached option); 0 when nothing is installed, null when the
+	 * stored value is not a version.
 	 */
-	public function installed_version(): int {
-		$value = get_option( self::VERSION_OPTION, '0' );
-
-		return is_numeric( $value ) ? max( 0, (int) $value ) : 0;
+	public function installed_version(): ?int {
+		return self::version( get_option( self::VERSION_OPTION, '0' ) );
 	}
 
 	/**
-	 * Whether the schema is current, pending or newer than this code.
+	 * Whether the schema is current, pending, newer than this code, or unknown.
 	 */
 	public function status(): string {
-		$installed = $this->installed_version();
-
-		if ( $installed > Schema::VERSION ) {
-			return self::NEWER;
-		}
-
-		return Schema::VERSION === $installed ? self::CURRENT : self::PENDING;
+		return self::status_of( $this->installed_version() );
 	}
 
 	/**
 	 * Applies pending migrations.
 	 *
-	 * @return string CURRENT, MIGRATED, NEWER, LOCKED or FAILED.
+	 * @return string CURRENT, MIGRATED, NEWER, UNKNOWN, LOCKED or FAILED.
 	 */
 	public function migrate(): string {
 		$status = $this->status();
@@ -77,42 +70,147 @@ final class Migrator {
 			return $status;
 		}
 
-		if ( ! $this->acquire_lock() ) {
-			return self::LOCKED;
+		try {
+			$lock = $this->lock_name();
+			if ( ! $this->acquire( $lock ) ) {
+				return self::LOCKED;
+			}
+		} catch ( PersistenceException ) {
+			return self::FAILED;
 		}
 
 		try {
-			require_once trailingslashit( ABSPATH ) . 'wp-admin/includes/upgrade.php';
-
-			for ( $version = $this->installed_version() + 1; $version <= Schema::VERSION; ++$version ) {
-				if ( ! $this->apply( $version ) ) {
-					return self::FAILED;
-				}
-
-				update_option( self::VERSION_OPTION, (string) $version, true );
-			}
+			return $this->run();
+		} catch ( PersistenceException ) {
+			return self::FAILED;
 		} finally {
-			$this->release_lock();
+			$this->release( $lock );
+		}
+	}
+
+	/**
+	 * Applies every pending step while holding the lock.
+	 *
+	 * @throws PersistenceException When a query fails.
+	 */
+	private function run(): string {
+		$installed = $this->stored_version();
+		$status    = self::status_of( $installed );
+		if ( self::PENDING !== $status || null === $installed ) {
+			// Another migrator finished first, or the stored value changed under us.
+			wp_cache_delete( 'alloptions', 'options' );
+			wp_cache_delete( self::VERSION_OPTION, 'options' );
+
+			return self::PENDING === $status ? self::FAILED : $status;
+		}
+
+		require_once trailingslashit( ABSPATH ) . 'wp-admin/includes/upgrade.php';
+
+		for ( $version = $installed + 1; $version <= Schema::VERSION; ++$version ) {
+			$statements = Schema::migration( $version, $this->wpdb->prefix, $this->wpdb->get_charset_collate() );
+			if ( array() === $statements ) {
+				return self::FAILED;
+			}
+
+			dbDelta( $statements );
+
+			if ( ! $this->verify( $version ) ) {
+				return self::FAILED;
+			}
+
+			update_option( self::VERSION_OPTION, (string) $version, true );
+			if ( $this->stored_version() !== $version ) {
+				return self::FAILED;
+			}
 		}
 
 		return self::MIGRATED;
 	}
 
 	/**
-	 * Applies one migration and verifies its tables.
+	 * Whether every table that exists from this version on has its expected structure.
 	 *
-	 * @param int $version Migration version.
+	 * Only the current version's structure is known, so intermediate steps check that their
+	 * tables exist and use InnoDB, and the last step checks everything.
+	 *
+	 * @param int $version Migration version just applied.
+	 * @throws PersistenceException When a query fails.
 	 */
-	private function apply( int $version ): bool {
-		$statements = Schema::migration( $version, $this->wpdb->prefix, $this->wpdb->get_charset_collate() );
-		if ( array() === $statements ) {
-			return false;
+	private function verify( int $version ): bool {
+		$expected = Schema::expected();
+
+		foreach ( Schema::tables_by_version() as $since => $tables ) {
+			if ( $since > $version ) {
+				continue;
+			}
+
+			foreach ( $tables as $table ) {
+				if ( ! $this->is_innodb( $this->wpdb->prefix . $table ) ) {
+					return false;
+				}
+
+				if ( Schema::VERSION === $version && ( ! isset( $expected[ $table ] ) || ! $this->matches( $this->wpdb->prefix . $table, $expected[ $table ] ) ) ) {
+					return false;
+				}
+			}
 		}
 
-		dbDelta( $statements );
+		return true;
+	}
 
-		foreach ( Schema::tables_by_version()[ $version ] ?? array() as $table ) {
-			if ( ! $this->table_exists( $this->wpdb->prefix . $table ) ) {
+	/**
+	 * Whether a table exists and uses InnoDB.
+	 *
+	 * @param string $table Full table name.
+	 * @throws PersistenceException When the query fails.
+	 */
+	private function is_innodb( string $table ): bool {
+		$wpdb   = $this->wpdb;
+		$engine = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $table ) ) );
+
+		return is_string( $engine ) && 0 === strcasecmp( $engine, 'InnoDB' );
+	}
+
+	/**
+	 * Whether a table has the expected columns, binary cipher columns and indexes.
+	 *
+	 * @param string $table    Full table name.
+	 * @param array  $expected Structure, from Schema::expected().
+	 * @phpstan-param array{columns: list<string>, binary: list<string>, indexes: array<string, array{unique: bool, columns: list<string>}>} $expected
+	 * @throws PersistenceException When a query fails.
+	 */
+	private function matches( string $table, array $expected ): bool {
+		$wpdb    = $this->wpdb;
+		$columns = array();
+		foreach ( (array) Database::read( $wpdb, $wpdb->get_results( $wpdb->prepare( 'SELECT COLUMN_NAME AS name, COLLATION_NAME AS collation FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $table ), ARRAY_A ) ) as $row ) {
+			if ( is_array( $row ) ) {
+				$columns[ (string) $row['name'] ] = is_string( $row['collation'] ) ? $row['collation'] : '';
+			}
+		}
+
+		foreach ( $expected['columns'] as $column ) {
+			if ( ! array_key_exists( $column, $columns ) ) {
+				return false;
+			}
+		}
+
+		foreach ( $expected['binary'] as $column ) {
+			if ( 'ascii_bin' !== ( $columns[ $column ] ?? '' ) ) {
+				return false;
+			}
+		}
+
+		$indexes = array();
+		foreach ( (array) Database::read( $wpdb, $wpdb->get_results( $wpdb->prepare( 'SELECT INDEX_NAME AS name, NON_UNIQUE AS non_unique, COLUMN_NAME AS col FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s ORDER BY INDEX_NAME, SEQ_IN_INDEX', $table ), ARRAY_A ) ) as $row ) {
+			if ( is_array( $row ) ) {
+				$name                          = (string) $row['name'];
+				$indexes[ $name ]['unique']    = '0' === (string) $row['non_unique'];
+				$indexes[ $name ]['columns'][] = (string) $row['col'];
+			}
+		}
+
+		foreach ( $expected['indexes'] as $name => $index ) {
+			if ( ! isset( $indexes[ $name ] ) || $indexes[ $name ]['unique'] !== $index['unique'] || $indexes[ $name ]['columns'] !== $index['columns'] ) {
 				return false;
 			}
 		}
@@ -121,49 +219,82 @@ final class Migrator {
 	}
 
 	/**
-	 * Whether a table exists.
+	 * The stored version, read from the database rather than the cache; 0 when absent, null
+	 * when the stored value is not a version.
 	 *
-	 * @param string $table Full table name.
+	 * @throws PersistenceException When the query fails.
 	 */
-	private function table_exists( string $table ): bool {
+	private function stored_version(): ?int {
 		$wpdb  = $this->wpdb;
-		$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
+		$value = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $wpdb->options, self::VERSION_OPTION ) ) );
 
-		return $table === $found;
+		return self::version( $value ?? '0' );
 	}
 
 	/**
-	 * Inserts the lock row; removes a stale one first.
+	 * The session lock name for this database and table prefix (at most 64 characters).
+	 *
+	 * @throws PersistenceException When the query fails.
 	 */
-	private function acquire_lock(): bool {
+	private function lock_name(): string {
 		$wpdb = $this->wpdb;
-		$now  = $this->clock->now()->getTimestamp();
+		$name = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( "SELECT CONCAT('webhook_craft_migrate_', LEFT(SHA2(CONCAT(DATABASE(), '.', %s), 256), 32))", $wpdb->prefix ) ) );
+		if ( ! is_string( $name ) || '' === $name ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
 
-		$wpdb->query(
-			(string) $wpdb->prepare(
-				'DELETE FROM %i WHERE option_name = %s AND CAST(option_value AS UNSIGNED) < %d',
-				$wpdb->options,
-				self::LOCK_OPTION,
-				$now
-			)
-		);
-
-		$inserted = $wpdb->query(
-			(string) $wpdb->prepare(
-				"INSERT IGNORE INTO %i (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
-				$wpdb->options,
-				self::LOCK_OPTION,
-				(string) ( $now + self::LOCK_SECONDS )
-			)
-		);
-
-		return 1 === $inserted;
+		return $name;
 	}
 
 	/**
-	 * Removes the lock row.
+	 * Takes the session lock without waiting.
+	 *
+	 * @param string $lock Lock name.
+	 * @throws PersistenceException When the query fails.
 	 */
-	private function release_lock(): void {
-		$this->wpdb->delete( $this->wpdb->options, array( 'option_name' => self::LOCK_OPTION ), array( '%s' ) );
+	private function acquire( string $lock ): bool {
+		$wpdb = $this->wpdb;
+
+		return '1' === Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) );
+	}
+
+	/**
+	 * Releases the session lock; a no-op unless this connection holds it.
+	 *
+	 * @param string $lock Lock name.
+	 */
+	private function release( string $lock ): void {
+		$wpdb = $this->wpdb;
+		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+	}
+
+	/**
+	 * A stored version value as an integer.
+	 *
+	 * @param mixed $value Stored value.
+	 */
+	private static function version( mixed $value ): ?int {
+		if ( is_int( $value ) && $value >= 0 ) {
+			return $value;
+		}
+
+		return is_string( $value ) && 1 === preg_match( '/^(?:0|[1-9][0-9]{0,8})$/D', $value ) ? (int) $value : null;
+	}
+
+	/**
+	 * The status for a version.
+	 *
+	 * @param int|null $installed Version, or null when unreadable.
+	 */
+	private static function status_of( ?int $installed ): string {
+		if ( null === $installed ) {
+			return self::UNKNOWN;
+		}
+
+		if ( $installed > Schema::VERSION ) {
+			return self::NEWER;
+		}
+
+		return Schema::VERSION === $installed ? self::CURRENT : self::PENDING;
 	}
 }

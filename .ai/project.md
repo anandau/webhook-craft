@@ -17,7 +17,7 @@ Agents run **check** before every handover. Details are in `docs/DEVELOPMENT.md`
 | **Check (all local gates)** | `composer check && npm run check` |
 | PHP only | `composer check`: `lint:php` (PHPCS), `analyse` (PHPStan), `test:php` (PHPUnit unit suite) |
 | JS only | `npm run check`: `lint:js`, `typecheck`, `test:js`, `build` |
-| Integration (wp-env only) | `composer test:integration` inside the wp-env `cli` container; runs in CI. It refuses to run unless the WordPress environment type is `local` or `development` |
+| Integration (wp-env only) | `composer test:integration` in the disposable `.wp-env.integration.json` environment (see `docs/DEVELOPMENT.md`); runs in CI. It refuses every other site, including the development environment |
 
 Tests must not make network calls. Use fake transports and adapters, as `AGENTS.md` requires.
 

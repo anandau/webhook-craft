@@ -2,6 +2,7 @@
 /.git
 /.github
 /.wp-env.json
+/.wp-env.integration.json
 /admin
 /docs
 /node_modules
@@ -20,5 +21,6 @@
 /phpcs.xml.dist
 /phpstan.neon.dist
 /phpunit.xml.dist
+/phpunit.integration.xml.dist
 /tsconfig.json
 /eslint.config.cjs

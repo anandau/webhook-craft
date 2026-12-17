@@ -1,6 +1,6 @@
 # ADR-0015: Storage, vault and key rotation (checkpoint 2A)
 
-- Status: **Proposed**. It records product-owner decisions D13 (rotation), D14 (integration tests) and D15 (database sniffs), given 2026-12-18 before implementation. The design details below need acceptance.
+- Status: **Accepted with corrections** (product-owner decision D17: B, 2026-12-18, PR #20). It records decisions D13 (rotation), D14 (integration tests) and D15 (database sniffs). The corrections for Codex review findings F1–F9 (review of `869cfb5`) are folded into sections 2–7. Decision D16 keeps the integration test configuration out of the release zip.
 - Date: 2026-12-18
 - Relates to: ARCHITECTURE.md §11, §12 and §15; ADR-0002 (master key, rotation deferred to Phase 2); `docs/PHASE_2_PLAN.md` checkpoint 2A.
 
@@ -23,39 +23,51 @@ Phase 2 is the first phase that stores data. ARCHITECTURE.md fixes the tables, t
 
 1. Set the new key as `WEBHOOK_CRAFT_MASTER_KEY` and the old key as `WEBHOOK_CRAFT_MASTER_KEY_PREVIOUS`. Each can be a constant or an environment variable, like the current key.
 2. New records use the new key. Existing records still decrypt with the previous key.
-3. `VaultRotation` reseals drafts, definitions and credential secrets with the new key:
-   - in bounded batches, in ID order;
-   - each update is fenced on the old ciphertext, so a concurrent write is never overwritten;
-   - content, checksums and lock versions do not change;
-   - a record no configured key can decrypt is counted and left alone.
-4. When nothing is pending, the previous key can be removed.
+3. `VaultRotation::reseal_batch( $limit, $cursor )` reseals drafts, definitions and credential secrets with the new key:
+   - **bounded:** at most `$limit` record IDs per column are read, then each record on its own;
+   - **cursor-paged:** each column resumes after the last ID the previous batch scanned. A record that no configured key can decrypt is counted as `failed`, stays pending, and never blocks the records after it. A batch reports `complete` when every column has been scanned to the end (F7);
+   - **fenced:** a record is replaced only if its ciphertext is still, byte for byte, the one that was read. Otherwise it is counted as `skipped`. A credential's ciphertext and key ID change in the same statement (F8);
+   - content, checksums and lock versions do not change.
+4. **Retiring the previous key.** Remove it only when a full scan is `complete` and `pending()` reports zero for every column.
+   - A failed count or batch query is `webhook_craft_database_error`, never a zero count (F2).
+   - A record that stays pending, for example an unreadable one, keeps the previous key needed until it is repaired or deleted.
 
 In 2A the rotation service and its pending counts exist. 2C runs it in background batches through Action Scheduler. Until then, it has no trigger in production.
 
 ### 3. Schema and migrations
 
-- The tables follow ARCHITECTURE.md §11. 2A adds `flows`, `flow_revisions` and `credentials`. The deliveries and attempts tables arrive in 2B and 2C as later migrations, with the code that uses them.
+- **Tables.** They follow ARCHITECTURE.md §11. 2A adds `flows`, `flow_revisions` and `credentials`. The deliveries and attempts tables arrive in 2B and 2C as later migrations, with the code that uses them.
   - `credentials.key_version` holds the key ID used for the secret.
   - `flow_revisions.schema_version` is a small integer.
-- Migrations are ordered. Each one is applied with dbDelta, its tables are verified, and only then is `webhook_craft_db_version` raised. An interrupted step repeats safely.
-- **Lock.** An expiring row (`webhook_craft_migration_lock`, 300 s) is inserted with `INSERT IGNORE` straight into the options table, so only one concurrent migrator wins. `add_option()` is not atomic for this. A stale lock is deleted first.
-- A schema newer than the code is never touched. Activation and boot apply pending migrations, and the health screen shows `current`, `pending` or `newer`. Persistence and delivery code must check for `current` before use (2B and 2C).
+  - Ciphertext columns are `LONGTEXT CHARACTER SET ascii COLLATE ascii_bin`, so comparisons and prefix matches are byte for byte.
+- **Lock (F6).** The migrator holds a database session lock (`GET_LOCK`) for its whole run. The lock is named for the database and table prefix.
+  - The server releases it when the connection ends. It never expires while its owner is alive, and only its owner can release it.
+  - So a slow migrator can neither be overtaken nor release a successor's lock.
+  - Under the lock, the stored version is read again from the database, not the option cache.
+- **Steps (F5).** Each migration is applied with dbDelta. Then every table is checked against `Schema::expected()`: InnoDB, required columns, the binary cipher columns, and every index with its uniqueness and column order. Only then is `webhook_craft_db_version` raised, and it is read back from the database.
+  - Any failure stops the run with the previous version recorded, so the next attempt repeats the step.
+- **Status.** A schema newer than the code (`newer`) or an unreadable stored version (`unknown`) is never touched.
+  - Activation and boot apply pending migrations. The health screen shows the status.
+  - Persistence and delivery code must check for `current` before use (2B and 2C).
 
 ### 4. Flows and revisions
 
-- **Optimistic locking.** Every write names the `lock_version` it read. A stale version is `webhook_craft_flow_conflict`, and nothing is written.
-- **Publishing** runs as one transaction:
-  1. a guarded lock bump;
-  2. `MAX(revision_no) + 1 … FOR UPDATE`;
-  3. the revision insert;
-  4. the active-revision pointer.
+- **Optimistic locking.** Every write names the `lock_version` it read. A stale version is `webhook_craft_flow_conflict`, and nothing is written. A failed query is `webhook_craft_database_error`, never a conflict or "not found".
+- **Publishing (F3)** runs as one transaction, and every step is checked:
+  1. `START TRANSACTION`; if it fails, nothing is written;
+  2. a guarded lock bump;
+  3. `MAX(revision_no) + 1 … FOR UPDATE`, which must return an integer;
+  4. the revision insert;
+  5. the active-revision pointer, guarded on the new lock version, which must change exactly one row;
+  6. `COMMIT`.
 
-  Any failure rolls everything back.
+  A failed step rolls back. A failed `COMMIT` is `webhook_craft_commit_uncertain`: the outcome is then unknown, and the caller must read the flow again before retrying. The unique `(flow_id, revision_no)` index is the last guard against duplicate numbers.
 - **Revisions are insert-only.** Each holds canonical JSON, the compact `JsonSerializer::for_configuration()` form. Its SHA-256 checksum is verified on every load (`webhook_craft_revision_corrupt`) and never exposed. A plain hash, rather than a keyed one, keeps checksums stable across key rotation; it is stored next to ciphertext that is far too large to guess.
+- **Ownership (F9).** A flow's active revision must belong to that flow; this is checked before anything is decrypted (`webhook_craft_revision_mismatch`).
 - **Deleting is soft.** The flow is disabled and hidden, and its revisions stay for history.
 - **Lifecycle.**
   - Publishing validates with the authoritative validator. When authentication is not `none`, the credential reference must be the UUID of an active credential of the same type (`webhook_craft_credential_unavailable` at `/destination/authentication/credential`).
-  - Enabling needs a ready master key and an active revision that still validates now, against the current catalog and credentials.
+  - Enabling needs a ready master key and an active revision of the same flow that still validates now, against the current catalog and credentials.
   - Drafts must be JSON objects within the configuration limits. The draft validator is Phase 3.
 
 ### 5. Credentials
@@ -65,16 +77,28 @@ In 2A the rotation service and its pending counts exist. 2C runs it in backgroun
   - header text is visible ASCII and inner spaces only, so no CR, LF or control characters;
   - Basic parts are UTF-8 without control characters, and the username has no colon.
 - **Header names** are RFC 7230 tokens and never reserved. Reserved names cover authentication, hop-by-hop and transport-managed headers, plus the plugin's own identifiers.
-- **Changes.** Type and public configuration never change. Rotating the secret is allowed, and queued retries use the rotated secret, as §10 intends. Revocation is permanent and blocks reading the secret.
+- **Changes.** Type and public configuration never change. Rotating the secret is allowed, and queued retries use the rotated secret, as §10 intends.
+- **Revocation (F4)** is permanent and blocks reading the secret.
+  - Revoking a revoked credential succeeds and keeps the first revocation time.
+  - `revoke()` never returns an active record: a failed write is `webhook_craft_database_error`.
+  - A failed rotation or secret read is a database error, never "revoked".
 
-### 6. Tests and lint (decisions D14 and D15)
+### 6. Database errors
 
-- The integration suite loads WordPress inside wp-env and refuses to run unless the environment type is `local` or `development`. It uses synthetic keys only.
-- `WordPress.DB.DirectDatabaseQuery` is excluded only for the persistence layer and the integration tests: the plugin's own tables are always read fresh. Every query uses `prepare()` with `%i` table placeholders, and the PreparedSQL sniffs stay on everywhere.
-- Exceptions follow the D5 pattern: stable codes built by factories (`PersistenceException::raise()`, `VaultException::raise()`, `FlowPublishException::raise()`). There are no suppressions.
+`Persistence\Database` checks every `wpdb` result. A failed query (`false`, or a set `last_error`) is `webhook_craft_database_error`, and an aggregate must be a non-negative integer. No message carries SQL, database error text or content.
+
+### 7. Tests and lint (decisions D14, D15 and D17)
+
+- **A disposable site (F1).** The integration suite runs only in its own wp-env environment, `.wp-env.integration.json`, which has its own containers and database. The bootstrap refuses any site that does not define `WEBHOOK_CRAFT_INTEGRATION_SITE` as true in a `local` environment, before a single test runs, so the normal development site is never touched.
+  - CI also runs the suite against the development environment and checks that it refuses and leaves a sentinel row intact.
+  - The suite uses synthetic keys only.
+- **Failure paths.** A second database connection (`tests/Integration/Connection`) injects failed queries and acts in the middle of an operation. It covers failed counts, reads and writes, each publish step, revocation, lock contention between connections, competing publishes, and concurrent secret changes during rotation.
+- **Lint.** `WordPress.DB.DirectDatabaseQuery` is excluded only for the persistence layer and the integration tests: the plugin's own tables are always read fresh. Every query uses `prepare()` with `%i` table placeholders, and the PreparedSQL sniffs stay on everywhere.
+- **Exceptions** follow the D5 pattern: stable codes built by factories or literal codes (`PersistenceException::raise()`, `VaultException::raise()`, `FlowPublishException::raise()`). There are no suppressions.
 
 ## Consequences
 
 - A database backup is useless without the master key. Rotation needs both keys configured until it completes, and the operator documentation says so.
 - A plain SHA-256 checksum allows equality checks between revisions with access to the database; it reveals nothing about content that is not already there.
-- The integration suite only runs in CI and in wp-env, not in the pure unit run.
+- The integration suite only runs in CI and in its own wp-env environment, not in the pure unit run.
+- A failed `COMMIT` leaves the caller to reconcile by reading the flow again; the outcome is reported, never guessed.

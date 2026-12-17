@@ -75,7 +75,7 @@ final class CredentialRepository {
 			array( '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s' )
 		);
 
-		if ( 1 !== $inserted ) {
+		if ( 1 !== Database::rows( $wpdb, $inserted ) ) {
 			throw new PersistenceException( 'webhook_craft_database_error' );
 		}
 
@@ -86,22 +86,24 @@ final class CredentialRepository {
 	 * A credential, active or revoked.
 	 *
 	 * @param int $id Credential ID.
+	 * @throws PersistenceException When the read fails or the record is unreadable.
 	 */
 	public function find( int $id ): ?CredentialRecord {
 		$wpdb = $this->wpdb;
 
-		return self::record( $wpdb->get_row( $wpdb->prepare( 'SELECT id, uuid, name, type, public_config_json, created_at, updated_at, revoked_at FROM %i WHERE id = %d', $this->table(), $id ), ARRAY_A ) );
+		return self::record( Database::read( $wpdb, $wpdb->get_row( $wpdb->prepare( 'SELECT id, uuid, name, type, public_config_json, created_at, updated_at, revoked_at FROM %i WHERE id = %d', $this->table(), $id ), ARRAY_A ) ) );
 	}
 
 	/**
 	 * A credential by UUID, as flow definitions reference it.
 	 *
 	 * @param string $uuid UUID.
+	 * @throws PersistenceException When the read fails or the record is unreadable.
 	 */
 	public function find_by_uuid( string $uuid ): ?CredentialRecord {
 		$wpdb = $this->wpdb;
 
-		return self::record( $wpdb->get_row( $wpdb->prepare( 'SELECT id, uuid, name, type, public_config_json, created_at, updated_at, revoked_at FROM %i WHERE uuid = %s', $this->table(), $uuid ), ARRAY_A ) );
+		return self::record( Database::read( $wpdb, $wpdb->get_row( $wpdb->prepare( 'SELECT id, uuid, name, type, public_config_json, created_at, updated_at, revoked_at FROM %i WHERE uuid = %s', $this->table(), $uuid ), ARRAY_A ) ) );
 	}
 
 	/**
@@ -109,7 +111,8 @@ final class CredentialRepository {
 	 *
 	 * @param int                  $id     Credential ID.
 	 * @param array<string, mixed> $secret New secret members.
-	 * @throws PersistenceException When it is missing, revoked or the secret is invalid.
+	 * @throws PersistenceException When it is missing, revoked or the secret is invalid, or a
+	 *                              query fails (`webhook_craft_database_error`).
 	 */
 	public function rotate_secret( int $id, array $secret ): CredentialRecord {
 		$credential = $this->require_active( $id );
@@ -127,26 +130,36 @@ final class CredentialRepository {
 			)
 		);
 
-		if ( 1 !== $updated ) {
-			throw new PersistenceException( 'webhook_craft_credential_revoked' );
+		if ( 1 !== Database::rows( $wpdb, $updated ) ) {
+			// No row changed: it was revoked in the meantime (or deleted).
+			$this->require_active( $id );
+
+			throw new PersistenceException( 'webhook_craft_database_error' );
 		}
 
 		return $this->require( $id );
 	}
 
 	/**
-	 * Revokes a credential permanently.
+	 * Revokes a credential permanently. Revoking a revoked credential succeeds and keeps the
+	 * first revocation time. The returned record is always revoked.
 	 *
 	 * @param int $id Credential ID.
-	 * @throws PersistenceException When it is missing.
+	 * @throws PersistenceException When it is missing, or a query fails or does not take effect
+	 *                              (`webhook_craft_database_error`).
 	 */
 	public function revoke( int $id ): CredentialRecord {
 		$credential = $this->require( $id );
 		$wpdb       = $this->wpdb;
 
-		$wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET revoked_at = %s, updated_at = %s WHERE id = %d AND revoked_at IS NULL', $this->table(), $this->now(), $this->now(), $credential->id ) );
+		Database::rows( $wpdb, $wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET revoked_at = %s, updated_at = %s WHERE id = %d AND revoked_at IS NULL', $this->table(), $this->now(), $this->now(), $credential->id ) ) );
 
-		return $this->require( $id );
+		$revoked = $this->require( $id );
+		if ( $revoked->is_active() ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
+
+		return $revoked;
 	}
 
 	/**
@@ -154,11 +167,11 @@ final class CredentialRepository {
 	 *
 	 * @param CredentialRecord $credential Credential.
 	 * @return array<string, string>
-	 * @throws PersistenceException When it is missing, revoked or unreadable.
+	 * @throws PersistenceException When it is missing, revoked or unreadable, or the read fails.
 	 */
 	public function secret( CredentialRecord $credential ): array {
 		$wpdb   = $this->wpdb;
-		$cipher = $wpdb->get_var( $wpdb->prepare( 'SELECT secret_cipher FROM %i WHERE id = %d AND revoked_at IS NULL', $this->table(), $credential->id ) );
+		$cipher = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT secret_cipher FROM %i WHERE id = %d AND revoked_at IS NULL', $this->table(), $credential->id ) ) );
 
 		if ( ! is_string( $cipher ) ) {
 			throw new PersistenceException( 'webhook_craft_credential_revoked' );

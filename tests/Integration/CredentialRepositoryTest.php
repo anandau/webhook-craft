@@ -126,4 +126,29 @@ final class CredentialRepositoryTest extends IntegrationTestCase {
 		$this->expectExceptionMessage( 'webhook_craft_vault_decrypt_failed' );
 		$this->credentials->secret( $second );
 	}
+
+	public function test_a_failed_revocation_is_an_error_and_never_reports_success(): void {
+		$credential = $this->credentials->create( 'Revoke', CredentialType::BEARER, array(), array( 'token' => self::TOKEN ), 1 );
+		$faulty     = new CredentialRepository( $this->connection( array( '/SET revoked_at/' ) ), $this->vault, new FixedClock() );
+
+		self::assertSame( 'webhook_craft_database_error', self::failure( fn () => $faulty->revoke( $credential->id ) ) );
+		self::assertNull( self::value( Schema::CREDENTIALS, 'revoked_at', $credential->id ), 'The failure is reported, not hidden.' );
+
+		$first  = $this->credentials->revoke( $credential->id );
+		$second = $this->credentials->revoke( $credential->id );
+		self::assertFalse( $first->is_active() );
+		self::assertFalse( $second->is_active(), 'Revoking again succeeds.' );
+		self::assertSame( $first->revoked_at, $second->revoked_at, 'The first revocation time is kept.' );
+	}
+
+	public function test_a_failed_rotation_is_an_error_not_a_revocation(): void {
+		$credential = $this->credentials->create( 'Rotate', CredentialType::BEARER, array(), array( 'token' => 'old' ), 1 );
+		$faulty     = new CredentialRepository( $this->connection( array( '/SET secret_cipher/' ) ), $this->vault, new FixedClock() );
+
+		self::assertSame( 'webhook_craft_database_error', self::failure( fn () => $faulty->rotate_secret( $credential->id, array( 'token' => 'new' ) ) ) );
+		self::assertSame( array( 'token' => 'old' ), $this->credentials->secret( $credential ) );
+
+		$reader = new CredentialRepository( $this->connection( array( '/^SELECT secret_cipher/' ) ), $this->vault, new FixedClock() );
+		self::assertSame( 'webhook_craft_database_error', self::failure( fn () => $reader->secret( $credential ) ), 'A failed read is not "revoked".' );
+	}
 }

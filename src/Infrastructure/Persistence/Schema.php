@@ -13,8 +13,11 @@ namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
  * Per-site tables and their ordered migrations (ARCHITECTURE.md §11, §15; ADR-0015).
  *
  * - Tables are `{$wpdb->prefix}webhook_craft_*`, InnoDB, with the WordPress charset and
- *   collation. IDs are BIGINT UNSIGNED, times are UTC DATETIME, JSON and ciphertexts are
- *   LONGTEXT. There are no foreign keys and no database JSON operators.
+ *   collation. IDs are BIGINT UNSIGNED, times are UTC DATETIME, JSON is LONGTEXT.
+ *   Ciphertexts are ASCII LONGTEXT with a binary collation, so comparisons are byte for byte.
+ *   There are no foreign keys and no database JSON operators.
+ * - After each migration, the migrator checks every table against expected(): engine,
+ *   columns, indexes and the binary cipher columns.
  * - Each migration is applied once, in order, and recorded in `webhook_craft_db_version`
  *   only after it succeeds. A migration's statements are dbDelta-compatible, so re-running an
  *   interrupted step is safe.
@@ -44,6 +47,56 @@ final class Schema {
 	}
 
 	/**
+	 * The structure each table must have once the current version is applied.
+	 *
+	 * @return array<string, array{columns: list<string>, binary: list<string>, indexes: array<string, array{unique: bool, columns: list<string>}>}>
+	 */
+	public static function expected(): array {
+		return array(
+			self::FLOWS       => array(
+				'columns' => array( 'id', 'uuid', 'name', 'enabled', 'active_revision_id', 'draft_cipher', 'lock_version', 'created_by', 'updated_by', 'created_at', 'updated_at', 'deleted_at' ),
+				'binary'  => array( 'draft_cipher' ),
+				'indexes' => array(
+					'PRIMARY'         => self::index( true, 'id' ),
+					'uuid'            => self::index( true, 'uuid' ),
+					'enabled_deleted' => self::index( false, 'enabled', 'deleted_at' ),
+				),
+			),
+			self::REVISIONS   => array(
+				'columns' => array( 'id', 'flow_id', 'revision_no', 'trigger_id', 'schema_version', 'definition_cipher', 'checksum', 'created_by', 'created_at' ),
+				'binary'  => array( 'definition_cipher' ),
+				'indexes' => array(
+					'PRIMARY'       => self::index( true, 'id' ),
+					'flow_revision' => self::index( true, 'flow_id', 'revision_no' ),
+					'trigger_flow'  => self::index( false, 'trigger_id', 'flow_id' ),
+				),
+			),
+			self::CREDENTIALS => array(
+				'columns' => array( 'id', 'uuid', 'name', 'type', 'public_config_json', 'secret_cipher', 'key_version', 'created_by', 'created_at', 'updated_at', 'revoked_at' ),
+				'binary'  => array( 'secret_cipher' ),
+				'indexes' => array(
+					'PRIMARY' => self::index( true, 'id' ),
+					'uuid'    => self::index( true, 'uuid' ),
+				),
+			),
+		);
+	}
+
+	/**
+	 * An index description.
+	 *
+	 * @param bool   $unique  Whether it is unique.
+	 * @param string ...$columns Columns, in order.
+	 * @return array{unique: bool, columns: list<string>}
+	 */
+	private static function index( bool $unique, string ...$columns ): array {
+		return array(
+			'unique'  => $unique,
+			'columns' => array_values( $columns ),
+		);
+	}
+
+	/**
 	 * The dbDelta statements of one migration.
 	 *
 	 * @param int    $version         Migration version.
@@ -67,7 +120,7 @@ final class Schema {
   name varchar(191) NOT NULL,
   enabled tinyint(1) unsigned NOT NULL DEFAULT 0,
   active_revision_id bigint(20) unsigned DEFAULT NULL,
-  draft_cipher longtext DEFAULT NULL,
+  draft_cipher longtext CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
   lock_version int(10) unsigned NOT NULL DEFAULT 0,
   created_by bigint(20) unsigned NOT NULL DEFAULT 0,
   updated_by bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -84,7 +137,7 @@ final class Schema {
   revision_no int(10) unsigned NOT NULL,
   trigger_id varchar(100) NOT NULL,
   schema_version smallint(5) unsigned NOT NULL,
-  definition_cipher longtext NOT NULL,
+  definition_cipher longtext CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   checksum char(64) NOT NULL,
   created_by bigint(20) unsigned NOT NULL DEFAULT 0,
   created_at datetime NOT NULL,
@@ -98,7 +151,7 @@ final class Schema {
   name varchar(191) NOT NULL,
   type varchar(32) NOT NULL,
   public_config_json longtext NOT NULL,
-  secret_cipher longtext NOT NULL,
+  secret_cipher longtext CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   key_version varchar(32) NOT NULL,
   created_by bigint(20) unsigned NOT NULL DEFAULT 0,
   created_at datetime NOT NULL,

@@ -105,7 +105,8 @@ final class FlowLifecycle {
 	 * @param int $flow_id       Flow ID.
 	 * @param int $expected_lock Lock version the caller read.
 	 * @param int $user_id       Acting user.
-	 * @throws PersistenceException When the vault is not ready, or the flow is missing, changed or unpublished.
+	 * @throws PersistenceException When the vault is not ready, the flow is missing, changed or
+	 *                              unpublished, or its active revision belongs to another flow.
 	 *                              An active revision that is no longer valid is a FlowPublishException.
 	 */
 	public function enable( int $flow_id, int $expected_lock, int $user_id ): FlowRecord {
@@ -113,15 +114,13 @@ final class FlowLifecycle {
 			throw new PersistenceException( 'webhook_craft_vault_unavailable' );
 		}
 
-		$flow     = $this->flows->find( $flow_id );
-		$revision = null === $flow || null === $flow->active_revision_id ? null : $this->flows->revision( $flow->active_revision_id );
+		$flow = $this->flows->find( $flow_id );
 		if ( null === $flow ) {
 			throw new PersistenceException( 'webhook_craft_flow_not_found' );
 		}
 
-		if ( null === $revision ) {
-			throw new PersistenceException( 'webhook_craft_flow_not_published' );
-		}
+		// The active revision must belong to this flow; checked before anything is decrypted.
+		$revision = $this->flows->active_revision( $flow );
 
 		$this->assert_publishable( self::decode( $this->flows->definition( $revision ) ) );
 
