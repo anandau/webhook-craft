@@ -140,14 +140,24 @@ final class StaticType {
 	}
 
 	/**
-	 * Whether this type is not statically incompatible with the accepted types.
+	 * Whether a transform accepting these types can take this type as input (ADR-0012 §5).
 	 *
-	 * @param array $accepted Accepted types.
+	 * Null alone never makes a step compatible: when any non-null type is possible, one of
+	 * them must be accepted; only a null-only input relies on null being accepted. Any other
+	 * mismatch that remains possible is a runtime type error, never a coercion.
+	 *
+	 * @param array $accepted Accepted input types.
 	 *
 	 * @phpstan-param list<ValueType> $accepted
 	 */
-	public function compatible_with( array $accepted ): bool {
-		return TypeCompatibility::NEVER !== $this->compatibility( $accepted );
+	public function accepted_as_transform_input( array $accepted ): bool {
+		$non_null = array_values( array_filter( $this->types, static fn ( ValueType $type ): bool => ValueType::NULL !== $type ) );
+
+		if ( array() === $non_null ) {
+			return in_array( ValueType::NULL, $accepted, true );
+		}
+
+		return TypeCompatibility::NEVER !== self::classify( $non_null, $accepted );
 	}
 
 	/**

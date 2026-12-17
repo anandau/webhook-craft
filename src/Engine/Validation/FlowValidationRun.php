@@ -578,7 +578,7 @@ final class FlowValidationRun {
 				}
 			}
 
-			if ( null !== $type && ! $type->compatible_with( $definition->accepted_types() ) ) {
+			if ( null !== $type && ! $type->accepted_as_transform_input( $definition->accepted_types() ) ) {
 				$this->error( 'webhook_craft_transform_type_mismatch', $step_path );
 			}
 

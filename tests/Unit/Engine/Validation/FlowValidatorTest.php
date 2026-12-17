@@ -1034,14 +1034,62 @@ final class FlowValidatorTest extends TestCase {
 		}
 	}
 
+	public function test_null_alone_never_makes_a_transform_compatible(): void {
+		$string_or_null = self::stub( 'text.string_or_null', array( ValueType::STRING, ValueType::NULL ), array( ValueType::STRING ) );
+		$string_only    = self::stub( 'text.string_only', array( ValueType::STRING ), array( ValueType::STRING ) );
+		$date_or_null   = self::stub( 'text.date_or_null', array( ValueType::STRING ), array( ValueType::DATETIME, ValueType::NULL ) );
+		$mixed_output   = self::stub( 'text.mixed_output', array( ValueType::STRING ), array( ValueType::STRING, ValueType::INTEGER, ValueType::NULL ) );
+		$catalog        = new PilotCatalog( true, array(), array( $string_or_null, $string_only, $date_or_null, $mixed_output ) );
+
+		$check = static function ( stdClass $node, string ...$transforms ) use ( $catalog ): ValidationResult {
+			$node->transforms = array_map(
+				static fn ( string $id ): stdClass => (object) array( 'id' => $id ),
+				$transforms
+			);
+
+			$flow = self::pilot_flow();
+
+			$flow->payload = $node;
+
+			return self::validate( $flow, $catalog );
+		};
+
+		$mismatch = 'webhook_craft_transform_type_mismatch';
+
+		self::assertTrue( $check( self::field( 'order.paid_at' ), 'text.string_or_null' )->has( $mismatch, '/payload/transforms/0' ), 'A nullable date only shares null with string-or-null.' );
+		self::assertTrue( $check( self::field( 'order.shipping.phone' ), 'text.string_or_null' )->is_valid(), 'A nullable string matches.' );
+		self::assertTrue( $check( self::field( 'order.shipping.phone' ), 'text.string_only' )->is_valid(), 'Null in a nullable string is a runtime check.' );
+		self::assertTrue( $check( self::literal( null ), 'text.string_only' )->has( $mismatch, '/payload/transforms/0' ), 'Null-only input needs explicit null support.' );
+		self::assertTrue( $check( self::literal( null ), 'text.string_or_null' )->is_valid(), 'Null-only input with null support.' );
+		self::assertTrue( $check( self::literal( 'x' ), 'text.date_or_null', 'text.string_or_null' )->has( $mismatch, '/payload/transforms/1' ), 'A date-or-null output only shares null.' );
+		self::assertTrue( $check( self::literal( 'x' ), 'text.mixed_output', 'text.string_only' )->is_valid(), 'A mixed output that may be a string.' );
+	}
+
+	/**
+	 * A stub transformer for type checks.
+	 *
+	 * @param string $id       ID.
+	 * @param array  $accepted Accepted input types.
+	 * @param array  $output   Output types.
+	 *
+	 * @phpstan-param list<ValueType> $accepted
+	 * @phpstan-param list<ValueType> $output
+	 */
+	private static function stub( string $id, array $accepted, array $output ): StubTransformer {
+		return new StubTransformer( new TransformerDefinition( $id, 'Stub', '', 'text', $accepted, $output ) );
+	}
+
 	public function test_comparisons_use_only_the_types_each_side_accepts(): void {
 		$nullable_paid_at = self::field( 'order.paid_at' );
+		$nullable_total   = self::field( 'order.total' );
 
 		$nullable_paid_at->on_missing = 'null';
+		$nullable_total->on_missing   = 'null';
 
 		$flow = self::pilot_flow();
 
-		$flow->conditions = self::group( array( self::rule( $nullable_paid_at, 'gte', self::field( 'order.total' ) ) ) );
+		// Both operands may be null, so null is genuinely shared; it is not an ordered type.
+		$flow->conditions = self::group( array( self::rule( $nullable_paid_at, 'gte', $nullable_total ) ) );
 
 		self::assertTrue( self::validate( $flow )->has( 'webhook_craft_operands_incompatible', '/conditions/children/0' ), 'Their only shared type, null, is not ordered.' );
 

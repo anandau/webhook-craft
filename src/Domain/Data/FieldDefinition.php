@@ -86,7 +86,10 @@ final class FieldDefinition implements DefinitionInterface {
 				throw RegistryException::because( 'webhook_craft_item_schema_requires_list' );
 			}
 
-			self::assert_item_schema( $item_schema );
+			// A fresh list holding the entries by value: references in the caller's array
+			// cannot change the schema (or its sensitivity) after it is checked. An empty
+			// schema stays an empty list, distinct from null.
+			$item_schema = self::checked_item_schema( $item_schema );
 		}
 
 		if ( null !== $item_type ) {
@@ -205,16 +208,18 @@ final class FieldDefinition implements DefinitionInterface {
 	}
 
 	/**
-	 * Validates an item schema.
+	 * Validates an item schema and returns a fresh list holding its entries by value.
 	 *
 	 * @param array<int|string, mixed> $fields Fields.
+	 * @return list<FieldDefinition>
 	 * @throws RegistryException When invalid.
 	 */
-	private static function assert_item_schema( array $fields ): void {
+	private static function checked_item_schema( array $fields ): array {
 		if ( ! array_is_list( $fields ) ) {
 			throw RegistryException::because( 'webhook_craft_invalid_item_schema' );
 		}
 
+		$copy = array();
 		$seen = array();
 		foreach ( $fields as $field ) {
 			if ( ! $field instanceof self || ! StableId::is_simple( $field->id() ) ) {
@@ -229,7 +234,11 @@ final class FieldDefinition implements DefinitionInterface {
 			if ( isset( $seen[ $field->id() ] ) ) {
 				throw RegistryException::because( 'webhook_craft_duplicate_field_id' );
 			}
+
 			$seen[ $field->id() ] = true;
+			$copy[]               = $field;
 		}
+
+		return $copy;
 	}
 }

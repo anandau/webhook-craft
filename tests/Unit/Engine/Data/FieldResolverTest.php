@@ -232,6 +232,23 @@ final class FieldResolverTest extends TestCase {
 		}
 	}
 
+	public function test_referenced_list_slots_cannot_change_a_resolved_value(): void {
+		foreach ( array( DataValue::integer( 5 ), DataValue::string( 'OTHER' ) ) as $replacement ) {
+			$slot       = DataValue::string( 'DIWALI10' );
+			$pilot      = new PilotCatalog( true, array( 'order.coupons' => DataValue::list_of( array( &$slot ) ) ) );
+			$resolver   = new FieldResolver( $pilot->catalog );
+			$resolution = new ResolutionContext( PilotCatalog::order_event() );
+
+			self::assertSame( 'DIWALI10', $this->resolve( $pilot, 'order.coupons', $resolution, null, $resolver )->list_items()[0]->raw() );
+
+			$slot = $replacement;
+
+			self::assertSame( 'DIWALI10', $this->resolve( $pilot, 'order.coupons', $resolution, null, $resolver )->list_items()[0]->raw(), 'The memoized list keeps its snapshot.' );
+			self::assertSame( 'DIWALI10', $this->resolve( $pilot, 'order.coupons' )->list_items()[0]->raw(), 'A fresh resolver sees the same snapshot.' );
+			self::assertSame( 2, $pilot->providers['order']->calls['order.coupons'], 'One call per resolver; the memoized read made none.' );
+		}
+	}
+
 	public function test_typed_lists_check_every_element(): void {
 		$mixed = new PilotCatalog( true, array( 'order.coupons' => DataValue::list_of( array( DataValue::string( 'DIWALI10' ), DataValue::integer( 5 ) ) ) ) );
 		$this->assert_fails( 'webhook_craft_provider_type_mismatch', fn () => $this->resolve( $mixed, 'order.coupons' ) );

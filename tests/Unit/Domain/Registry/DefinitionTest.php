@@ -173,6 +173,32 @@ final class DefinitionTest extends TestCase {
 		self::assertSame( array(), $exists->right_types() );
 	}
 
+	public function test_item_schemas_are_copied_by_value(): void {
+		$email  = new FieldDefinition( 'email', 'Email', ValueType::STRING, false, Sensitivity::STANDARD );
+		$schema = array( &$email );
+		$list   = new FieldDefinition( 'order.contacts', 'Contacts', ValueType::LIST, false, Sensitivity::STANDARD, '', $schema );
+
+		$email = new FieldDefinition( 'email', 'Email', ValueType::STRING, false, Sensitivity::PERSONAL );
+
+		$item_schema = $list->item_schema();
+		self::assertNotNull( $item_schema );
+		self::assertSame( Sensitivity::STANDARD, $item_schema[0]->sensitivity(), 'The stored schema keeps the checked entry.' );
+		self::assertSame( Sensitivity::STANDARD, $list->contained_sensitivity(), 'Sensitivity matches the stored schema.' );
+
+		$inner  = new FieldDefinition( 'name', 'Name', ValueType::STRING, false, Sensitivity::STANDARD );
+		$nested = array( &$inner );
+		$rows   = new FieldDefinition( 'rows', 'Rows', ValueType::LIST, false, Sensitivity::STANDARD, '', $nested );
+		$outer  = new FieldDefinition( 'order.groups', 'Groups', ValueType::LIST, false, Sensitivity::STANDARD, '', array( $rows ) );
+
+		$inner = new FieldDefinition( 'name', 'Name', ValueType::STRING, false, Sensitivity::PERSONAL );
+
+		self::assertSame( Sensitivity::STANDARD, $outer->contained_sensitivity(), 'Nested schemas stay consistent.' );
+
+		$empty = new FieldDefinition( 'order.empty', 'Empty', ValueType::LIST, false, Sensitivity::STANDARD, '', array() );
+		self::assertSame( array(), $empty->item_schema(), 'An empty schema stays empty, not null.' );
+		self::assertNull( ( new FieldDefinition( 'order.plain', 'Plain', ValueType::LIST, false, Sensitivity::STANDARD ) )->item_schema() );
+	}
+
 	public function test_item_field_ids_must_be_addressable_as_scoped_references(): void {
 		$fits = new FieldDefinition( str_repeat( 'a', FieldDefinition::MAX_ITEM_FIELD_ID_LENGTH ), 'Fits', ValueType::STRING, false, Sensitivity::STANDARD );
 		$list = new FieldDefinition( 'order.rows', 'Rows', ValueType::LIST, false, Sensitivity::STANDARD, '', array( $fits ) );

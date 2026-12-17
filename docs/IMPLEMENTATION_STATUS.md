@@ -1,6 +1,6 @@
 # Implementation status
 
-Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is implemented on `feature/phase-1-core-engine` (draft PR #11). The Codex round-1 review's findings F2–F11 are addressed, and product-owner decisions D1–D3 are applied; it awaits re-review.** Checkpoints 1B and 1C have not started and each needs a separate start approval (D2). Nothing is merged or deployed.
+Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is implemented on `feature/phase-1-core-engine` (draft PR #11). The Codex findings F2–F16 (rounds 1 and 2) are addressed, and product-owner decisions D1–D3 are applied; it awaits re-review.** Checkpoints 1B and 1C have not started and each needs a separate start approval (D2). Nothing is merged or deployed.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
 - [ ] Phase 1: Core engine (plan: `docs/PHASE_1_PLAN.md`)
@@ -60,14 +60,26 @@ Not in 1A, deliberately: transformer implementations, template interpolation, co
 
 Decision D3 (B) is applied: the `ExceptionNotEscaped` exclusion lists five Engine files instead of `src/Engine/*`.
 
-### Checkpoint 1A checks (GitHub Actions, PR #11)
+### Checkpoint 1A round-2 review corrections (Codex review of `26a552b`)
+
+| ID | Finding | Change | Evidence |
+|---|---|---|---|
+| F12 | Null alone admitted an incompatible transform | `StaticType::accepted_as_transform_input()`: a shared non-null type is required whenever a non-null input is possible; null-only input needs explicit null support. Operator semantics unchanged. | Nullable date into string-or-null rejected at `/payload/transforms/0`; nullable strings, null-only inputs with and without null support, mixed and date-or-null outputs |
+| F13 | Referenced list slots could change after validation | `DataValue::list_of()` copies elements by value | Reassigned slot (other type and same type): memoized and fresh reads keep the snapshot; provider call count |
+| F14 | A referenced schema entry could desynchronize sensitivity | `FieldDefinition` stores a by-value copy of the item schema; empty stays empty, distinct from null | Reassigned top-level and nested entries; schema and contained sensitivity agree |
+| F15 | The comparison fixture never shared null | Both operands use `on_missing: null` | Validator test |
+| F16 | Status contradicted D1 | This document | — |
+
+### Checkpoint 1A checks (GitHub Actions, PR #11, at `26a552b`)
+
+Counts below are from the round-2 commit `26a552b`. The results for the current head are in the latest handover on PR #11.
 
 | Check | Result |
 |---|---|
-| JS lint, typecheck, Jest (50), build | ✅ |
+| JS lint, typecheck, Jest (71), build | ✅ |
 | PHPCS/WPCS and PHPCompatibilityWP | ✅ PHP 8.1 and 8.4 |
 | PHPStan level 8 | ✅ (deliberate negative-test arguments are listed in `phpstan.neon.dist`; nothing else is suppressed) |
-| PHPUnit | ✅ 462 tests, 9,593 assertions on PHP 8.1 and 8.4 (all Phase 0 and earlier 1A tests preserved) |
+| PHPUnit | ✅ 480 tests, 9,970 assertions on PHP 8.1 and 8.4 (all Phase 0 and earlier 1A tests preserved) |
 | wp-env activation matrix (3 environments, unauthorized-user check) | ✅ |
 | Local PHP | ⛔ not available on the development machine; PHP checks run in CI only |
 
@@ -124,9 +136,9 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Phase 1 considerations (required at Phase 0 acceptance)
 
-1. **Decimal serialization as JSON numbers (ADR-0009):** evaluated in checkpoint 1A. ADR-0010 proposes an opt-in `number.to_json_number` output type written as exact digits; the default stays strings. **Awaiting product-owner acceptance**; no AST change has been made.
-2. **Duplicate-key policy for imported JSON (ADR-0008):** implemented in checkpoint 1A. The strict decoder (ADR-0011) rejects repeated keys at any depth with `webhook_craft_json_duplicate_key` and a byte offset. ADR-0011 is proposed for acceptance.
-3. **PHP semantic validator:** implemented in checkpoint 1A (ADR-0012). The serializer that follows ADR-0008 is implemented; payload compilation is 1C.
+1. **Decimal serialization as JSON numbers (ADR-0009):** evaluated in checkpoint 1A. ADR-0010's opt-in `number.to_json_number` output type, written as exact digits, was accepted as the direction for checkpoint 1B (decision D1, 2026-12-17); the default stays strings. The implementation is reviewed in 1B, which needs its own start approval (D2). No AST change has been made in 1A.
+2. **Duplicate-key policy for imported JSON (ADR-0008):** implemented in checkpoint 1A. The strict decoder (ADR-0011) rejects repeated keys at any depth with `webhook_craft_json_duplicate_key` and a byte offset. ADR-0011 was accepted by decision D1 (2026-12-17), subject to the re-review of PR #11 passing before merge.
+3. **PHP semantic validator:** implemented in checkpoint 1A (ADR-0012, accepted with amendments by decision D1, subject to re-review). The serializer that follows ADR-0008 is implemented; payload compilation is 1C.
 
 ## Open issues and release blockers
 
