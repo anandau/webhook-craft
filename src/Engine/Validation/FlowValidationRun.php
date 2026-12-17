@@ -87,6 +87,15 @@ final class FlowValidationRun {
 	private int $error_count = 0;
 
 	/**
+	 * Flow-wide default for nodes without `on_missing` (ADR-0007): `error` or `null`.
+	 * Read before the conditions and payload are validated; invalid values are reported
+	 * by delivery() and treated as `error` here.
+	 *
+	 * @var string
+	 */
+	private string $flow_missing_policy = 'error';
+
+	/**
 	 * Nodes seen.
 	 *
 	 * @var int
@@ -151,6 +160,8 @@ final class FlowValidationRun {
 		if ( null === $members ) {
 			return new ValidationResult( $this->errors );
 		}
+
+		$this->flow_missing_policy = self::declared_flow_missing_policy( $members['delivery'] ?? null );
 
 		if ( isset( $members['schema_version'] ) ) {
 			$version = $members['schema_version'];
@@ -623,11 +634,32 @@ final class FlowValidationRun {
 			}
 		}
 
-		if ( 'null' === $policy && null !== $type ) {
+		// A node without `on_missing` inherits the flow-wide policy, so the inherited and the
+		// explicit form of the same policy infer the same type. Explicit policies win.
+		$effective = $policy ?? ( isset( $members['on_missing'] ) ? null : $this->flow_missing_policy );
+
+		if ( 'null' === $effective && null !== $type ) {
 			$type = $type->with( ValueType::NULL );
 		}
 
 		return $type;
+	}
+
+	/**
+	 * The flow-wide missing-value policy as declared, or `error` when absent or invalid.
+	 * Reports nothing: delivery() validates the member.
+	 *
+	 * @param DataValue|null $delivery Delivery member, if present.
+	 */
+	private static function declared_flow_missing_policy( ?DataValue $delivery ): string {
+		if ( null === $delivery || ValueType::OBJECT !== $delivery->type() ) {
+			return 'error';
+		}
+
+		$policy = $delivery->object_get( 'missing_value_policy' );
+		$raw    = $policy->is_missing() ? null : $policy->raw();
+
+		return is_string( $raw ) && in_array( $raw, self::FLOW_MISSING_POLICIES, true ) ? $raw : 'error';
 	}
 
 	/**

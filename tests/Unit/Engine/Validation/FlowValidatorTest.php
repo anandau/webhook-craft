@@ -1082,6 +1082,33 @@ final class FlowValidatorTest extends TestCase {
 		return new StubTransformer( new TransformerDefinition( $id, 'Stub', '', 'text', $accepted, $output ) );
 	}
 
+	public function test_the_flow_wide_missing_policy_is_inherited_by_type_inference(): void {
+		$incompatible = 'webhook_craft_operands_incompatible';
+
+		$check = static function ( string $flow_policy, ?string $node_policy ): ValidationResult {
+			$number = self::field( 'order.number' );
+			if ( null !== $node_policy ) {
+				$number->on_missing = $node_policy;
+			}
+
+			$flow = self::pilot_flow();
+
+			$flow->delivery->missing_value_policy = $flow_policy;
+			$flow->conditions                     = self::group( array( self::rule( $number, 'equals', self::literal( null ) ) ) );
+
+			return self::validate( $flow );
+		};
+
+		self::assertSame( array(), $check( 'null', null )->to_array(), 'Inherited null policy.' );
+		self::assertSame( array(), $check( 'error', 'null' )->to_array(), 'The same policy set on the node.' );
+		self::assertTrue( $check( 'error', null )->has( $incompatible, '/conditions/children/0' ), 'Inherited error policy: a non-nullable field is never null.' );
+		self::assertTrue( $check( 'null', 'error' )->has( $incompatible, '/conditions/children/0' ), 'An explicit node policy overrides the flow-wide one.' );
+
+		$invalid = $check( 'omit', null );
+		self::assertTrue( $invalid->has( 'webhook_craft_invalid_value', '/delivery/missing_value_policy' ), 'An invalid flow-wide policy is reported.' );
+		self::assertTrue( $invalid->has( $incompatible, '/conditions/children/0' ), 'An invalid flow-wide policy is treated as error.' );
+	}
+
 	public function test_comparisons_use_only_the_types_each_side_accepts(): void {
 		$nullable_paid_at = self::field( 'order.paid_at' );
 		$nullable_total   = self::field( 'order.total' );
