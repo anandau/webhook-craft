@@ -1,12 +1,12 @@
 # Implementation status
 
-Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B is complete: the round-2 Codex review approved `ca3b64a`, and PR #16 was squash-merged as `4526269` on 17 December 2026**; Codex findings F1–F10 were addressed and product-owner decisions D4–D6 applied; `phone.normalize` moved to Phase 4 by product-owner decision. **Checkpoint 1C was authorized on 17 December 2026 and is in review** (PR #18, round 2); product-owner decisions D7 and D8 settle missing condition operands and the trace, D9 accepts ADR-0014 with the Codex corrections, and D10 raises the WP-CLI memory limit in the latest activation job. Nothing is deployed.
+Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B is complete: the round-2 Codex review approved `ca3b64a`, and PR #16 was squash-merged as `4526269` on 17 December 2026**; Codex findings F1–F10 were addressed and product-owner decisions D4–D6 applied; `phone.normalize` moved to Phase 4 by product-owner decision. **Checkpoint 1C is complete: the round-2 Codex review approved `dcc68c3`, and PR #18 was squash-merged as `8ee14c8` on 17 December 2026**; Codex findings F1–F8 were addressed and product-owner decisions D7 and D8 settle missing condition operands and the trace, D9 accepts ADR-0014 with the Codex corrections, and D10 raises the WP-CLI memory limit in the latest activation job. **Phase 1 is complete** and stops for review. Nothing is deployed.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
-- [ ] Phase 1: Core engine (plan: `docs/PHASE_1_PLAN.md`)
+- [x] Phase 1: Core engine (complete 2026-12-17; plan: `docs/PHASE_1_PLAN.md`)
   - [x] 1A: data resolution, validation, strict JSON, serialization, evaluation context (approved in round 3, merged through PR #11 as `58b8beb`)
   - [x] 1B: transformers, templates, conditions (approved in round 2, merged through PR #16 as `4526269`; ADR-0013 accepted)
-  - [ ] 1C: payload compilation, iteration, trace, end-to-end fixture (implemented; in review, round 2; ADR-0014 accepted with corrections, D9)
+  - [x] 1C: payload compilation, iteration, trace, end-to-end fixture (approved in round 2, merged through PR #18 as `8ee14c8`; ADR-0014 accepted with corrections, D9)
 - [ ] Phase 2: Durable standalone vertical slice
 - [ ] Phase 3: React admin
 - [ ] Phase 4: WooCommerce pilot
@@ -193,4 +193,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Checkpoint 1C is in review. After it is merged, Phase 1 is complete and stops for review; Phase 2 (durable standalone vertical slice) needs its own authorization. See `docs/PHASE_1_PLAN.md` and `docs/ROADMAP.md`.
+Phase 1 is complete and stops for review. Phase 2 (durable standalone vertical slice) needs its own authorization. See `docs/PHASE_1_PLAN.md` and `docs/ROADMAP.md`.
