@@ -29,6 +29,8 @@ use WPVibes\WebhookCraft\Domain\Registry\Registry;
 use WPVibes\WebhookCraft\Domain\Registry\TransformerDefinition;
 use WPVibes\WebhookCraft\Domain\Registry\TriggerDefinition;
 use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
+use WPVibes\WebhookCraft\Engine\Condition\CoreOperators;
+use WPVibes\WebhookCraft\Engine\Transform\CoreTransformers;
 use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
 
 /**
@@ -59,15 +61,35 @@ final class PilotCatalog {
 	public EngineCatalog $catalog;
 
 	/**
+	 * The `phone.normalize` fixture double, registered when the core engine is used.
+	 *
+	 * @var PhoneNormalizeFixtureDouble
+	 */
+	public PhoneNormalizeFixtureDouble $phone;
+
+	/**
+	 * The catalog for end-to-end compilation: pilot providers and triggers, the real core
+	 * transformers and operators, and the `phone.normalize` fixture double.
+	 *
+	 * @param array<string, DataValue> $overrides Replacement values by field ID.
+	 */
+	public static function runtime( array $overrides = array() ): self {
+		return new self( true, $overrides, array(), null, true );
+	}
+
+	/**
 	 * Builds the catalog.
 	 *
 	 * @param bool                             $order_supported    Whether the order provider supports events.
 	 * @param array<string, DataValue>         $overrides          Replacement values by field ID.
 	 * @param array<int, TransformerInterface> $extra_transformers Additional transformers.
 	 * @param string|null                      $order_failure      Failure mode of the order provider (see SyntheticProvider).
+	 * @param bool                             $core_engine        Register the real core transformers and operators, plus
+	 *                                                             the `phone.normalize` fixture double, instead of stubs.
 	 */
-	public function __construct( bool $order_supported = true, array $overrides = array(), array $extra_transformers = array(), ?string $order_failure = null ) {
-		$values = array_merge( self::sample_values(), $overrides );
+	public function __construct( bool $order_supported = true, array $overrides = array(), array $extra_transformers = array(), ?string $order_failure = null, bool $core_engine = false ) {
+		$values      = array_merge( self::sample_values(), $overrides );
+		$this->phone = new PhoneNormalizeFixtureDouble();
 
 		$this->providers = array(
 			'event' => new SyntheticProvider( self::event_definition(), self::only( $values, 'event.' ) ),
@@ -86,14 +108,15 @@ final class PilotCatalog {
 		}
 		$providers->freeze();
 
+		$builtin      = $core_engine ? array_merge( CoreTransformers::all(), array( $this->phone ) ) : self::transformers();
 		$transformers = new Registry( TransformerInterface::class );
-		foreach ( array_merge( self::transformers(), $extra_transformers ) as $transformer ) {
+		foreach ( array_merge( $builtin, $extra_transformers ) as $transformer ) {
 			$transformers->register( $transformer );
 		}
 		$transformers->freeze();
 
 		$operators = new Registry( ConditionOperatorInterface::class );
-		foreach ( self::operators() as $operator ) {
+		foreach ( $core_engine ? CoreOperators::all() : self::operators() as $operator ) {
 			$operators->register( $operator );
 		}
 		$operators->freeze();

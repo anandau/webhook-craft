@@ -1,0 +1,419 @@
+{
+	"_comment": "Expected redacted trace of order-pilot.v1.json over order-1042.synthetic.json (ADR-0014, decision D8). Personal values are redacted; intermediate transform results carry only their type; standard scalars carry a short preview.",
+	"truncated": false,
+	"entries": [
+		{
+			"pointer": "/conditions/children/0/left/ref",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "root",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/conditions/children/0/left",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "field",
+				"type": "string",
+				"sensitivity": "standard",
+				"preview": "processing"
+			}
+		},
+		{
+			"pointer": "/conditions/children/0/right",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "literal",
+				"type": "string",
+				"sensitivity": "standard",
+				"preview": "checkout-draft"
+			}
+		},
+		{
+			"pointer": "/conditions/children/0",
+			"step": "condition.rule",
+			"attributes": {
+				"operator": "not_equals",
+				"result": true
+			}
+		},
+		{
+			"pointer": "/conditions",
+			"step": "condition.group",
+			"attributes": {
+				"mode": "all",
+				"result": true
+			}
+		},
+		{
+			"pointer": "/conditions",
+			"step": "conditions.evaluated",
+			"attributes": {
+				"matched": true
+			}
+		},
+		{
+			"pointer": "/payload/entries/0/value/ref",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "root",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/0/value",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "field",
+				"type": "string",
+				"sensitivity": "standard",
+				"preview": "1042"
+			}
+		},
+		{
+			"pointer": "/payload/entries/1/value/ref",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "root",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/1/value/transforms/0",
+			"step": "transform.applied",
+			"attributes": {
+				"id": "text.trim",
+				"type": "string",
+				"sensitivity": "personal"
+			}
+		},
+		{
+			"pointer": "/payload/entries/1/value/transforms/1",
+			"step": "transform.applied",
+			"attributes": {
+				"id": "text.default",
+				"type": "string",
+				"sensitivity": "personal"
+			}
+		},
+		{
+			"pointer": "/payload/entries/1/value",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "field",
+				"type": "string",
+				"sensitivity": "personal",
+				"redacted": true
+			}
+		},
+		{
+			"pointer": "/payload/entries/2/value/ref",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "root",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/2/value/transforms/0",
+			"step": "transform.applied",
+			"attributes": {
+				"id": "phone.normalize",
+				"type": "string",
+				"sensitivity": "personal"
+			}
+		},
+		{
+			"pointer": "/payload/entries/2/value",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "field",
+				"type": "string",
+				"sensitivity": "personal",
+				"redacted": true
+			}
+		},
+		{
+			"pointer": "/payload/entries/3/value/ref",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "root",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/3/value",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "field",
+				"type": "decimal",
+				"sensitivity": "standard",
+				"preview": "849.00"
+			}
+		},
+		{
+			"pointer": "/payload/entries/4/value/ref",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "root",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/4/value",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "field",
+				"type": "string",
+				"sensitivity": "standard",
+				"preview": "INR"
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value/source/ref",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "root",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value/source",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "field",
+				"type": "array",
+				"sensitivity": "standard",
+				"count": 2
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value/body/entries/0/value/ref",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "item",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value/body/entries/0/value",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "field",
+				"index": 0,
+				"type": "string",
+				"sensitivity": "standard",
+				"preview": "Ker Sangri Pickle"
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value/body/entries/1/value/ref",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "item",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value/body/entries/1/value",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "field",
+				"index": 0,
+				"type": "integer",
+				"sensitivity": "standard",
+				"preview": "2"
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value/body",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "object",
+				"index": 0,
+				"type": "object",
+				"sensitivity": "standard",
+				"count": 2
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value/body/entries/0/value/ref",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "item",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value/body/entries/0/value",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "field",
+				"index": 1,
+				"type": "string",
+				"sensitivity": "standard",
+				"preview": "Lahsun Chutney"
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value/body/entries/1/value/ref",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "item",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value/body/entries/1/value",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "field",
+				"index": 1,
+				"type": "integer",
+				"sensitivity": "standard",
+				"preview": "1"
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value/body",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "object",
+				"index": 1,
+				"type": "object",
+				"sensitivity": "standard",
+				"count": 2
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value",
+			"step": "collection.iterated",
+			"attributes": {
+				"kind": "map",
+				"count": 2,
+				"output": 2
+			}
+		},
+		{
+			"pointer": "/payload/entries/5/value",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "map",
+				"type": "array",
+				"sensitivity": "standard",
+				"count": 2
+			}
+		},
+		{
+			"pointer": "/payload/entries/6/value/source/ref",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "root",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/6/value/source",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "field",
+				"type": "array",
+				"sensitivity": "standard",
+				"count": 2
+			}
+		},
+		{
+			"pointer": "/payload/entries/6/value/body/template",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "item",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/6/value/body/template",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "item",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/6/value/body",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "template",
+				"index": 0,
+				"type": "string",
+				"sensitivity": "standard",
+				"preview": "Ker Sangri Pickle × 2"
+			}
+		},
+		{
+			"pointer": "/payload/entries/6/value/body/template",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "item",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/6/value/body/template",
+			"step": "field.resolved",
+			"attributes": {
+				"kind": "item",
+				"missing": false
+			}
+		},
+		{
+			"pointer": "/payload/entries/6/value/body",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "template",
+				"index": 1,
+				"type": "string",
+				"sensitivity": "standard",
+				"preview": "Lahsun Chutney × 1"
+			}
+		},
+		{
+			"pointer": "/payload/entries/6/value",
+			"step": "collection.iterated",
+			"attributes": {
+				"kind": "map",
+				"count": 2,
+				"output": 2
+			}
+		},
+		{
+			"pointer": "/payload/entries/6/value/transforms/0",
+			"step": "transform.applied",
+			"attributes": {
+				"id": "collection.join",
+				"type": "string",
+				"sensitivity": "standard"
+			}
+		},
+		{
+			"pointer": "/payload/entries/6/value",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "map",
+				"type": "string",
+				"sensitivity": "standard",
+				"preview": "Ker Sangri Pickle × 2\nLahsun Chutney × 1"
+			}
+		},
+		{
+			"pointer": "/payload",
+			"step": "node.evaluated",
+			"attributes": {
+				"kind": "object",
+				"type": "object",
+				"sensitivity": "personal",
+				"count": 7
+			}
+		}
+	]
+}

@@ -63,6 +63,13 @@ final class FlowSchema {
 	public const MAX_TRACE_ENTRIES     = 1000;
 
 	/**
+	 * Bytes of text one evaluation may create (templates and transform results), checked
+	 * before the text is kept: eight times the encoded body limit (ADR-0014). Provisional,
+	 * like the other limits.
+	 */
+	public const MAX_EVALUATION_DATA_BYTES = 4194304;
+
+	/**
 	 * Raw JSON input accepted before decoding: a whitespace guard. The configuration limit
 	 * (MAX_CONFIG_BYTES) applies to the canonical compact serialization, identically for JSON
 	 * input and for directly constructed definitions (ADR-0012).

@@ -246,9 +246,10 @@ final class FlowValidationRun {
 	 * @param int               $depth        Node depth (1 for a top-level node).
 	 * @param ElementScope|null $element      Enclosing map/filter element, or null at root.
 	 * @param bool              $object_entry Whether the node is the value of an object entry.
-	 * @param bool              $in_condition Whether the node is a condition operand.
+	 * @param bool              $in_condition Whether the node is inside a condition operand.
+	 * @param bool              $operand      Whether the node is itself a rule operand.
 	 */
-	private function node( DataValue $node, Path $path, int $depth, ?ElementScope $element, bool $object_entry, bool $in_condition ): ?StaticType {
+	private function node( DataValue $node, Path $path, int $depth, ?ElementScope $element, bool $object_entry, bool $in_condition, bool $operand = false ): ?StaticType {
 		++$this->nodes;
 
 		if ( $depth > FlowSchema::MAX_DEPTH ) {
@@ -324,7 +325,7 @@ final class FlowValidationRun {
 			$this->error( 'webhook_craft_json_number_not_allowed', $path );
 		}
 
-		return $this->missing_policy( $members, $path, $object_entry, $type, $may_miss );
+		return $this->missing_policy( $members, $path, $object_entry, $type, $may_miss, $operand );
 	}
 
 	/**
@@ -669,8 +670,9 @@ final class FlowValidationRun {
 	 * @param bool                     $object_entry Whether the node is an object entry value.
 	 * @param StaticType|null          $type         Type so far.
 	 * @param bool                     $may_miss     Whether the node can produce a missing value.
+	 * @param bool                     $operand      Whether the node is a rule operand.
 	 */
-	private function missing_policy( array $members, Path $path, bool $object_entry, ?StaticType $type, bool $may_miss ): ?StaticType {
+	private function missing_policy( array $members, Path $path, bool $object_entry, ?StaticType $type, bool $may_miss, bool $operand ): ?StaticType {
 		$policy = null;
 		if ( isset( $members['on_missing'] ) ) {
 			$policy = $this->enum_value( $members['on_missing'], $path->with( 'on_missing' ), self::MISSING_POLICIES );
@@ -700,8 +702,10 @@ final class FlowValidationRun {
 		}
 
 		// A node without `on_missing` inherits the flow-wide policy, so the inherited and the
-		// explicit form of the same policy infer the same type. Explicit policies win.
-		$effective = $policy ?? ( isset( $members['on_missing'] ) ? null : $this->flow_missing_policy );
+		// explicit form of the same policy infer the same type. Explicit policies win. A rule
+		// operand inherits nothing (decision D7): a missing operand makes the rule false.
+		$inherited = $operand ? null : $this->flow_missing_policy;
+		$effective = $policy ?? ( isset( $members['on_missing'] ) ? null : $inherited );
 
 		if ( 'null' === $effective && null !== $type && $may_miss ) {
 			$type = $type->with( ValueType::NULL );
@@ -832,13 +836,13 @@ final class FlowValidationRun {
 
 		$left = null;
 		if ( isset( $members['left'] ) ) {
-			$left = $this->node( $members['left'], $path->with( 'left' ), $node_depth + 1, $element, false, true );
+			$left = $this->node( $members['left'], $path->with( 'left' ), $node_depth + 1, $element, false, true, true );
 		}
 
 		$right     = null;
 		$has_right = isset( $members['right'] );
 		if ( $has_right ) {
-			$right = $this->node( $members['right'], $path->with( 'right' ), $node_depth + 1, $element, false, true );
+			$right = $this->node( $members['right'], $path->with( 'right' ), $node_depth + 1, $element, false, true, true );
 		}
 
 		if ( null === $operator ) {
