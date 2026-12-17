@@ -1,10 +1,10 @@
 # Implementation status
 
-Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is implemented on `feature/phase-1-core-engine` (draft PR #11). The Codex findings F2–F16 (rounds 1 and 2) are addressed, and product-owner decisions D1–D3 are applied; it awaits re-review.** Checkpoints 1B and 1C have not started and each needs a separate start approval (D2). Nothing is merged or deployed.
+Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. One post-merge finding (flow-wide missing-value policy in type inference) is fixed in a separate PR. Checkpoints 1B and 1C have not started and each needs a separate start approval (D2). Nothing is deployed.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
 - [ ] Phase 1: Core engine (plan: `docs/PHASE_1_PLAN.md`)
-  - [ ] 1A: data resolution, validation, strict JSON, serialization, evaluation context (implemented, round-1 corrections applied, **re-review pending**, PR #11)
+  - [x] 1A: data resolution, validation, strict JSON, serialization, evaluation context (approved in round 3, merged through PR #11 as `58b8beb`)
   - [ ] 1B: transformers, templates, conditions (not started)
   - [ ] 1C: payload compilation, iteration, trace, end-to-end fixture (not started)
 - [ ] Phase 2: Durable standalone vertical slice
@@ -27,7 +27,7 @@ Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 | Option schemas | `Domain\Registry\OptionSchema`: closed JSON Schema subset, enforced when trigger and transformer definitions are created. |
 | Templates | `Engine\Payload\TemplateParser`: grammar only (`{{ref}}`, `\{{` escape, unclosed tokens rejected). Interpolation is 1B. |
 | Evaluation context | `Engine\Evaluation\EvaluationContext` (clock read once and frozen, validated locale, timezone, highest sensitivity seen), `EvaluationBudget` (5,000 operations, depth 32, 500 elements per collection), `EvaluationException` (code and JSON Pointer), bounded value-free `EvaluationTrace`. |
-| Plan and ADRs | `docs/PHASE_1_PLAN.md` (checkpoints, acceptance criteria, transformer matrix); ADR-0010 (decimals as JSON numbers, proposed design, no AST change), ADR-0011 (strict decoding), ADR-0012 (validation architecture). Accepted by decision D1 (2026-12-17), subject to re-review of PR #11; ADR-0010 as the 1B direction. |
+| Plan and ADRs | `docs/PHASE_1_PLAN.md` (checkpoints, acceptance criteria, transformer matrix); ADR-0010 (decimals as JSON numbers, proposed design, no AST change), ADR-0011 (strict decoding), ADR-0012 (validation architecture). Accepted by decision D1 (2026-12-17); ADR-0010 as the 1B direction. |
 
 Not in 1A, deliberately: transformer implementations, template interpolation, condition evaluation (1B); payload compilation, map/filter iteration, missing-value policy execution, redacted traces, the end-to-end fixture (1C); real WordPress/WooCommerce providers and triggers, REST, UI, persistence, queue, transport and AI (later phases). In tests, transformers and operators are stubs that carry definitions only.
 
@@ -70,16 +70,16 @@ Decision D3 (B) is applied: the `ExceptionNotEscaped` exclusion lists five Engin
 | F15 | The comparison fixture never shared null | Both operands use `on_missing: null` | Validator test |
 | F16 | Status contradicted D1 | This document | — |
 
-### Checkpoint 1A checks (GitHub Actions, PR #11, at `26a552b`)
+### Checkpoint 1A checks (GitHub Actions, PR #11, at `09aa81c`)
 
-Counts below are from the round-2 commit `26a552b`. The results for the current head are in the latest handover on PR #11.
+Counts below are from the approved and merged head `09aa81c`.
 
 | Check | Result |
 |---|---|
 | JS lint, typecheck, Jest (71), build | ✅ |
 | PHPCS/WPCS and PHPCompatibilityWP | ✅ PHP 8.1 and 8.4 |
 | PHPStan level 8 | ✅ (deliberate negative-test arguments are listed in `phpstan.neon.dist`; nothing else is suppressed) |
-| PHPUnit | ✅ 480 tests, 9,970 assertions on PHP 8.1 and 8.4 (all Phase 0 and earlier 1A tests preserved) |
+| PHPUnit | ✅ 483 tests, 10,009 assertions on PHP 8.1 and 8.4 (all Phase 0 and earlier 1A tests preserved) |
 | wp-env activation matrix (3 environments, unauthorized-user check) | ✅ |
 | Local PHP | ⛔ not available on the development machine; PHP checks run in CI only |
 
@@ -137,8 +137,8 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 ## Phase 1 considerations (required at Phase 0 acceptance)
 
 1. **Decimal serialization as JSON numbers (ADR-0009):** evaluated in checkpoint 1A. ADR-0010's opt-in `number.to_json_number` output type, written as exact digits, was accepted as the direction for checkpoint 1B (decision D1, 2026-12-17); the default stays strings. The implementation is reviewed in 1B, which needs its own start approval (D2). No AST change has been made in 1A.
-2. **Duplicate-key policy for imported JSON (ADR-0008):** implemented in checkpoint 1A. The strict decoder (ADR-0011) rejects repeated keys at any depth with `webhook_craft_json_duplicate_key` and a byte offset. ADR-0011 was accepted by decision D1 (2026-12-17), subject to the re-review of PR #11 passing before merge.
-3. **PHP semantic validator:** implemented in checkpoint 1A (ADR-0012, accepted with amendments by decision D1, subject to re-review). The serializer that follows ADR-0008 is implemented; payload compilation is 1C.
+2. **Duplicate-key policy for imported JSON (ADR-0008):** implemented in checkpoint 1A. The strict decoder (ADR-0011) rejects repeated keys at any depth with `webhook_craft_json_duplicate_key` and a byte offset. ADR-0011 was accepted by decision D1 (2026-12-17).
+3. **PHP semantic validator:** implemented in checkpoint 1A (ADR-0012, accepted with amendments by decision D1). The serializer that follows ADR-0008 is implemented; payload compilation is 1C.
 
 ## Open issues and release blockers
 
@@ -149,4 +149,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Checkpoint 1B (transformers, template interpolation, conditions) starts only after checkpoint 1A is reviewed and accepted, followed by 1C (payload compilation, iteration, trace and the end-to-end fixture `order-pilot.v1.json` + `order-1042.synthetic.json` → `order-pilot.payload.json`). See `docs/PHASE_1_PLAN.md`.
+Checkpoint 1B (transformers, template interpolation, conditions) needs its own start approval from the product owner (checkpoint 1A is merged), followed by 1C (payload compilation, iteration, trace and the end-to-end fixture `order-pilot.v1.json` + `order-1042.synthetic.json` → `order-pilot.payload.json`). See `docs/PHASE_1_PLAN.md`.
