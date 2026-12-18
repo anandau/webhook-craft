@@ -9,21 +9,25 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Bootstrap;
 
+use Throwable;
 use WPVibes\WebhookCraft\Admin\AdminPage;
 use WPVibes\WebhookCraft\Admin\SystemStatus;
-use Throwable;
 use WPVibes\WebhookCraft\Application\Execution\DeliveryWorker;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\EventDispatcher;
 use WPVibes\WebhookCraft\Application\Execution\ResponseClassifier;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
+use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
 use WPVibes\WebhookCraft\Application\Maintenance\VaultResealJob;
+use WPVibes\WebhookCraft\Application\Preview\PreviewFlow;
 use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\EventSinkInterface;
+use WPVibes\WebhookCraft\Domain\Event\SampleReference;
+use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
 use WPVibes\WebhookCraft\Engine\Payload\FlowCompiler;
-use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
 use WPVibes\WebhookCraft\Infrastructure\Http\SystemResolver;
 use WPVibes\WebhookCraft\Infrastructure\Http\WordPressTransport;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
@@ -36,7 +40,10 @@ use WPVibes\WebhookCraft\Infrastructure\System\ResumeHold;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteOrigin;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
 use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
+use WPVibes\WebhookCraft\Integrations\WordPress\Samples\PostSamples;
 use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
+use WPVibes\WebhookCraft\Rest\RestServices;
+use WPVibes\WebhookCraft\Rest\Routes;
 
 /**
  * Small composition root (ARCHITECTURE.md §2): constructs services with explicit
@@ -143,6 +150,9 @@ final class Plugin {
 			);
 		}
 
+		// The REST API answers 503 until the schema is current (ADR-0019).
+		( new Routes( static fn (): ?RestServices => Migrator::CURRENT === self::migrator()->status() ? self::rest_services() : null ) )->register();
+
 		if ( is_admin() ) {
 			$outbound = Migrator::CURRENT === $migrator->status() ? ( SiteSendGate::from_wordpress()->reason() ?? 'allowed' ) : 'webhook_craft_schema_not_current';
 			( new AdminPage( $plugin_file, new SystemStatus( $version, $migrator->status(), $outbound ) ) )->register();
@@ -215,6 +225,41 @@ final class Plugin {
 			// A held site schedules nothing; the watchdog schedules due deliveries once the
 			// gate opens.
 			SiteSendGate::from_wordpress()->allows() ? new ActionSchedulerQueue() : null
+		);
+	}
+
+	/**
+	 * The services behind the REST API.
+	 *
+	 * @param Vault|null $vault    Vault; the configured master key's by default. The
+	 *                             integration suite passes one over a synthetic key.
+	 * @param \wpdb|null $database Database; the site's by default. The integration suite
+	 *                             passes one that injects failures.
+	 */
+	public static function rest_services( ?Vault $vault = null, ?\wpdb $database = null ): RestServices {
+		global $wpdb;
+
+		$database ??= $wpdb;
+		$vault    ??= new Vault( MasterKeyring::from_environment() );
+
+		$clock   = new SystemClock();
+		$trigger = new PostPublished( $clock );
+		$catalog = BuiltinCatalog::create( $trigger );
+		$flows   = new FlowRepository( $database, $vault, $clock );
+
+		return new RestServices(
+			$flows,
+			new FlowLifecycle( $flows, new CredentialRepository( $database, $vault, $clock ), $catalog, $vault ),
+			$catalog,
+			new PreviewFlow(
+				// A synthetic sample gets a catalog whose post provider answers from the sample.
+				static fn ( SampleReference $sample ): EngineCatalog => null === $sample->fixture_id ? $catalog : BuiltinCatalog::create( $trigger, array( 'post' => PostSamples::fields( $sample->fixture_id ) ?? array() ) ),
+				array( PostPublished::ID => $trigger ),
+				$clock,
+				get_locale(),
+				wp_timezone()
+			),
+			array( PostPublished::ID => PostSamples::labels() )
 		);
 	}
 

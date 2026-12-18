@@ -1,0 +1,320 @@
+<?php
+/**
+ * REST route registration.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Rest;
+
+use Closure;
+use Throwable;
+use WP_Error;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
+use WPVibes\WebhookCraft\Admin\Capabilities;
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
+
+/**
+ * Registers `webhook-craft/v1` (ARCHITECTURE.md §13; ADR-0019).
+ *
+ * - Every route has a permission callback on a plugin capability; WordPress answers 401 to a
+ *   request without a valid login and nonce and 403 to one without the capability. A nonce
+ *   is never treated as authorization.
+ * - Arguments are checked by schema and again by the domain services.
+ * - Services are built only for a request that reaches a callback. While the schema is not
+ *   current they are unavailable and every route answers 503.
+ * - Every failure becomes a safe error (RestResponse).
+ */
+final class Routes {
+
+	public const NAMESPACE = 'webhook-craft/v1';
+
+	/**
+	 * Constructor.
+	 *
+	 * @param Closure $factory Builds the services, or returns null while unavailable.
+	 * @param string  $prefix  Route namespace; tests register the same routes under their own.
+	 * @phpstan-param Closure(): ?RestServices $factory
+	 * @phpstan-param non-falsy-string $prefix
+	 */
+	public function __construct( private readonly Closure $factory, private readonly string $prefix = self::NAMESPACE ) {
+	}
+
+	/**
+	 * Hooks registration.
+	 */
+	public function register(): void {
+		add_action( 'rest_api_init', array( $this, 'routes' ) );
+	}
+
+	/**
+	 * Registers the routes.
+	 */
+	public function routes(): void {
+		$manage = self::permission( Capabilities::MANAGE_FLOWS );
+		$id     = array(
+			'id' => array(
+				'type'     => 'integer',
+				'minimum'  => 1,
+				'required' => true,
+			),
+		);
+		$paging = array(
+			'page'     => array(
+				'type'    => 'integer',
+				'minimum' => 1,
+				'default' => 1,
+			),
+			'per_page' => array(
+				'type'    => 'integer',
+				'minimum' => 1,
+				'maximum' => FlowRepository::MAX_PAGE_SIZE,
+				'default' => 20,
+			),
+		);
+		$lock   = array(
+			'lock_version' => array(
+				'type'     => 'integer',
+				'minimum'  => 0,
+				'required' => true,
+			),
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/catalog',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'permission_callback' => $manage,
+				'callback'            => $this->handler( static fn ( RestServices $services ): WP_REST_Response => ( new CatalogController( $services ) )->get() ),
+			)
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/flows',
+			array(
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'permission_callback' => $manage,
+					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new FlowsController( $services ) )->index( $request ) ),
+					'args'                => array_merge(
+						$paging,
+						array(
+							'search'  => array(
+								'type'      => 'string',
+								'maxLength' => 191,
+							),
+							'enabled' => array( 'type' => 'boolean' ),
+							'trigger' => array(
+								'type'      => 'string',
+								'maxLength' => 100,
+							),
+							'orderby' => array(
+								'type'    => 'string',
+								'enum'    => array( 'updated', 'name' ),
+								'default' => 'updated',
+							),
+						)
+					),
+				),
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'permission_callback' => $manage,
+					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new FlowsController( $services ) )->create( $request ) ),
+					'args'                => array(
+						'name' => array(
+							'type'      => 'string',
+							'minLength' => 1,
+							'maxLength' => 191,
+							'required'  => true,
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/flows/(?P<id>[\d]+)',
+			array(
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'permission_callback' => $manage,
+					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new FlowsController( $services ) )->show( $request ) ),
+					'args'                => $id,
+				),
+				array(
+					'methods'             => 'PATCH',
+					'permission_callback' => $manage,
+					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new FlowsController( $services ) )->update( $request ) ),
+					'args'                => array_merge(
+						$id,
+						$lock,
+						array(
+							'name'       => array(
+								'type'      => 'string',
+								'minLength' => 1,
+								'maxLength' => 191,
+							),
+							'definition' => array(
+								'type'      => 'string',
+								'maxLength' => FlowSchema::MAX_CONFIG_BYTES,
+							),
+						)
+					),
+				),
+				array(
+					'methods'             => WP_REST_Server::DELETABLE,
+					'permission_callback' => $manage,
+					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new FlowsController( $services ) )->delete( $request ) ),
+					'args'                => array_merge( $id, $lock ),
+				),
+			)
+		);
+
+		foreach ( array( 'publish', 'enable', 'disable' ) as $action ) {
+			register_rest_route(
+				$this->prefix,
+				'/flows/(?P<id>[\d]+)/' . $action,
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'permission_callback' => $manage,
+					'callback'            => $this->handler(
+						static function ( RestServices $services, WP_REST_Request $request ) use ( $action ): WP_REST_Response|WP_Error {
+							$controller = new FlowsController( $services );
+
+							return match ( $action ) {
+								'publish' => $controller->publish( $request ),
+								'enable'  => $controller->enable( $request ),
+								default   => $controller->disable( $request ),
+							};
+						}
+					),
+					'args'                => array_merge( $id, $lock ),
+				)
+			);
+		}
+
+		register_rest_route(
+			$this->prefix,
+			'/flows/(?P<id>[\d]+)/revisions',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'permission_callback' => $manage,
+				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new FlowsController( $services ) )->revisions( $request ) ),
+				'args'                => array_merge( $id, $paging ),
+			)
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/samples',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'permission_callback' => $manage,
+				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new PreviewController( $services ) )->samples( $request ) ),
+				'args'                => array(
+					'trigger'   => array(
+						'type'      => 'string',
+						'maxLength' => 100,
+						'required'  => true,
+					),
+					'search'    => array(
+						'type'      => 'string',
+						'maxLength' => 100,
+					),
+					'post_type' => array(
+						'type'      => 'string',
+						'maxLength' => 20,
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/preview',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => $manage,
+				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new PreviewController( $services ) )->preview( $request ) ),
+				'args'                => array(
+					'definition'   => array(
+						'type'      => 'string',
+						'maxLength' => FlowSchema::MAX_CONFIG_BYTES,
+					),
+					'flow_id'      => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+					),
+					'lock_version' => array(
+						'type'    => 'integer',
+						'minimum' => 0,
+					),
+					'sample'       => array(
+						'type'                 => 'object',
+						'required'             => true,
+						'additionalProperties' => false,
+						'properties'           => array(
+							'synthetic' => array(
+								'type'      => 'string',
+								'maxLength' => 100,
+							),
+							'type'      => array(
+								'type' => 'string',
+								'enum' => array( 'post' ),
+							),
+							'id'        => array(
+								'type'    => 'integer',
+								'minimum' => 1,
+							),
+						),
+					),
+					'reveal'       => array(
+						'type'    => 'boolean',
+						'default' => false,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * A permission callback on one capability.
+	 *
+	 * @param string $capability Capability.
+	 */
+	private static function permission( string $capability ): Closure {
+		return static fn (): bool => current_user_can( $capability );
+	}
+
+	/**
+	 * A route callback that gets the services and turns every failure into a safe error.
+	 *
+	 * @param Closure $callback `fn (RestServices, WP_REST_Request): WP_REST_Response|WP_Error`.
+	 */
+	private function handler( Closure $callback ): Closure {
+		return function ( WP_REST_Request $request ) use ( $callback ): WP_REST_Response|WP_Error {
+			try {
+				// Built for each request, never kept: the schema or key may change between
+				// requests handled by one process.
+				$services = ( $this->factory )();
+				if ( null === $services ) {
+					return RestResponse::error( 'webhook_craft_schema_not_current', 503 );
+				}
+
+				$response = $callback( $services, $request );
+
+				return $response instanceof WP_REST_Response || $response instanceof WP_Error ? $response : RestResponse::error( 'webhook_craft_internal_error', 500 );
+			} catch ( Throwable $e ) {
+				return RestResponse::from( $e );
+			}
+		};
+	}
+}

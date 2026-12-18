@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Bootstrap;
 
+use WPVibes\WebhookCraft\Application\Preview\FixtureProvider;
 use WPVibes\WebhookCraft\Domain\Contracts\ConditionOperatorInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\DataProviderInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\TransformerInterface;
@@ -32,15 +33,20 @@ final class BuiltinCatalog {
 	 * Builds the catalog.
 	 *
 	 * @param PostPublished $post_published The post published trigger.
+	 * @param array         $samples        For a synthetic preview: field values by provider
+	 *                                      ID. Those providers answer from the sample and read
+	 *                                      nothing from the site (ADR-0019).
+	 * @phpstan-param array<string, array<string, \WPVibes\WebhookCraft\Domain\Data\DataValue>> $samples
 	 */
-	public static function create( PostPublished $post_published ): EngineCatalog {
+	public static function create( PostPublished $post_published, array $samples = array() ): EngineCatalog {
 		$triggers = new Registry( TriggerInterface::class );
 		$triggers->register( $post_published );
 		$triggers->freeze();
 
 		$providers = new Registry( DataProviderInterface::class );
 		foreach ( array( new EventProvider(), new SiteProvider(), new PostProvider() ) as $provider ) {
-			$providers->register( $provider );
+			$values = $samples[ $provider->definition()->id() ] ?? null;
+			$providers->register( null === $values ? $provider : new FixtureProvider( $provider, $values ) );
 		}
 		$providers->freeze();
 

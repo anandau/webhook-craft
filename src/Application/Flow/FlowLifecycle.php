@@ -57,19 +57,31 @@ final class FlowLifecycle {
 	 * Saves a draft. A draft must be a JSON object within the configuration limits; it is
 	 * not validated as a definition (the draft validator is Phase 3).
 	 *
-	 * @param int    $flow_id       Flow ID.
-	 * @param string $draft_json    Draft JSON.
-	 * @param int    $expected_lock Lock version the caller read.
-	 * @param int    $user_id       Acting user.
+	 * @param int         $flow_id       Flow ID.
+	 * @param string      $draft_json    Draft JSON.
+	 * @param int         $expected_lock Lock version the caller read.
+	 * @param int         $user_id       Acting user.
+	 * @param string|null $name          New name, saved with the draft; null keeps it.
 	 * @throws FlowPublishException When it is not a JSON object.
 	 */
-	public function save_draft( int $flow_id, string $draft_json, int $expected_lock, int $user_id ): FlowRecord {
+	public function save_draft( int $flow_id, string $draft_json, int $expected_lock, int $user_id, ?string $name = null ): FlowRecord {
 		$draft = self::decode( $draft_json );
 		if ( ValueType::OBJECT !== $draft->type() ) {
 			FlowPublishException::raise_one( 'webhook_craft_invalid_type', '' );
 		}
 
-		return $this->flows->save_draft( $flow_id, JsonSerializer::for_configuration()->serialize( $draft ), $expected_lock, $user_id );
+		return $this->flows->save_draft( $flow_id, JsonSerializer::for_configuration()->serialize( $draft ), $expected_lock, $user_id, $name );
+	}
+
+	/**
+	 * Issues of a draft against the current catalog, for the editor. A draft may be saved with
+	 * issues; only publishing requires none (docs/UI_UX.md).
+	 *
+	 * @param string $draft_json Draft JSON.
+	 * @return list<array{code: string, pointer: string, offset?: int}>
+	 */
+	public function issues( string $draft_json ): array {
+		return array_map( static fn ( $error ): array => $error->to_array(), ( new FlowValidator( $this->catalog ) )->validate_json( $draft_json )->errors() );
 	}
 
 	/**
