@@ -59,7 +59,7 @@ final class PostPublished implements TriggerInterface, EventFilterInterface {
 			self::ID,
 			__( 'Post published', 'webhook-craft' ),
 			'A post moves from any other status to publish, including a republish. Updates of published posts, revisions and autosaves do not fire.',
-			'wordpress',
+			'wp',
 			array( 'event', 'site', 'post' ),
 			array(
 				'type'       => 'object',
