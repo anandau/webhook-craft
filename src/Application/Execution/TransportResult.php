@@ -15,6 +15,8 @@ namespace WPVibes\WebhookCraft\Application\Execution;
  * - `response`: a complete HTTP response arrived, with its status.
  * - `not_sent`: the transport can prove no request byte left the site (for example the name
  *   did not resolve, or the connection was refused). Only this is safe to retry blindly.
+ * - `blocked`: the destination failed a send-time check (a name resolving to a non-public
+ *   address); nothing was sent, and the delivery must not be retried blindly.
  * - `unknown`: anything else, such as a timeout, a reset, a malformed response or an error
  *   that cannot say how far the request got. The receiver may have acted on it.
  */
@@ -23,6 +25,7 @@ final class TransportResult {
 	public const RESPONSE = 'response';
 	public const NOT_SENT = 'not_sent';
 	public const UNKNOWN  = 'unknown';
+	public const BLOCKED  = 'blocked';
 
 	/**
 	 * Constructor.
@@ -66,6 +69,16 @@ final class TransportResult {
 	 */
 	public static function not_sent( string $error_code, int $duration_ms ): self {
 		return new self( self::NOT_SENT, null, null, max( 0, $duration_ms ), $error_code );
+	}
+
+	/**
+	 * Refused by a send-time destination check; nothing was sent.
+	 *
+	 * @param string $error_code  Stable error code.
+	 * @param int    $duration_ms Time spent.
+	 */
+	public static function blocked( string $error_code, int $duration_ms ): self {
+		return new self( self::BLOCKED, null, null, max( 0, $duration_ms ), $error_code );
 	}
 
 	/**

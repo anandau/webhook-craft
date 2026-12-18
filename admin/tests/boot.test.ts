@@ -47,6 +47,27 @@ describe( 'parseSystemStatus', () => {
 		).toBe( 'unknown' );
 	} );
 
+	it( 'accepts known outbound delivery states and rejects others', () => {
+		for ( const state of [
+			'allowed',
+			'webhook_craft_outbound_disabled',
+			'webhook_craft_origin_mismatch',
+			'webhook_craft_curl_unavailable',
+		] ) {
+			expect(
+				parseSystemStatus( { outboundDelivery: state } )
+					.outboundDelivery
+			).toBe( state );
+		}
+		expect(
+			parseSystemStatus( { outboundDelivery: 'https://hooks.example' } )
+				.outboundDelivery
+		).toBe( 'unknown' );
+		expect( parseSystemStatus( undefined ).outboundDelivery ).toBe(
+			'unknown'
+		);
+	} );
+
 	it( 'reports WooCommerce as optional when absent', () => {
 		expect(
 			parseSystemStatus( { woocommerceVersion: '' } ).woocommerceVersion

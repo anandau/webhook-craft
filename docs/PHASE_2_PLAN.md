@@ -22,6 +22,10 @@ Normative sources: ARCHITECTURE.md §3, §6.1, §10–§12, §15, §16 B and §1
 | D23 | Send gate | Off unless opted in: deliveries are sent only when `wp_get_environment_type()` is `production`, the site matches its recorded origin and `WEBHOOK_CRAFT_OUTBOUND_ENABLED` is true. Otherwise they stay queued (held, not failed) and the health screen says why. Phase 3 adds the UI acknowledgement. Applies when the transport is wired (2D) |
 | D24 | Action Scheduler | Required as the Composer package `woocommerce/action-scheduler`, pinned in `composer.lock`, loaded from the plugin's main file so it coexists with WooCommerce's copy |
 | D25 | ADR-0017 | Accepted with the 2C review corrections (F1–F6): the delivery's credential bound to the encrypted request, strict request decoding against the request policy, deactivation cancelling the plugin's own actions, rotation failures in health, queue transactions tested under database failure, a completed rotation kept stopped |
+| D26 | Address pinning | Resolve A and AAAA, require every address public, and pin cURL to a checked address. If WordPress would not use cURL, or an HTTP proxy is configured, deliveries stay queued and health says why |
+| D27 | Origin reset | The origin is recorded once (activation, or first boot without one); a mismatch holds deliveries. Until Phase 3, an operator re-records it after a deliberate move by deleting one documented option |
+| D28 | Ports | Destinations may use only ports 443 and 8080, the HTTPS ports WordPress's safe HTTP API accepts; other ports are rejected at publish and blocked at send |
+| D29 | The one cURL call | Delegated by the product owner to the implementer and reviewer, who agreed: one inline `phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt` with its reason on the pinning line, no ruleset exclusion; the pin fails closed |
 | D21 | ADR-0016 | Accepted with the 2B review corrections (F1–F4): every enabled flow dispatched in bounded pages, bounded encoded bodies, the receiver-idempotency header checked, query-key collisions rejected at publish |
 
 Later 2A review rounds (F10–F14) are implementation corrections within D17's scope, not new decisions: publishing guarded on its database session, migration steps and the version write guarded on lock ownership (each schema change runs only on a session that holds the lock), full column and index checks, and the publish result built from written values.
@@ -68,7 +72,15 @@ Later 2A review rounds (F10–F14) are implementation corrections within D17's s
 - No test sends HTTP: integration tests use a fake transport and fail on any WordPress HTTP request. Production registers no delivery or watchdog hook until 2D.
 - PHPCS, PHPStan level 8, the unit suite, the JS checks, the integration jobs and the activation matrix pass.
 
-**2D** criteria are those of ARCHITECTURE.md §17.2 for transport and SSRF (resolution-time checks, address pinning, no redirects, TLS verification, bounded responses) and D23. They are detailed in this plan before the checkpoint starts.
+**2D** (proposed in the 2D pull request with ADR-0018, for decision D30 at its first review)
+- The WordPress transport sends through `wp_safe_remote_request` with the frozen method, headers and exact body bytes, the request's timeout, no redirects, TLS verification, unsafe URLs rejected and a 64 KiB response limit; these are re-applied last for that request, so another plugin cannot relax them or add headers. The response body is never read or stored.
+- Before sending, the static endpoint policy is applied again (ports 443 and 8080 only, D28). A host name is resolved (A and AAAA, fake DNS in tests); if any address is not public the delivery is `blocked`, and a name that does not resolve is proven not sent. cURL is pinned to a checked address (D26); if the pin cannot be set, the request is abandoned before sending and is proven not sent (D29).
+- cURL failures before the request is written (name, connection, TLS handshake) are proven not sent; a timeout and every other failure are `unknown`; a malformed status is `unknown`.
+- The send gate holds deliveries (queued, no attempt) unless the site is production, `WEBHOOK_CRAFT_OUTBOUND_ENABLED` is `true`, the origin matches, no resume acknowledgement is pending, cURL is used and no proxy is configured; the health screen shows the reason. The integration site never sends.
+- The origin is recorded once and never replaced automatically; reactivation with waiting deliveries requires an acknowledgement; both are reset by documented option deletion until Phase 3 (D27).
+- Production wires the delivery hook, the watchdog and first-attempt scheduling; a held site schedules nothing, and the watchdog still expires leases. A worker failure is recorded in health as a stable code.
+- No test resolves a name or sends a request: tests use fake DNS and WordPress's `pre_http_request` short-circuit.
+- PHPCS, PHPStan level 8, the unit suite, the JS checks, the integration jobs and the activation matrix pass.
 
 ## Runtime dependencies
 

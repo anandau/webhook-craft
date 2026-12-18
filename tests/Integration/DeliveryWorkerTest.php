@@ -20,6 +20,7 @@ use WPVibes\WebhookCraft\Application\Execution\TransportResult;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
 use WPVibes\WebhookCraft\Bootstrap\BuiltinCatalog;
+use WPVibes\WebhookCraft\Bootstrap\Lifecycle;
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
 use WPVibes\WebhookCraft\Engine\Payload\FlowCompiler;
 use WPVibes\WebhookCraft\Engine\Request\HeaderPolicy;
@@ -32,6 +33,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
+use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
 use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
 use WPVibes\WebhookCraft\Tests\Support\FakeTransport;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
@@ -530,6 +532,41 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 			( new Watchdog( self::queue( 1000 ), $this->scheduler, $health ) )->run()
 		);
 		self::assertSame( DeliveryRecord::UNKNOWN, $this->reread( $delivery->id )->status );
+	}
+
+	public function test_a_closed_send_gate_holds_deliveries_from_the_watchdog_too(): void {
+		list( , $held ) = $this->queued( self::flow() );
+
+		$result = ( new Watchdog( self::queue( 10 ), $this->scheduler, new DispatchHealth(), new SwitchGate( false ) ) )->run();
+
+		self::assertSame( 0, $result['scheduled'] );
+		self::assertSame( array(), $this->scheduler->deliveries, 'Held, so no job is made.' );
+		self::assertSame( DeliveryRecord::QUEUED, $this->reread( $held->id )->status );
+	}
+
+	public function test_a_watchdog_behind_a_closed_gate_still_expires_leases(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		self::assertNotNull( self::queue()->claim( $delivery->id, DeliveryWorker::LEASE_SECONDS ) );
+
+		$result = ( new Watchdog( self::queue( 1000 ), $this->scheduler, new DispatchHealth(), new SwitchGate( false ) ) )->run();
+
+		self::assertSame( 1, $result['expired'] );
+		self::assertSame( DeliveryRecord::UNKNOWN, $this->reread( $delivery->id )->status );
+	}
+
+	public function test_reactivation_with_waiting_deliveries_requires_a_resume_acknowledgement(): void {
+		delete_option( SiteSendGate::RESUME_OPTION );
+		Lifecycle::activate( false );
+		self::assertFalse( get_option( SiteSendGate::RESUME_OPTION ), 'Nothing waiting, nothing to acknowledge.' );
+
+		$this->queued( self::flow() );
+		Lifecycle::activate( false );
+		self::assertSame( '1', get_option( SiteSendGate::RESUME_OPTION ) );
+
+		$gate = new SiteSendGate( 'production', true, 'shop.example.com', 'shop.example.com', false !== get_option( SiteSendGate::RESUME_OPTION ), true, false );
+		self::assertSame( 'webhook_craft_resume_required', $gate->reason() );
+
+		delete_option( SiteSendGate::RESUME_OPTION );
 	}
 
 	public function test_history_lists_outcomes_but_never_the_request(): void {

@@ -286,6 +286,20 @@ final class DeliveryQueue {
 	}
 
 	/**
+	 * How many deliveries are waiting (`queued` or `retry_wait`), due or not.
+	 *
+	 * @throws PersistenceException When the query fails.
+	 */
+	public function waiting(): int {
+		$wpdb = $this->wpdb;
+
+		return Database::count(
+			$wpdb,
+			$wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE status IN (%s, %s)', $this->table( Schema::DELIVERIES ), self::CLAIMABLE[0], self::CLAIMABLE[1] ) )
+		);
+	}
+
+	/**
 	 * Closes an attempt row with its outcome.
 	 *
 	 * @param int            $delivery_id Delivery ID.

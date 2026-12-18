@@ -91,6 +91,13 @@ final class ResponseClassifierTest extends TestCase {
 		self::assertSame( array( DeliveryRecord::FAILED, AttemptOutcome::NOT_SENT, null, 'webhook_craft_dns_failed' ), self::outcome( $result, 'safe_only', false, 3, 3 ) );
 	}
 
+	public function test_a_destination_refused_at_send_time_is_blocked_in_every_mode(): void {
+		$result = TransportResult::blocked( 'webhook_craft_destination_not_public', 2 );
+
+		self::assertSame( array( DeliveryRecord::BLOCKED, AttemptOutcome::BLOCKED, null, 'webhook_craft_destination_not_public' ), self::outcome( $result ) );
+		self::assertSame( array( DeliveryRecord::BLOCKED, AttemptOutcome::BLOCKED, null, 'webhook_craft_destination_not_public' ), self::outcome( $result, 'at_least_once', true ), 'Never retried.' );
+	}
+
 	public function test_an_unknown_outcome_is_never_resent_in_safe_only(): void {
 		$result = TransportResult::unknown( 'webhook_craft_timeout', 15000 );
 

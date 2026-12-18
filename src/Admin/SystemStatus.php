@@ -25,8 +25,10 @@ final class SystemStatus {
 	 *
 	 * @param string $plugin_version Plugin version.
 	 * @param string $schema_status  Database schema status from the migrator.
+	 * @param string $outbound       `allowed`, or the send gate's stable reason for holding
+	 *                               deliveries (ADR-0018).
 	 */
-	public function __construct( private readonly string $plugin_version, private readonly string $schema_status ) {
+	public function __construct( private readonly string $plugin_version, private readonly string $schema_status, private readonly string $outbound = 'unknown' ) {
 	}
 
 	/**
@@ -47,6 +49,7 @@ final class SystemStatus {
 			'sodium'             => function_exists( 'sodium_crypto_secretbox' ),
 			'masterKey'          => MasterKeyReadiness::evaluate( MasterKeyReadiness::configured_value() ),
 			'databaseSchema'     => $this->schema_status,
+			'outboundDelivery'   => $this->outbound,
 		);
 	}
 }

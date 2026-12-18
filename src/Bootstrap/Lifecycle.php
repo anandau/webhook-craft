@@ -11,17 +11,24 @@ namespace WPVibes\WebhookCraft\Bootstrap;
 
 use WPVibes\WebhookCraft\Admin\Capabilities;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\PersistenceException;
 use WPVibes\WebhookCraft\Infrastructure\Queue\ActionSchedulerQueue;
+use WPVibes\WebhookCraft\Infrastructure\System\SiteOrigin;
+use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
+use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
 
 /**
  * Plugin lifecycle (ARCHITECTURE.md §15).
  *
- * Activation grants the custom capabilities to administrators on the current site and
- * applies the schema migrations. A failed migration does not block activation: the health
- * screen reports it, and persistence and delivery stay off until the schema is current.
- * Deactivation cancels the plugin's own scheduled actions. There are no sample flows or
- * sends yet. Network activation is refused until per-site migration and queue tests exist
- * (§2).
+ * Activation grants the custom capabilities to administrators on the current site, applies
+ * the schema migrations and records the site's origin for the send gate if none is recorded.
+ * If deliveries were left waiting, it requires a resume acknowledgement before any is sent.
+ * A failed migration does not block activation: the health screen reports it, and
+ * persistence and delivery stay off until the schema is current. Deactivation cancels the
+ * plugin's own scheduled actions. There are no sample flows. Network activation is refused
+ * until per-site migration and queue tests exist (§2).
  */
 final class Lifecycle {
 
@@ -40,7 +47,24 @@ final class Lifecycle {
 		}
 
 		Capabilities::grant_defaults();
-		Plugin::migrator()->migrate();
+		$migrator = Plugin::migrator();
+		$migrator->migrate();
+		SiteOrigin::record_if_absent();
+
+		// Work left waiting from before a deactivation is not resent without an
+		// acknowledgement (§15, ADR-0018).
+		if ( Migrator::CURRENT === $migrator->status() ) {
+			global $wpdb;
+
+			try {
+				if ( ( new DeliveryQueue( $wpdb, new SystemClock() ) )->waiting() > 0 ) {
+					update_option( SiteSendGate::RESUME_OPTION, '1', true );
+				}
+			} catch ( PersistenceException ) {
+				// Unknown, so held: sending resumes only after an acknowledgement.
+				update_option( SiteSendGate::RESUME_OPTION, '1', true );
+			}
+		}
 	}
 
 	/**

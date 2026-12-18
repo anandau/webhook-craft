@@ -18,7 +18,9 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
  * - deliveries still `sending` after their lease become `unknown`, never resent, because the
  *   worker may have died after the request left;
  * - due `queued` and `retry_wait` deliveries are scheduled again, in case their job was
- *   lost. A duplicate job is harmless: only one claim wins.
+ *   lost. A duplicate job is harmless: only one claim wins. While the send gate is closed
+ *   (D23) they are left alone: they are held, and scheduling them would only make jobs that
+ *   do nothing. They are scheduled once the gate opens.
  *
  * Both work in bounded batches; what is left waits for the next run.
  */
@@ -36,11 +38,13 @@ final class Watchdog {
 	 * @param DeliveryQueue      $queue     Queue.
 	 * @param SchedulerInterface $scheduler Scheduler.
 	 * @param DispatchHealth     $health    Records failures.
+	 * @param SendGateInterface  $gate      Whether the site may send; open when omitted.
 	 */
 	public function __construct(
 		private readonly DeliveryQueue $queue,
 		private readonly SchedulerInterface $scheduler,
-		private readonly DispatchHealth $health
+		private readonly DispatchHealth $health,
+		private readonly ?SendGateInterface $gate = null
 	) {
 	}
 
@@ -57,6 +61,13 @@ final class Watchdog {
 			$expired = $this->queue->expire_leases( self::BATCH );
 		} catch ( Throwable $e ) {
 			$this->health->record( self::code( $e ) );
+		}
+
+		if ( null !== $this->gate && ! $this->gate->allows() ) {
+			return array(
+				'expired'   => $expired,
+				'scheduled' => 0,
+			);
 		}
 
 		try {

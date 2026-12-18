@@ -11,13 +11,20 @@ namespace WPVibes\WebhookCraft\Bootstrap;
 
 use WPVibes\WebhookCraft\Admin\AdminPage;
 use WPVibes\WebhookCraft\Admin\SystemStatus;
+use Throwable;
+use WPVibes\WebhookCraft\Application\Execution\DeliveryWorker;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\EventDispatcher;
+use WPVibes\WebhookCraft\Application\Execution\ResponseClassifier;
+use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Maintenance\VaultResealJob;
 use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\EventSinkInterface;
 use WPVibes\WebhookCraft\Engine\Payload\FlowCompiler;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
+use WPVibes\WebhookCraft\Infrastructure\Http\SystemResolver;
+use WPVibes\WebhookCraft\Infrastructure\Http\WordPressTransport;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
@@ -25,6 +32,8 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\VaultRotation;
 use WPVibes\WebhookCraft\Infrastructure\Queue\ActionSchedulerQueue;
 use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyring;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
+use WPVibes\WebhookCraft\Infrastructure\System\SiteOrigin;
+use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
 use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
 use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
 
@@ -35,10 +44,10 @@ use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
  *
  * It applies pending schema migrations (after a plugin update that did not go through
  * activation), captures `wp.post.published` into the outbox once the schema is current, and
- * wires the read-only admin health screen. Key rotation runs in background batches through
- * the bundled Action Scheduler. It sends nothing and schedules no delivery yet: the worker and
- * its transport are wired in checkpoint 2D (decision D22). WooCommerce and AI APIs are
- * optional and only detected.
+ * wires the read-only admin health screen. Through the bundled Action Scheduler it runs each
+ * delivery attempt, the watchdog and key rotation in the background. Deliveries are sent only
+ * while the send gate is open (D23, D26, ADR-0018): otherwise they are held, and the health
+ * screen says why. WooCommerce and AI APIs are optional and only detected.
  */
 final class Plugin {
 
@@ -75,17 +84,22 @@ final class Plugin {
 
 		// Events are captured only on a current schema; the outbox does not exist before it.
 		if ( Migrator::CURRENT === $migrator->status() ) {
+			SiteOrigin::record_if_absent();
+
 			$clock   = new SystemClock();
 			$trigger = new PostPublished( $clock );
 			$health  = new DispatchHealth();
 			$trigger->subscribe( new DeferredSink( static fn (): EventSinkInterface => self::dispatcher( $trigger, $clock, $health ), $health ) );
 
-			// Key rotation runs in background batches while a previous key is configured. The
-			// job is checked on admin and cron requests only, so front-end pages pay nothing.
+			// The watchdog, and key rotation while a previous key is configured, are checked on
+			// admin and cron requests only, so front-end pages pay nothing.
 			add_action(
 				'action_scheduler_init',
 				static function () use ( $health ): void {
 					if ( is_admin() || wp_doing_cron() ) {
+						if ( ! ( new ActionSchedulerQueue() )->ensure_recurring( Watchdog::HOOK, Watchdog::INTERVAL ) ) {
+							$health->record( 'webhook_craft_schedule_failed' );
+						}
 						self::reseal_job( $health )->sync();
 					}
 				}
@@ -96,11 +110,62 @@ final class Plugin {
 					self::reseal_job( $health )->run();
 				}
 			);
+			add_action(
+				Watchdog::HOOK,
+				static function () use ( $clock, $health ): void {
+					global $wpdb;
+
+					( new Watchdog( new DeliveryQueue( $wpdb, $clock ), new ActionSchedulerQueue(), $health, SiteSendGate::from_wordpress() ) )->run();
+				}
+			);
+			add_action(
+				DeliveryWorker::HOOK,
+				static function ( $delivery_id = null ) use ( $clock, $health, $version ): void {
+					if ( ! is_int( $delivery_id ) || $delivery_id < 1 ) {
+						return;
+					}
+
+					try {
+						self::worker( $clock, $health, $version )->run( $delivery_id );
+					} catch ( Throwable $e ) {
+						// Only a stable code is kept; the lease expires and the watchdog decides.
+						$message = $e->getMessage();
+						$health->record( 1 === preg_match( '/^webhook_craft_[a-z0-9_]+\z/', $message ) ? $message : 'webhook_craft_worker_failed' );
+					}
+				}
+			);
 		}
 
 		if ( is_admin() ) {
-			( new AdminPage( $plugin_file, new SystemStatus( $version, $migrator->status() ) ) )->register();
+			$outbound = Migrator::CURRENT === $migrator->status() ? ( SiteSendGate::from_wordpress()->reason() ?? 'allowed' ) : 'webhook_craft_schema_not_current';
+			( new AdminPage( $plugin_file, new SystemStatus( $version, $migrator->status(), $outbound ) ) )->register();
 		}
+	}
+
+	/**
+	 * The delivery worker, with the WordPress transport and the site's send gate.
+	 *
+	 * @param ClockInterface $clock   Clock.
+	 * @param DispatchHealth $health  Health record.
+	 * @param string         $version Plugin version, for the user agent.
+	 */
+	private static function worker( ClockInterface $clock, DispatchHealth $health, string $version ): DeliveryWorker {
+		global $wpdb;
+
+		$vault = new Vault( MasterKeyring::from_environment() );
+
+		return new DeliveryWorker(
+			new DeliveryRepository( $wpdb, $vault, $clock ),
+			new DeliveryQueue( $wpdb, $clock ),
+			new FlowRepository( $wpdb, $vault, $clock ),
+			new CredentialRepository( $wpdb, $vault, $clock ),
+			new WordPressTransport( new SystemResolver(), 'Webhook-Craft/' . $version ),
+			SiteSendGate::from_wordpress(),
+			new ResponseClassifier(),
+			new ActionSchedulerQueue(),
+			$clock,
+			$health
+		);
 	}
 
 	/**
@@ -138,7 +203,11 @@ final class Plugin {
 			$health,
 			(string) get_current_blog_id(),
 			get_locale(),
-			wp_timezone()
+			wp_timezone(),
+			FlowRepository::FLOW_PAGE_SIZE,
+			// A held site schedules nothing; the watchdog schedules due deliveries once the
+			// gate opens.
+			SiteSendGate::from_wordpress()->allows() ? new ActionSchedulerQueue() : null
 		);
 	}
 
