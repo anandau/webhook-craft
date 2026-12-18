@@ -1,0 +1,64 @@
+{
+	"schema_version": 1,
+	"trigger": {
+		"id": "wp.post.published",
+		"options": {}
+	},
+	"conditions": null,
+	"payload": {
+		"kind": "object",
+		"entries": [
+			{
+				"key": "event",
+				"value": {
+					"kind": "literal",
+					"value": "post_published"
+				}
+			},
+			{
+				"key": "id",
+				"value": {
+					"kind": "field",
+					"ref": "post.id"
+				}
+			},
+			{
+				"key": "title",
+				"value": {
+					"kind": "field",
+					"ref": "post.title"
+				}
+			},
+			{
+				"key": "url",
+				"value": {
+					"kind": "field",
+					"ref": "post.permalink"
+				}
+			},
+			{
+				"key": "published_at",
+				"value": {
+					"kind": "field",
+					"ref": "post.published_at"
+				}
+			}
+		]
+	},
+	"destination": {
+		"url": "https://example.com/content-index",
+		"method": "POST",
+		"body_format": "json",
+		"headers": [],
+		"query": [],
+		"authentication": {
+			"type": "none"
+		},
+		"timeout_seconds": 15
+	},
+	"delivery": {
+		"max_attempts": 5,
+		"retry_mode": "safe_only",
+		"missing_value_policy": "error"
+	}
+}

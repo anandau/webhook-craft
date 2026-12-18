@@ -35,6 +35,11 @@ use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 final class FlowRepository {
 
 	/**
+	 * Most flows dispatched for one event.
+	 */
+	public const MAX_FLOWS_PER_TRIGGER = 200;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param \wpdb          $wpdb  Database.
@@ -320,6 +325,49 @@ final class FlowRepository {
 			(int) $row['schema_version'],
 			(string) $row['created_at']
 		);
+	}
+
+	/**
+	 * Active revisions of the enabled, published, not deleted flows on a trigger, by flow ID.
+	 * The revision must be the flow's own; at most `$limit` are returned.
+	 *
+	 * @param string $trigger_id Trigger ID.
+	 * @param int    $limit      Most revisions returned.
+	 * @return list<RevisionRecord>
+	 * @throws PersistenceException When the read fails.
+	 */
+	public function active_for_trigger( string $trigger_id, int $limit = self::MAX_FLOWS_PER_TRIGGER ): array {
+		$wpdb = $this->wpdb;
+		$rows = Database::read(
+			$wpdb,
+			$wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT r.id, r.flow_id, f.uuid AS flow_uuid, r.revision_no, r.trigger_id, r.schema_version, r.created_at FROM %i f INNER JOIN %i r ON r.id = f.active_revision_id AND r.flow_id = f.id WHERE f.enabled = 1 AND f.deleted_at IS NULL AND r.trigger_id = %s ORDER BY f.id LIMIT %d',
+					$this->table( Schema::FLOWS ),
+					$this->table( Schema::REVISIONS ),
+					$trigger_id,
+					$limit
+				),
+				ARRAY_A
+			)
+		);
+
+		$revisions = array();
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			if ( is_array( $row ) ) {
+				$revisions[] = new RevisionRecord(
+					(int) $row['id'],
+					(int) $row['flow_id'],
+					(string) $row['flow_uuid'],
+					(int) $row['revision_no'],
+					(string) $row['trigger_id'],
+					(int) $row['schema_version'],
+					(string) $row['created_at']
+				);
+			}
+		}
+
+		return $revisions;
 	}
 
 	/**

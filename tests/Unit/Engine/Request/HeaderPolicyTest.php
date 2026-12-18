@@ -13,6 +13,8 @@ use PHPUnit\Framework\TestCase;
 use WPVibes\WebhookCraft\Engine\Request\HeaderPolicy;
 
 /**
+ * Static header rules.
+ *
  * @covers \WPVibes\WebhookCraft\Engine\Request\HeaderPolicy
  */
 final class HeaderPolicyTest extends TestCase {

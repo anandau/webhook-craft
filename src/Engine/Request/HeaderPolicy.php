@@ -34,7 +34,7 @@ final class HeaderPolicy {
 
 	private const NAME_PATTERN = "/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}\\z/";
 
-	private const MEDIA_TYPE_PATTERN = "/^[a-z0-9!#$&^_.+-]+\\/[a-z0-9!#$&^_.+-]+(?:\\s*;\\s*charset=utf-8)?\\z/i";
+	private const MEDIA_TYPE_PATTERN = '/^[a-z0-9!#$&^_.+-]+\\/[a-z0-9!#$&^_.+-]+(?:\\s*;\\s*charset=utf-8)?\\z/i';
 
 	/**
 	 * Lowercase names a flow may never set.
@@ -62,8 +62,9 @@ final class HeaderPolicy {
 	 *
 	 * @param list<array{string,string}> $headers     Name and value pairs, in order.
 	 * @param string                     $body_format Body format.
-	 * @param list<string>               $reserved    Further names the flow uses for itself:
+	 * @param array                      $reserved    Further names the flow uses for itself:
 	 *                                                the idempotency header, an API-key header.
+	 * @phpstan-param list<string> $reserved
 	 * @return array{string,int,string}|null Code, index and member (`name` or `value`).
 	 */
 	public static function violation( array $headers, string $body_format, array $reserved = array() ): ?array {

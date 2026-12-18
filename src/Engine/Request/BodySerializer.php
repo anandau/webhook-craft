@@ -46,39 +46,43 @@ final class BodySerializer {
 	 * @throws RequestPlanException When the payload does not fit the format.
 	 */
 	public static function encode( string $format, DataValue $payload ): ?array {
-		switch ( $format ) {
-			case 'json':
-				try {
-					return array( JsonSerializer::for_payloads()->serialize( $payload ), self::JSON_TYPE );
-				} catch ( JsonEncodeException ) {
-					RequestPlanException::raise( 'webhook_craft_body_not_encodable', '/payload' );
-				}
+		if ( 'none' === $format ) {
+			return null;
+		}
 
-			case 'form':
-				if ( ValueType::OBJECT !== $payload->type() ) {
+		if ( 'json' === $format ) {
+			try {
+				return array( JsonSerializer::for_payloads()->serialize( $payload ), self::JSON_TYPE );
+			} catch ( JsonEncodeException ) {
+				RequestPlanException::raise( 'webhook_craft_body_not_encodable', '/payload' );
+			}
+		}
+
+		if ( 'form' === $format ) {
+			if ( ValueType::OBJECT !== $payload->type() ) {
+				RequestPlanException::raise( 'webhook_craft_form_body_not_flat', '/payload' );
+			}
+
+			$pairs = array();
+			foreach ( $payload->object_entries() as $entry ) {
+				$text = self::scalar_text( $entry[1] );
+				if ( null === $text ) {
 					RequestPlanException::raise( 'webhook_craft_form_body_not_flat', '/payload' );
 				}
+				$pairs[] = rawurlencode( $entry[0] ) . '=' . rawurlencode( $text );
+			}
 
-				$pairs = array();
-				foreach ( $payload->object_entries() as $entry ) {
-					$text = self::scalar_text( $entry[1] );
-					if ( null === $text ) {
-						RequestPlanException::raise( 'webhook_craft_form_body_not_flat', '/payload' );
-					}
-					$pairs[] = rawurlencode( $entry[0] ) . '=' . rawurlencode( $text );
-				}
+			return array( implode( '&', $pairs ), self::FORM_TYPE );
+		}
 
-				return array( implode( '&', $pairs ), self::FORM_TYPE );
+		if ( 'text' === $format ) {
+			if ( ValueType::STRING !== $payload->type() ) {
+				RequestPlanException::raise( 'webhook_craft_text_body_not_string', '/payload' );
+			}
 
-			case 'text':
-				if ( ValueType::STRING !== $payload->type() ) {
-					RequestPlanException::raise( 'webhook_craft_text_body_not_string', '/payload' );
-				}
+			$text = $payload->raw();
 
-				return array( (string) $payload->raw(), self::TEXT_TYPE );
-
-			case 'none':
-				return null;
+			return array( is_string( $text ) ? $text : '', self::TEXT_TYPE );
 		}
 
 		RequestPlanException::raise( 'webhook_craft_invalid_body_format', '/destination/body_format' );
@@ -99,6 +103,10 @@ final class BodySerializer {
 			return $raw ? 'true' : 'false';
 		}
 
-		return null === $raw ? '' : (string) $raw;
+		if ( is_int( $raw ) ) {
+			return (string) $raw;
+		}
+
+		return is_string( $raw ) ? $raw : '';
 	}
 }

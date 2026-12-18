@@ -32,7 +32,8 @@ final class RequestPlanner {
 	 *
 	 * @param DataValue         $definition Valid definition.
 	 * @param CompilationResult $result     Matched compilation.
-	 * @param list<string>      $reserved   Header names the credential uses (an API-key header).
+	 * @param array             $reserved   Header names the credential uses (an API-key header).
+	 * @phpstan-param list<string> $reserved
 	 * @throws RequestPlanException When the request cannot be planned.
 	 */
 	public static function plan( DataValue $definition, CompilationResult $result, array $reserved = array() ): RequestPlan {
@@ -91,8 +92,9 @@ final class RequestPlanner {
 	 * The first endpoint or header policy violation of a valid definition, as a code and a
 	 * JSON Pointer; null when there is none. Checked on publish and again when planning.
 	 *
-	 * @param DataValue    $definition Valid definition.
-	 * @param list<string> $reserved   Header names the credential uses (an API-key header).
+	 * @param DataValue $definition Valid definition.
+	 * @param array     $reserved   Header names the credential uses (an API-key header).
+	 * @phpstan-param list<string> $reserved
 	 * @return array{string,string}|null
 	 */
 	public static function policy_violation( DataValue $definition, array $reserved = array() ): ?array {

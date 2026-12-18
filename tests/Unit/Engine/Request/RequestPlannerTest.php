@@ -26,6 +26,8 @@ use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
 
 /**
+ * Request planning from compiled flows, and the body serializers.
+ *
  * @covers \WPVibes\WebhookCraft\Engine\Request\RequestPlanner
  * @covers \WPVibes\WebhookCraft\Engine\Request\BodySerializer
  * @covers \WPVibes\WebhookCraft\Engine\Payload\FlowCompiler
@@ -57,8 +59,9 @@ final class RequestPlannerTest extends TestCase {
 	/**
 	 * Compiles and plans a flow against the pilot order.
 	 *
-	 * @param stdClass     $flow     Flow.
-	 * @param list<string> $reserved Credential header names.
+	 * @param stdClass $flow     Flow.
+	 * @param array    $reserved Credential header names.
+	 * @phpstan-param list<string> $reserved
 	 */
 	private static function plan( stdClass $flow, array $reserved = array() ): RequestPlan {
 		$definition = self::definition( $flow );
@@ -72,8 +75,9 @@ final class RequestPlannerTest extends TestCase {
 	/**
 	 * The `code@pointer` of a failing plan.
 	 *
-	 * @param stdClass     $flow     Flow.
-	 * @param list<string> $reserved Credential header names.
+	 * @param stdClass $flow     Flow.
+	 * @param array    $reserved Credential header names.
+	 * @phpstan-param list<string> $reserved
 	 */
 	private static function failure( stdClass $flow, array $reserved = array() ): string {
 		try {
