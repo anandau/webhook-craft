@@ -16,6 +16,7 @@ use WPVibes\WebhookCraft\Application\Execution\EventDispatcher;
 use WPVibes\WebhookCraft\Application\Execution\FrozenRequest;
 use WPVibes\WebhookCraft\Application\Execution\OutboundRequest;
 use WPVibes\WebhookCraft\Application\Execution\ResponseClassifier;
+use WPVibes\WebhookCraft\Application\Execution\SendGateInterface;
 use WPVibes\WebhookCraft\Application\Execution\TransportResult;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
@@ -155,19 +156,20 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 	/**
 	 * The worker at a time.
 	 *
-	 * @param FakeTransport $transport Transport.
-	 * @param int           $seconds   Seconds after the start.
-	 * @param bool          $open      Whether the send gate is open.
-	 * @param \wpdb|null    $database  Connection the queue writes on; the site's by default.
+	 * @param FakeTransport          $transport Transport.
+	 * @param int                    $seconds   Seconds after the start.
+	 * @param bool                   $open      Whether the send gate is open.
+	 * @param \wpdb|null             $database  Connection the queue writes on; the site's by default.
+	 * @param SendGateInterface|null $gate      A real gate in place of the switch.
 	 */
-	private function worker( FakeTransport $transport, int $seconds = 0, bool $open = true, ?\wpdb $database = null ): DeliveryWorker {
+	private function worker( FakeTransport $transport, int $seconds = 0, bool $open = true, ?\wpdb $database = null, ?SendGateInterface $gate = null ): DeliveryWorker {
 		return new DeliveryWorker(
 			$this->deliveries,
 			new DeliveryQueue( $database ?? self::wpdb(), self::at( $seconds ) ),
 			$this->flows,
 			$this->credentials,
 			$transport,
-			new SwitchGate( $open ),
+			$gate ?? new SwitchGate( $open ),
 			new ResponseClassifier( static fn ( int $max ): int => min( 0, $max ) ),
 			$this->scheduler,
 			self::at( $seconds ),
@@ -445,6 +447,19 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		$transport          = new FakeTransport();
 
 		$this->worker( $transport, 0, false )->run( $delivery->id );
+
+		self::assertSame( array(), $transport->requests );
+		self::assertSame( array( DeliveryRecord::QUEUED, 0 ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->attempt_count ) );
+		self::assertSame( array(), self::attempts( $delivery->id ) );
+	}
+
+	public function test_a_proxy_in_the_environment_holds_deliveries_without_an_attempt(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$transport          = new FakeTransport();
+		$proxy              = SiteSendGate::proxy_configured( static fn ( string $name ): string|false => 'HTTPS_PROXY' === $name ? 'http://proxy.example.com:3128' : false );
+		$gate               = new SiteSendGate( 'production', true, 'shop.example.com', 'shop.example.com', false, true, $proxy );
+
+		$this->worker( $transport, 0, true, null, $gate )->run( $delivery->id );
 
 		self::assertSame( array(), $transport->requests );
 		self::assertSame( array( DeliveryRecord::QUEUED, 0 ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->attempt_count ) );

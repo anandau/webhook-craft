@@ -29,6 +29,50 @@ final class SendGateTest extends IntegrationTestCase {
 		parent::tearDown();
 	}
 
+	/**
+	 * A gate that would send but for the proxy check, over a fake environment.
+	 *
+	 * @param array<string, string> $environment Environment variables.
+	 */
+	private static function production_gate( array $environment ): SiteSendGate {
+		$proxy = SiteSendGate::proxy_configured( static fn ( string $name ): string|false => $environment[ $name ] ?? false );
+
+		return new SiteSendGate( 'production', true, 'shop.example.com', 'shop.example.com', false, true, $proxy );
+	}
+
+	public function test_a_clear_environment_has_no_proxy(): void {
+		self::assertNull( self::production_gate( array() )->reason() );
+		self::assertNull( self::production_gate( array( 'http_proxy' => 'http://proxy.example.com:3128' ) )->reason(), 'cURL uses http_proxy only for plain HTTP, which is never sent.' );
+		self::assertNull( self::production_gate( array( 'HTTPS_PROXY' => '   ' ) )->reason(), 'Blank is unset.' );
+	}
+
+	public function test_a_proxy_in_the_environment_cURL_reads_holds_deliveries(): void {
+		foreach ( SiteSendGate::PROXY_VARIABLES as $name ) {
+			self::assertSame( 'webhook_craft_proxy_configured', self::production_gate( array( $name => 'http://proxy.example.com:3128' ) )->reason(), $name );
+		}
+
+		self::assertSame( array( 'https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY' ), SiteSendGate::PROXY_VARIABLES, 'Both cases of both variables.' );
+	}
+
+	public function test_wordpress_proxy_constants_are_checked_before_the_environment(): void {
+		/**
+		 * An environment without proxy variables.
+		 *
+		 * @var array<string, string> $environment
+		 */
+		$environment = array( 'PATH' => '/usr/bin' );
+		$asked       = array();
+		$read        = static function ( string $name ) use ( $environment, &$asked ): string|false {
+			$asked[] = $name;
+
+			return $environment[ $name ] ?? false;
+		};
+
+		self::assertFalse( ( new \WP_HTTP_Proxy() )->is_enabled(), 'The test site defines no proxy.' );
+		self::assertFalse( SiteSendGate::proxy_configured( $read ) );
+		self::assertSame( SiteSendGate::PROXY_VARIABLES, $asked, 'Every variable is read when WordPress has no proxy.' );
+	}
+
 	public function test_the_integration_site_never_sends(): void {
 		SiteOrigin::record_if_absent();
 

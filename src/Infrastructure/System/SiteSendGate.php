@@ -37,6 +37,11 @@ final class SiteSendGate implements SendGateInterface {
 	public const RESUME_OPTION = 'webhook_craft_resume_required';
 
 	/**
+	 * Environment variables that make cURL use a proxy for HTTPS.
+	 */
+	public const PROXY_VARIABLES = array( 'https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY' );
+
+	/**
 	 * Constructor.
 	 *
 	 * @param string      $environment     `wp_get_environment_type()`.
@@ -45,7 +50,8 @@ final class SiteSendGate implements SendGateInterface {
 	 * @param string      $current_origin  Current origin.
 	 * @param bool        $resume_required Whether a resume acknowledgement is pending.
 	 * @param bool        $curl            Whether WordPress sends with cURL and can pin.
-	 * @param bool        $proxy           Whether an HTTP proxy is configured.
+	 * @param bool        $proxy           Whether an HTTP proxy is configured, in WordPress or
+	 *                                     in the environment cURL reads.
 	 */
 	public function __construct(
 		private readonly string $environment,
@@ -69,8 +75,34 @@ final class SiteSendGate implements SendGateInterface {
 			SiteOrigin::current(),
 			false !== get_option( self::RESUME_OPTION ),
 			self::curl_ready(),
-			( new \WP_HTTP_Proxy() )->is_enabled()
+			self::proxy_configured()
 		);
+	}
+
+	/**
+	 * Whether a request could go through a proxy, which would resolve the name itself and
+	 * bypass the pinned address (D26, D30). WordPress's proxy constants count, and so do the
+	 * environment variables cURL reads for HTTPS when no proxy is set explicitly, in either
+	 * case. A set variable holds deliveries even if `NO_PROXY` might exempt the host: the
+	 * check stays conservative.
+	 *
+	 * @param callable|null $environment Reads an environment variable; `getenv` by default.
+	 * @phpstan-param (callable(string): (string|false))|null $environment
+	 */
+	public static function proxy_configured( ?callable $environment = null ): bool {
+		if ( ( new \WP_HTTP_Proxy() )->is_enabled() ) {
+			return true;
+		}
+
+		$read = $environment ?? static fn ( string $name ): string|false => getenv( $name );
+		foreach ( self::PROXY_VARIABLES as $name ) {
+			$value = $read( $name );
+			if ( is_string( $value ) && '' !== trim( $value ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

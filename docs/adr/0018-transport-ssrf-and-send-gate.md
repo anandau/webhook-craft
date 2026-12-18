@@ -1,6 +1,6 @@
 # ADR-0018: Transport, SSRF checks and the send gate (checkpoint 2D)
 
-- Status: **Proposed** (to be decided at the first 2D review, decision request D30). It records D26 (address pinning), D27 (origin reset), D28 (ports) and D29 (the one cURL call), and applies D23 (send gate).
+- Status: **Accepted with corrections** (D30: B, 2026-12-18, PR #23). It records D26 (address pinning), D27 (origin reset), D28 (ports) and D29 (the one cURL call), and applies D23 (send gate). The correction (review finding F1): proxy environment variables also hold deliveries (§2).
 - Date: 2026-12-18
 - Relates to: ARCHITECTURE.md §10, §12 (staging and cloning), §15 and §17.2; ADR-0004 (outbox and retry), ADR-0016 (static destination policy), ADR-0017 (queue and worker); `docs/PHASE_2_PLAN.md` checkpoint 2D.
 
@@ -47,7 +47,7 @@ Sending is off unless every condition holds. The first that fails is the reason,
 | 3 | `webhook_craft_origin_unrecorded`, `webhook_craft_origin_mismatch` | The site matches its recorded origin (§3) |
 | 4 | `webhook_craft_resume_required` | No resume acknowledgement is pending (§3) |
 | 5 | `webhook_craft_curl_unavailable` | WordPress's HTTP library will use cURL over TLS (`WpOrg\Requests\Transport\Curl::test`), and `CURLOPT_RESOLVE` exists (D26) |
-| 6 | `webhook_craft_proxy_configured` | No HTTP proxy is configured; a proxy would resolve the name itself (D26) |
+| 6 | `webhook_craft_proxy_configured` | No proxy is configured, neither by WordPress's proxy constants nor by the environment variables cURL reads for HTTPS (`https_proxy`, `HTTPS_PROXY`, `all_proxy`, `ALL_PROXY`; a blank value counts as unset). A proxy would resolve the name itself and bypass the pin (D26, D30). A set variable holds deliveries even if `NO_PROXY` might exempt the host |
 
 While the gate is closed:
 - the worker leaves deliveries `queued` or `retry_wait`, with no attempt: they are held, never failed;
