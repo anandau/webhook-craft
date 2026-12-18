@@ -27,7 +27,7 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 
 1. Every `webhook-craft/v1` route answers 401 when logged out and 403 without `webhook_craft_manage_flows`; editors and subscribers cannot read or change flows.
 2. Routes answer 503 `webhook_craft_schema_not_current` until the schema is current.
-3. A draft saved through the API is returned with the same JSON text: number literals, `{}` and `[]`, and null are kept. It is stored encrypted, and its validation issues are listed with JSON pointers.
+3. A draft saved through the API is returned with the same JSON values: integers up to ±(2^53 − 1), decimal strings, `{}` and `[]`, and null are kept; a non-integer number or a duplicate key is rejected as unreadable. It is stored encrypted, and its validation issues are listed with JSON pointers.
 4. A stale `lock_version` changes nothing and returns 409.
 5. Publishing an invalid draft returns 422 with validation errors. Publishing a valid draft creates revision 1 and does not enable the flow. Enabling needs a published revision.
 6. The flow list pages, searches, filters and sorts, sends `X-WP-Total` and `X-WP-TotalPages`, and holds no definition or URL.

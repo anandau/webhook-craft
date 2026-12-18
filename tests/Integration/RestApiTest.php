@@ -311,14 +311,15 @@ final class RestApiTest extends IntegrationTestCase {
 
 	public function test_a_draft_is_saved_with_its_issues_and_kept_exactly(): void {
 		$flow  = self::create();
-		$draft = '{"schema_version":1,"trigger":{"id":"wp.post.published","options":{}},"payload":{"kind":"literal","value":{"price":12.50,"tags":[],"meta":{},"none":null}}}';
+		$draft = '{"schema_version":1,"trigger":{"id":"wp.post.published","options":{}},"payload":{"kind":"literal","value":{"price":"12.50","count":9007199254740991,"tags":[],"meta":{},"none":null}}}';
 
 		$saved = self::save( $flow, $draft );
 
 		self::assertSame( array( true, 'draft', $flow['lock_version'] + 1 ), array( $saved['has_draft'], $saved['definition_source'], $saved['lock_version'] ) );
 		self::assertNotSame( array(), $saved['issues'], 'Incomplete, but saved.' );
 		self::assertContains( '/destination', array_column( $saved['issues'], 'pointer' ) );
-		self::assertStringContainsString( '"price":12.50', (string) $saved['definition'], 'The number literal is kept as written.' );
+		self::assertStringContainsString( '"price":"12.50"', (string) $saved['definition'], 'A decimal string stays a string.' );
+		self::assertStringContainsString( '"count":9007199254740991', (string) $saved['definition'], 'The largest safe integer is kept exactly.' );
 		self::assertStringContainsString( '"options":{}', (string) $saved['definition'], 'An empty object stays an object.' );
 		self::assertStringContainsString( '"tags":[]', (string) $saved['definition'] );
 		self::assertStringContainsString( '"none":null', (string) $saved['definition'] );
@@ -472,6 +473,9 @@ final class RestApiTest extends IntegrationTestCase {
 		$invalid = self::data( self::preview( '{"schema_version":1}', array( 'synthetic' => PostSamples::BASIC ) ) );
 		self::assertSame( array( false, null ), array( $invalid['valid'], $invalid['matched'] ) );
 		self::assertNotSame( array(), $invalid['errors'] );
+
+		$decimal = self::preview( str_replace( '"max_attempts": 5', '"max_attempts": 5.0', self::definition() ), array( 'synthetic' => PostSamples::BASIC ) );
+		self::assertSame( array( 400, 'webhook_craft_definition_unreadable' ), array( $decimal->get_status(), self::code( $decimal ) ), 'A definition holds no non-integer number.' );
 
 		$unreadable = self::preview( '{"a":1,"a":2}', array( 'synthetic' => PostSamples::BASIC ) );
 		self::assertSame( array( 400, 'webhook_craft_definition_unreadable' ), array( $unreadable->get_status(), self::code( $unreadable ) ) );

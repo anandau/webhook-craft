@@ -29,7 +29,7 @@ Every write takes the `lock_version` the caller read; a stale one changes nothin
 
 ### 2. Exact JSON across the API
 
-Definitions cross the API as JSON **text** in a string field (`definition`), and preview payloads come back as JSON text (`payload_json`). The server decodes definitions with the strict configuration decoder (duplicate keys, depth and size limits, number literals kept) and serializes canonically. WordPress's JSON handling would otherwise turn `12.50` into `12.5` and `{}` into `[]`. The 3C editor must parse and emit these texts losslessly.
+Definitions cross the API as JSON **text** in a string field (`definition`), and preview payloads come back as JSON text (`payload_json`). The server decodes definitions with the strict configuration decoder (ADR-0011: duplicate keys rejected; depth, size and value limits; integers only, within ±(2^53 − 1), so decimal values are strings) and serializes canonically. Payloads are serialized with the payload serializer, which writes decimal numbers exactly (ADR-0010). WordPress's JSON handling would otherwise turn `{}` into `[]`, accept duplicate keys, and turn a payload's `12.50` into `12.5`. The 3C editor must parse and emit these texts losslessly.
 
 ### 3. Preview
 
