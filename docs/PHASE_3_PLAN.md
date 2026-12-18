@@ -16,7 +16,7 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 | D37 | Test sends | Test the flow's published revision (enabled or not), synthetic sample by default, one attempt; `is_test` rows the worker sends even if the flow is disabled; held by the same send gate |
 | D38 | Delivery reveal | Deferred to Phase 5 with its audit record; 3B delivery detail stays redacted |
 | D39 | Split 3B | 3B1: credentials, settings and health. 3B2: deliveries, cancel, replay and test sends |
-| D40 | ADR-0020 and the 3B1 criteria | Pending (decision request on the 3B1 pull request) |
+| D40 | ADR-0020 and the 3B1 criteria | Accepted with corrections (B): every check of a settings change runs before anything is written; a completed change answers with success, with the waiting count best-effort |
 | D35 | ADR-0019 and the 3A criteria | Accepted with corrections (B): write responses from written values, stored previews bound to their lock version, paged revision history; the exact-JSON-text API and draft issues from the publish validator accepted explicitly |
 
 ## Checkpoints
@@ -50,6 +50,6 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 3. The list pages and filters by status, and shows how many enabled flows use each credential.
 4. Rotating a revoked credential is 409. Revoking blocks only that credential's waiting deliveries.
 5. Pausing holds every delivery (`webhook_craft_paused`) and cancels nothing.
-6. Lifting the pause, acknowledging the resume hold or recording the origin while deliveries wait needs `waiting: send` or `waiting: cancel`; without it the answer is 409 and nothing changes. `cancel` cancels the waiting deliveries before the hold is lifted.
+6. Lifting the pause, acknowledging the resume hold or recording the origin while deliveries wait needs `waiting: send` or `waiting: cancel`; without it the answer is 409 and nothing changes, not even a pause asked for in the same request. `cancel` cancels the waiting deliveries before the hold is lifted. A completed change answers with success even if the waiting count cannot be read afterwards.
 7. Health reports schema, keys, queue, gate and scheduler without URLs or values, and answers while the schema is not current.
 8. Unit suite (PHP 8.1 and 8.4), PHPCS, PHPStan, the JS checks and the integration suite in CI are green on the final head.

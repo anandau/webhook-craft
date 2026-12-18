@@ -25,8 +25,9 @@ use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
  *   a reactivation, and recording the current site origin after a deliberate move. Each is a
  *   review: while deliveries are waiting, the administrator must choose to `send` them or to
  *   `cancel` them, and cancelling happens before any hold is lifted.
- * - Pausing is applied before any release, so a request that pauses and releases at once
- *   never opens the gate in between.
+ * - Every check runs before anything is written, so a rejected request changes nothing
+ *   (review finding F1). Then pausing is applied before any release, so a request that
+ *   pauses and releases at once never opens the gate in between.
  */
 final class SendControl {
 
@@ -50,10 +51,13 @@ final class SendControl {
 	/**
 	 * The current controls and what holds sending.
 	 *
-	 * @return array{paused: bool, resume_required: bool, origin: array{recorded: string|null, current: string, matches: bool}, send_gate: string|null, waiting: int}
-	 * @throws PersistenceException When the waiting count cannot be read.
+	 * @param bool $best_effort Whether a waiting count that cannot be read is null rather than
+	 *                          an error: after a change is made, its response must not turn
+	 *                          into a failure (review finding F2).
+	 * @return array{paused: bool, resume_required: bool, origin: array{recorded: string|null, current: string, matches: bool}, send_gate: string|null, waiting: int|null}
+	 * @throws PersistenceException When the waiting count cannot be read and it is required.
 	 */
-	public function state(): array {
+	public function state( bool $best_effort = false ): array {
 		$recorded = SiteOrigin::recorded();
 		$current  = SiteOrigin::current();
 
@@ -66,8 +70,19 @@ final class SendControl {
 				'matches'  => null !== $recorded && $recorded === $current,
 			),
 			'send_gate'       => SiteSendGate::from_wordpress()->reason(),
-			'waiting'         => $this->queue->waiting(),
+			'waiting'         => $best_effort ? $this->waiting_or_null() : $this->queue->waiting(),
 		);
+	}
+
+	/**
+	 * The waiting count, or null when it cannot be read.
+	 */
+	private function waiting_or_null(): ?int {
+		try {
+			return $this->queue->waiting();
+		} catch ( PersistenceException ) {
+			return null;
+		}
 	}
 
 	/**
@@ -83,27 +98,31 @@ final class SendControl {
 	 *                              query fails.
 	 */
 	public function apply( ?bool $paused, bool $resume, bool $origin, ?string $waiting ): void {
+		// Checks first: nothing is written until the whole request is known to be acceptable.
 		if ( null !== $waiting && self::SEND !== $waiting && self::CANCEL !== $waiting ) {
 			throw new PersistenceException( 'webhook_craft_waiting_choice_invalid' );
 		}
 
-		if ( true === $paused && ! GlobalPause::pause() ) {
-			throw new PersistenceException( 'webhook_craft_setting_not_saved' );
+		if ( $origin && '' === SiteOrigin::current() ) {
+			throw new PersistenceException( 'webhook_craft_origin_unavailable' );
 		}
 
 		$lift_pause  = false === $paused && GlobalPause::is_paused();
 		$lift_resume = $resume && ResumeHold::is_held();
 		$move_origin = $origin && SiteOrigin::recorded() !== SiteOrigin::current();
-		if ( $origin && '' === SiteOrigin::current() ) {
-			throw new PersistenceException( 'webhook_craft_origin_unavailable' );
-		}
+		$release     = $lift_pause || $lift_resume || $move_origin;
 
-		if ( ! $lift_pause && ! $lift_resume && ! $move_origin ) {
-			return;
-		}
-
-		if ( null === $waiting && $this->queue->waiting() > 0 ) {
+		if ( $release && null === $waiting && $this->queue->waiting() > 0 ) {
 			throw new PersistenceException( 'webhook_craft_waiting_choice_required' );
+		}
+
+		// Then the writes: the pause before any release.
+		if ( true === $paused && ! GlobalPause::pause() ) {
+			throw new PersistenceException( 'webhook_craft_setting_not_saved' );
+		}
+
+		if ( ! $release ) {
+			return;
 		}
 
 		if ( self::CANCEL === $waiting ) {

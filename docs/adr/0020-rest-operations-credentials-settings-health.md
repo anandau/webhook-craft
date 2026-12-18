@@ -1,6 +1,6 @@
 # ADR-0020: REST operations: credentials, settings and health (checkpoint 3B1)
 
-- Status: **Proposed** (to be decided by the product owner at the first review of the 3B1 pull request; decision request D40).
+- Status: **Accepted with corrections** (D40: B, 2026-12-19, PR #25). The corrections are the round-0 review findings: every check of a settings change runs before anything is written (F1), and a completed change answers with success, with the waiting count filled in best-effort (F2); both in §3.
 - Date: 2026-12-19
 - Relates to: ARCHITECTURE.md §11.2, §12, §13, §14.4 and §15; ADR-0015 (credential vault), ADR-0018 (send gate), ADR-0019 (REST core); decisions D36–D39; `docs/PHASE_3_PLAN.md` checkpoint 3B1.
 
@@ -37,7 +37,8 @@ Lists use the ADR-0019 shape (`items`, `total`, `total_pages`, `page`, `per_page
   - acknowledging the resume hold after a reactivation (`acknowledge_resume: true`), which replaces deleting the option (D27);
   - recording the current site origin after a deliberate move (`record_origin: true`), which replaces deleting the origin option (D27).
 - **Each release is a review.** While deliveries are waiting, the request must say `waiting: send` or `waiting: cancel`; without it the answer is 409 `webhook_craft_waiting_choice_required` and nothing changes. `cancel` closes every waiting delivery (`cancelled`, `webhook_craft_cancelled_on_review`) before any hold is lifted. A delivery being sent is never touched.
-- A pause in the same request is applied before any release, so the gate never opens in between.
+- Every check runs before anything is written: the waiting choice, its value and whether the origin can be recorded. A rejected request changes nothing, including a pause it also asked for (F1). Then a pause in the same request is applied before any release, so the gate never opens in between.
+- A completed change answers with the settings as they now are. The waiting count in that answer is null if it cannot be read, so a failed read never reports a completed change as failed (F2). `GET /settings` still reports such a failure as 503.
 - After a release, the watchdog schedules due deliveries within its interval.
 - A setting that cannot be saved is 503 and leaves the stronger state in place.
 

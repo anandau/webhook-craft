@@ -51,6 +51,8 @@ final class SettingsController {
 			is_string( $waiting ) ? $waiting : null
 		);
 
-		return $this->get();
+		// The change is made: the answer reads only settings, and a waiting count that cannot
+		// be read is null rather than a failure (ADR-0020 §3).
+		return new WP_REST_Response( $this->services->control->state( true ) );
 	}
 }

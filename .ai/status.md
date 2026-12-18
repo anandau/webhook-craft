@@ -1,19 +1,20 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-19 by Claude (checkpoint 3B1 in review)_
+_Last updated: 2026-12-19 by Claude (checkpoint 3B1 round 1)_
 
 ## Now
 - **Milestone:** Phase 3 (issue #4); 3A complete; 3B split into 3B1 and 3B2 (D39).
-- **Active task:** checkpoint 3B1 (credentials, settings, health), branch `feature/phase-3b1-credentials-settings`, draft PR, round 0.
+- **Active task:** checkpoint 3B1 (credentials, settings, health), branch `feature/phase-3b1-credentials-settings`, draft PR #25, round 1.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Reviewer: Codex review of the 3B1 PR at the handover head. Product owner: D40.
+- Reviewer: Codex review of PR #25 round 1 at the handover head.
 
 ## Open decisions
-- D40: ADR-0020 and the 3B1 criteria.
+- None.
 
 ## Recently done
+- 2026-12-19 D40: B (ADR-0020 accepted with corrections). Round 1 fixes F1–F2 of the 3B1 round-0 review.
 - 2026-12-19 Phase 3 decisions D36–D39 given (pause holds and resume is a review; test sends from the active revision under the same gate; reveal deferred to Phase 5; 3B split).
 - 2026-12-18 Checkpoint 3A merged (PR #24, `f0908cf`) after the round-1 Codex review approved `d4a507f`; ADR-0019 accepted with corrections (D35 B); 145 integration tests green.
 - 2026-12-18 D35: B (ADR-0019 accepted with corrections). Round 1 fixes F1–F3 of the round-0 review.

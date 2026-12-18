@@ -23,6 +23,7 @@ use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 use WPVibes\WebhookCraft\Infrastructure\System\GlobalPause;
 use WPVibes\WebhookCraft\Infrastructure\System\ResumeHold;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteOrigin;
+use WPVibes\WebhookCraft\Rest\RestServices;
 use WPVibes\WebhookCraft\Rest\Routes;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
@@ -46,6 +47,13 @@ final class RestOperationsTest extends IntegrationTestCase {
 	private static ?Vault $test_vault = null;
 
 	/**
+	 * Services that replace the test routes' own for one test.
+	 *
+	 * @var RestServices|null
+	 */
+	private static ?RestServices $services = null;
+
+	/**
 	 * Requests WordPress HTTP was asked to make.
 	 *
 	 * @var int
@@ -67,7 +75,7 @@ final class RestOperationsTest extends IntegrationTestCase {
 		$vault              = self::$test_vault;
 
 		if ( ! isset( rest_get_server()->get_routes()[ '/' . self::TEST_NAMESPACE . '/settings' ] ) ) {
-			( new Routes( static fn () => Plugin::rest_services( $vault ), self::TEST_NAMESPACE ) )->routes();
+			( new Routes( static fn () => self::$services ?? Plugin::rest_services( $vault ), self::TEST_NAMESPACE ) )->routes();
 		}
 
 		$this->origin = get_option( SiteOrigin::OPTION );
@@ -79,6 +87,7 @@ final class RestOperationsTest extends IntegrationTestCase {
 	}
 
 	protected function tearDown(): void {
+		self::$services = null;
 		remove_filter( 'pre_http_request', array( $this, 'no_http' ) );
 		delete_option( GlobalPause::OPTION );
 		delete_option( ResumeHold::OPTION );
@@ -433,6 +442,60 @@ final class RestOperationsTest extends IntegrationTestCase {
 			)
 		);
 		self::assertSame( array( false, SiteOrigin::current(), true, 1 ), array( $released['resume_required'], $released['origin']['recorded'], $released['origin']['matches'], $released['waiting'] ) );
+	}
+
+	public function test_a_rejected_change_changes_nothing(): void {
+		update_option( ResumeHold::OPTION, ResumeHold::REQUIRED, true );
+		update_option( SiteOrigin::OPTION, 'old.example.com', true );
+		self::queue( 2 );
+
+		$requests = array(
+			array(
+				'paused'             => true,
+				'acknowledge_resume' => true,
+			),
+			array(
+				'paused'        => true,
+				'record_origin' => true,
+			),
+			array(
+				'paused'             => true,
+				'acknowledge_resume' => true,
+				'record_origin'      => true,
+			),
+		);
+
+		foreach ( $requests as $params ) {
+			$response = self::call( 'PATCH', '/settings', $params );
+
+			self::assertSame( array( 409, 'webhook_craft_waiting_choice_required' ), array( $response->get_status(), self::code( $response ) ), (string) wp_json_encode( $params ) );
+			self::assertFalse( GlobalPause::is_paused(), 'The pause in a rejected request is not applied.' );
+			self::assertSame( array( ResumeHold::REQUIRED, 'old.example.com' ), array( get_option( ResumeHold::OPTION ), get_option( SiteOrigin::OPTION ) ) );
+			self::assertSame( 2, self::count_status( DeliveryRecord::QUEUED ) );
+		}
+	}
+
+	public function test_a_completed_change_is_not_reported_as_failed(): void {
+		self::queue( 2 );
+		update_option( GlobalPause::OPTION, '1', true );
+
+		// Counting waiting deliveries fails, so only the answer could fail after the change.
+		$connection     = $this->connection( array( '/^SELECT COUNT\(\*\) FROM \S*' . preg_quote( Schema::DELIVERIES, '/' ) . '/' ) );
+		self::$services = Plugin::rest_services( self::$test_vault, $connection );
+
+		$response = self::call(
+			'PATCH',
+			'/settings',
+			array(
+				'paused'  => false,
+				'waiting' => 'cancel',
+			)
+		);
+
+		self::assertSame( 200, $response->get_status(), self::code( $response ) );
+		self::assertSame( array( false, null ), array( self::data( $response )['paused'], self::data( $response )['waiting'] ) );
+		self::assertSame( 2, self::count_status( DeliveryRecord::CANCELLED ) );
+		self::assertSame( 503, self::call( 'GET', '/settings' )->get_status(), 'A read still reports the failure.' );
 	}
 
 	public function test_health_reports_without_values(): void {

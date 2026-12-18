@@ -14,7 +14,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 2D: WordPress transport, SSRF resolution checks, send gate (D23), production delivery wiring (approved in round 2, merged through PR #23 as `f901e79`; ADR-0018 accepted with corrections, D30)
 - [ ] Phase 3: React admin (plan: `docs/PHASE_3_PLAN.md`)
   - [x] 3A REST core (complete 2026-12-18; PR #24; ADR-0019 accepted with corrections, D35 B)
-  - [ ] 3B1 REST operations: credentials, settings, health (in review; ADR-0020 proposed)
+  - [ ] 3B1 REST operations: credentials, settings, health (in review; ADR-0020 accepted with corrections, D40 B)
   - [ ] 3B2 REST operations: deliveries, replay, test sends
   - [ ] 3C Editor UI
   - [ ] 3D Operations UI and browser tests
