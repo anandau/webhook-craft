@@ -32,6 +32,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\VaultRotation;
 use WPVibes\WebhookCraft\Infrastructure\Queue\ActionSchedulerQueue;
 use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyring;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
+use WPVibes\WebhookCraft\Infrastructure\System\ResumeHold;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteOrigin;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
 use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
@@ -84,9 +85,15 @@ final class Plugin {
 
 		// Events are captured only on a current schema; the outbox does not exist before it.
 		if ( Migrator::CURRENT === $migrator->status() ) {
+			global $wpdb;
+
 			SiteOrigin::record_if_absent();
 
-			$clock   = new SystemClock();
+			$clock = new SystemClock();
+			// A hold left unverified, for example by a migration that failed during activation,
+			// is settled before anything can be sent.
+			ResumeHold::settle( Migrator::CURRENT, new DeliveryQueue( $wpdb, $clock ) );
+
 			$trigger = new PostPublished( $clock );
 			$health  = new DispatchHealth();
 			$trigger->subscribe( new DeferredSink( static fn (): EventSinkInterface => self::dispatcher( $trigger, $clock, $health ), $health ) );

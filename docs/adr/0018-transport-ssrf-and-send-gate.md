@@ -59,7 +59,12 @@ When the gate opens, the watchdog schedules the due deliveries within its interv
 ### 3. Origin and resume acknowledgement (D27; §12, §15)
 
 - **Origin.** The origin is the home URL's host, port and path, lowercased, without the scheme or a trailing slash. It is recorded once, in option `webhook_craft_origin`: on activation, or on the first boot of a current schema without one. It is never replaced automatically. A clone or a move then no longer matches.
-- **Resume acknowledgement.** Activation sets option `webhook_craft_resume_required` when deliveries are waiting (`queued` or `retry_wait`), or when that cannot be read. A reactivation therefore never resends old work without an acknowledgement.
+- **Resume acknowledgement** (`Infrastructure\System\ResumeHold`; review finding F3):
+  - Activation first places a hold, option `webhook_craft_resume_required` = `unverified`, and confirms it was stored. If it cannot be stored, activation fails.
+  - On a current schema, the hold is then settled. It is lifted when no delivery is waiting (`queued` or `retry_wait`). It becomes `required` when deliveries are waiting.
+  - If the schema is not current, or the queue cannot be read, it stays `unverified`. Each later boot on a current schema settles it, so a migration that fails during activation cannot skip the check.
+  - Any stored value holds deliveries. A write that fails leaves the stronger state.
+  - A reactivation therefore never resends old work without an acknowledgement.
 - **Until Phase 3.** Phase 3 adds an acknowledgement screen. Until then, the acknowledgement is a documented operator step (D27):
   - after a deliberate move, delete `webhook_craft_origin`, and the next request records the new origin;
   - to resume after a reactivation, delete `webhook_craft_resume_required`.

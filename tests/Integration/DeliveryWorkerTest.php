@@ -22,6 +22,7 @@ use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
 use WPVibes\WebhookCraft\Bootstrap\BuiltinCatalog;
 use WPVibes\WebhookCraft\Bootstrap\Lifecycle;
+use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
 use WPVibes\WebhookCraft\Engine\Payload\FlowCompiler;
 use WPVibes\WebhookCraft\Engine\Request\HeaderPolicy;
@@ -32,8 +33,10 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
+use WPVibes\WebhookCraft\Infrastructure\System\ResumeHold;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
 use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
 use WPVibes\WebhookCraft\Tests\Support\FakeTransport;
@@ -569,19 +572,135 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		self::assertSame( DeliveryRecord::UNKNOWN, $this->reread( $delivery->id )->status );
 	}
 
+	/**
+	 * The site's gate, open in every respect but the resume hold as stored now.
+	 */
+	private static function production_gate(): SiteSendGate {
+		return new SiteSendGate( 'production', true, 'shop.example.com', 'shop.example.com', false !== get_option( ResumeHold::OPTION ), true, false );
+	}
+
+	/**
+	 * Asserts a waiting delivery is neither sent nor attempted behind the stored hold.
+	 *
+	 * @param int $delivery_id Delivery.
+	 */
+	private function assert_held( int $delivery_id ): void {
+		$transport = new FakeTransport();
+
+		$this->worker( $transport, 0, true, null, self::production_gate() )->run( $delivery_id );
+
+		self::assertSame( 'webhook_craft_resume_required', self::production_gate()->reason() );
+		self::assertSame( array(), $transport->requests );
+		self::assertSame( array(), self::attempts( $delivery_id ) );
+		self::assertSame( DeliveryRecord::QUEUED, $this->reread( $delivery_id )->status );
+	}
+
+	public function test_activation_with_nothing_waiting_leaves_no_hold(): void {
+		delete_option( ResumeHold::OPTION );
+
+		Lifecycle::activate( false );
+
+		self::assertFalse( get_option( ResumeHold::OPTION ) );
+		self::assertNull( self::production_gate()->reason() );
+	}
+
 	public function test_reactivation_with_waiting_deliveries_requires_a_resume_acknowledgement(): void {
-		delete_option( SiteSendGate::RESUME_OPTION );
+		delete_option( ResumeHold::OPTION );
+		list( , $delivery ) = $this->queued( self::flow() );
+
 		Lifecycle::activate( false );
-		self::assertFalse( get_option( SiteSendGate::RESUME_OPTION ), 'Nothing waiting, nothing to acknowledge.' );
 
-		$this->queued( self::flow() );
+		self::assertSame( ResumeHold::REQUIRED, get_option( ResumeHold::OPTION ) );
+		$this->assert_held( $delivery->id );
+
 		Lifecycle::activate( false );
-		self::assertSame( '1', get_option( SiteSendGate::RESUME_OPTION ) );
+		self::assertSame( ResumeHold::REQUIRED, get_option( ResumeHold::OPTION ), 'Another activation never weakens it.' );
 
-		$gate = new SiteSendGate( 'production', true, 'shop.example.com', 'shop.example.com', true, true, false );
-		self::assertSame( 'webhook_craft_resume_required', $gate->reason(), 'A pending acknowledgement holds deliveries.' );
+		delete_option( ResumeHold::OPTION );
+	}
 
-		delete_option( SiteSendGate::RESUME_OPTION );
+	public function test_a_migration_blocked_during_activation_is_settled_on_a_later_boot(): void {
+		delete_option( ResumeHold::OPTION );
+		list( , $delivery ) = $this->queued( self::flow() );
+		$pending            = static fn (): string => '2';
+		$other              = $this->connection();
+		$lock               = (string) self::wpdb()->get_var( self::wpdb()->prepare( "SELECT CONCAT('webhook_craft_migrate_', LEFT(SHA2(CONCAT(DATABASE(), '.', %s), 256), 32))", self::wpdb()->prefix ) );
+		self::assertSame( '1', (string) $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) );
+		add_filter( 'pre_option_' . Migrator::VERSION_OPTION, $pending );
+
+		try {
+			Lifecycle::activate( false );
+			self::assertSame( Migrator::PENDING, Plugin::migrator()->status(), 'The migration could not run.' );
+		} finally {
+			remove_filter( 'pre_option_' . Migrator::VERSION_OPTION, $pending );
+			$other->query( (string) $other->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+		}
+
+		self::assertSame( ResumeHold::UNVERIFIED, get_option( ResumeHold::OPTION ), 'Unverified, and so held.' );
+		$this->assert_held( $delivery->id );
+
+		// A later boot finds the schema current and settles the hold as activation would have.
+		ResumeHold::settle( Plugin::migrator()->status(), self::queue() );
+
+		self::assertSame( ResumeHold::REQUIRED, get_option( ResumeHold::OPTION ) );
+		$this->assert_held( $delivery->id );
+
+		delete_option( ResumeHold::OPTION );
+	}
+
+	public function test_an_unverified_hold_is_lifted_only_when_the_queue_is_shown_empty(): void {
+		update_option( ResumeHold::OPTION, ResumeHold::UNVERIFIED, true );
+
+		ResumeHold::settle( Migrator::PENDING, self::queue() );
+		self::assertSame( ResumeHold::UNVERIFIED, get_option( ResumeHold::OPTION ), 'Not on a schema that is not current.' );
+
+		$broken = $this->connection( array( '/^SELECT COUNT\(\*\) FROM .*webhook_craft_deliveries/' ) );
+		ResumeHold::settle( Migrator::CURRENT, new DeliveryQueue( $broken, self::at( 0 ) ) );
+		self::assertSame( ResumeHold::UNVERIFIED, get_option( ResumeHold::OPTION ), 'Not when the queue cannot be read.' );
+
+		ResumeHold::settle( Migrator::CURRENT, self::queue() );
+		self::assertFalse( get_option( ResumeHold::OPTION ) );
+	}
+
+	public function test_a_hold_that_cannot_be_written_stays_in_its_stronger_state(): void {
+		update_option( ResumeHold::OPTION, ResumeHold::UNVERIFIED, true );
+		list( , $delivery ) = $this->queued( self::flow() );
+		$refuse             = static fn ( $value, $old ) => $old;
+		add_filter( 'pre_update_option_' . ResumeHold::OPTION, $refuse, 10, 2 );
+
+		try {
+			ResumeHold::settle( Migrator::CURRENT, self::queue() );
+		} finally {
+			remove_filter( 'pre_update_option_' . ResumeHold::OPTION, $refuse, 10 );
+		}
+
+		self::assertSame( ResumeHold::UNVERIFIED, get_option( ResumeHold::OPTION ) );
+		$this->assert_held( $delivery->id );
+
+		delete_option( ResumeHold::OPTION );
+	}
+
+	public function test_activation_fails_when_the_hold_cannot_be_stored(): void {
+		delete_option( ResumeHold::OPTION );
+		$refuse  = static fn ( $value, $old ) => $old;
+		$handler = static function ( $message ): void {
+			throw new \RuntimeException( esc_html( is_string( $message ) ? $message : 'wp_die' ) );
+		};
+		$die     = static fn (): \Closure => $handler;
+		add_filter( 'pre_update_option_' . ResumeHold::OPTION, $refuse, 10, 2 );
+		add_filter( 'wp_die_handler', $die );
+
+		try {
+			Lifecycle::activate( false );
+			self::fail( 'Activation must not complete without a stored hold.' );
+		} catch ( \RuntimeException $e ) {
+			self::assertStringContainsString( 'could not save a required setting', $e->getMessage() );
+		} finally {
+			remove_filter( 'pre_update_option_' . ResumeHold::OPTION, $refuse, 10 );
+			remove_filter( 'wp_die_handler', $die );
+		}
+
+		self::assertFalse( get_option( ResumeHold::OPTION ) );
 	}
 
 	public function test_history_lists_outcomes_but_never_the_request(): void {
