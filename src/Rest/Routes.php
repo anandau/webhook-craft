@@ -35,13 +35,6 @@ final class Routes {
 	public const NAMESPACE = 'webhook-craft/v1';
 
 	/**
-	 * Services, once built.
-	 *
-	 * @var RestServices|null
-	 */
-	private ?RestServices $services = null;
-
-	/**
 	 * Constructor.
 	 *
 	 * @param Closure $factory Builds the services, or returns null while unavailable.
@@ -309,12 +302,14 @@ final class Routes {
 	private function handler( Closure $callback ): Closure {
 		return function ( WP_REST_Request $request ) use ( $callback ): WP_REST_Response|WP_Error {
 			try {
-				$this->services ??= ( $this->factory )();
-				if ( null === $this->services ) {
+				// Built for each request, never kept: the schema or key may change between
+				// requests handled by one process.
+				$services = ( $this->factory )();
+				if ( null === $services ) {
 					return RestResponse::error( 'webhook_craft_schema_not_current', 503 );
 				}
 
-				$response = $callback( $this->services, $request );
+				$response = $callback( $services, $request );
 
 				return $response instanceof WP_REST_Response || $response instanceof WP_Error ? $response : RestResponse::error( 'webhook_craft_internal_error', 500 );
 			} catch ( Throwable $e ) {
