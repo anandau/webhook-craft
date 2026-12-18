@@ -4,17 +4,17 @@ _Last updated: 2026-12-18 by Claude (checkpoint 2D in review)_
 
 ## Now
 - **Milestone:** Phase 2: durable standalone delivery (issue #3), in checkpoints 2A, 2B, 2C and 2D (`docs/PHASE_2_PLAN.md`; 2C/2D split by D22)
-- **Active task:** checkpoint 2D (transport, SSRF checks, send gate, production wiring), draft PR #23, round 0, CI green.
+- **Active task:** checkpoint 2D (transport, SSRF checks, send gate, production wiring), draft PR #23, round 1 (F1 fixed: environment proxies hold deliveries). Required checks are confirmed per head in the handover.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Reviewer: Codex reviews PR #23 at its head (Claude launches it). Then the product owner answers D30.
+- Reviewer: Codex reviews round 1 of PR #23 at its head (Claude launches it). Then the product owner merges if approved.
 
 ## Open decisions
-- D30: accept ADR-0018 and the 2D criteria (PR #23). D26–D29 recorded.
+- None. D26–D30 recorded on PR #23 (D30: B, ADR-0018 accepted with corrections).
 
 ## Recently done
-- 2026-12-18 Checkpoint 2D opened as PR #23; D26–D28 given, D29 delegated and agreed by Claude and Codex (one inline cURL ignore, pin fails closed); 117 integration tests green.
+- 2026-12-18 Checkpoint 2D opened as PR #23; D26–D28 given, D29 delegated and agreed by Claude and Codex (one inline cURL ignore, pin fails closed); round-0 review found F1 (proxy environment variables); D30: B; fixed in round 1, 121 integration tests green at `ab805eb`.
 - 2026-12-18 Checkpoint 2C merged (PR #22, `8a141d7`) after the round-2 Codex review approved `2b7eff1`; ADR-0017 accepted with corrections (D25 B); 100 integration tests green.
 - 2026-12-18 Checkpoint 2B merged (PR #21, `1523c6a`) after the round-1 Codex review approved `58dcbfb`.
 - 2026-12-18 Checkpoint 2A merged (PR #20, `e396fca`) after the round-3 Codex review approved `a6480c9`.
