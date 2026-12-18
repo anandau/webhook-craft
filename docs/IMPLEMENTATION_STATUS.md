@@ -14,7 +14,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 2D: WordPress transport, SSRF resolution checks, send gate (D23), production delivery wiring (approved in round 2, merged through PR #23 as `f901e79`; ADR-0018 accepted with corrections, D30)
 - [ ] Phase 3: React admin (plan: `docs/PHASE_3_PLAN.md`)
   - [x] 3A REST core (complete 2026-12-18; PR #24; ADR-0019 accepted with corrections, D35 B)
-  - [ ] 3B1 REST operations: credentials, settings, health (in review; ADR-0020 accepted with corrections, D40 B)
+  - [x] 3B1 REST operations: credentials, settings, health (complete 2026-12-19; PR #25; ADR-0020 accepted with corrections, D40 B)
   - [ ] 3B2 REST operations: deliveries, replay, test sends
   - [ ] 3C Editor UI
   - [ ] 3D Operations UI and browser tests
@@ -24,7 +24,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 3, checkpoint 3B1: what exists (in review)
+## Phase 3, checkpoint 3B1: what exists
 
 - `/credentials` (list with enabled-flow reference counts, create, rotate, revoke), `/settings` (pause, resume acknowledgement, origin re-record) and `/health` (ADR-0020).
 - `GlobalPause` adds the first send-gate reason, `webhook_craft_paused` (D36). `SendControl` releases held work only with a send-or-cancel choice while deliveries wait; it replaces the D27 option-deletion procedure.
@@ -257,4 +257,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoint 3A (REST core) is complete and 3B1 (credentials, settings, health) is in review; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoint 3A (REST core) is complete 3B1 (credentials, settings, health) is complete, and 3B2 (deliveries, replay, test sends) is next; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
