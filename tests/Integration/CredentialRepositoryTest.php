@@ -1,0 +1,154 @@
+<?php
+/**
+ * Credential repository integration tests.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Tests\Integration;
+
+use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\PersistenceException;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
+use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
+use WPVibes\WebhookCraft\Tests\Support\FixedClock;
+
+/**
+ * Write-only secrets, rotation and revocation (§10, §12).
+ */
+final class CredentialRepositoryTest extends IntegrationTestCase {
+
+	/**
+	 * A basic secret.
+	 *
+	 * @param string $username Username.
+	 * @param string $password Password.
+	 * @return array<string, string>
+	 */
+	private static function basic( string $username, string $password ): array {
+		return array(
+			'username' => $username,
+			'password' => $password,
+		);
+	}
+
+	private const TOKEN = 'synthetic-token-7c2e';
+
+	/**
+	 * Repository under test.
+	 *
+	 * @var CredentialRepository
+	 */
+	private CredentialRepository $credentials;
+
+	/**
+	 * Vault.
+	 *
+	 * @var Vault
+	 */
+	private Vault $vault;
+
+	protected function setUp(): void {
+		parent::setUp();
+
+		$this->vault       = self::vault();
+		$this->credentials = new CredentialRepository( self::wpdb(), $this->vault, new FixedClock() );
+	}
+
+	/**
+	 * The failure code of a callback.
+	 *
+	 * @param callable $callback Callback expected to fail.
+	 */
+	private static function failure( callable $callback ): string {
+		try {
+			$callback();
+		} catch ( PersistenceException $e ) {
+			return $e->getMessage();
+		}
+
+		return 'no failure';
+	}
+
+	public function test_secrets_are_encrypted_at_rest_and_kept_out_of_records(): void {
+		$credential = $this->credentials->create( 'Pabbly', CredentialType::BEARER, array(), array( 'token' => self::TOKEN ), 1 );
+
+		self::assertSame( CredentialType::BEARER, $credential->type );
+		self::assertTrue( $credential->is_active() );
+		self::assertStringNotContainsString( self::TOKEN, (string) wp_json_encode( (array) $credential ) );
+		self::assertSame( array( 'token' => self::TOKEN ), $this->credentials->secret( $credential ) );
+
+		foreach ( array( 'secret_cipher', 'public_config_json', 'name' ) as $column ) {
+			foreach ( self::column( Schema::CREDENTIALS, $column ) as $stored ) {
+				self::assertStringNotContainsString( self::TOKEN, $stored, $column );
+			}
+		}
+
+		self::assertSame( array( (string) $this->vault->current_key_id() ), self::column( Schema::CREDENTIALS, 'key_version' ) );
+		self::assertSame( $credential->id, $this->credentials->find_by_uuid( $credential->uuid )?->id );
+	}
+
+	public function test_public_configuration_is_kept_and_invalid_parts_store_nothing(): void {
+		$api = $this->credentials->create( 'Chatflow', CredentialType::API_KEY_HEADER, array( 'header' => 'X-Api-Key' ), array( 'value' => self::TOKEN ), 1 );
+		self::assertSame( array( 'header' => 'X-Api-Key' ), $api->public_config );
+
+		self::assertSame( 'webhook_craft_credential_header_reserved', self::failure( fn () => $this->credentials->create( 'x', CredentialType::API_KEY_HEADER, array( 'header' => 'Authorization' ), array( 'value' => 'v' ), 1 ) ) );
+		self::assertSame( 'webhook_craft_credential_secret_invalid', self::failure( fn () => $this->credentials->create( 'x', CredentialType::BEARER, array(), array( 'token' => "a\r\nb" ), 1 ) ) );
+		self::assertSame( 'webhook_craft_name_invalid', self::failure( fn () => $this->credentials->create( '', CredentialType::BEARER, array(), array( 'token' => 't' ), 1 ) ) );
+		self::assertCount( 1, self::column( Schema::CREDENTIALS, 'id' ) );
+	}
+
+	public function test_rotation_and_revocation(): void {
+		$credential = $this->credentials->create( 'Rotate', CredentialType::BASIC, array(), self::basic( 'u', 'old' ), 1 );
+
+		$this->credentials->rotate_secret( $credential->id, self::basic( 'u', 'new' ) );
+		self::assertSame( self::basic( 'u', 'new' ), $this->credentials->secret( $credential ) );
+		self::assertSame( 'webhook_craft_credential_secret_invalid', self::failure( fn () => $this->credentials->rotate_secret( $credential->id, array( 'token' => 't' ) ) ), 'The type cannot change.' );
+
+		$revoked = $this->credentials->revoke( $credential->id );
+		self::assertFalse( $revoked->is_active() );
+		self::assertSame( 'webhook_craft_credential_revoked', self::failure( fn () => $this->credentials->secret( $revoked ) ) );
+		self::assertSame( 'webhook_craft_credential_revoked', self::failure( fn () => $this->credentials->rotate_secret( $credential->id, self::basic( 'u', 'x' ) ) ) );
+		self::assertSame( 'webhook_craft_credential_not_found', self::failure( fn () => $this->credentials->revoke( $credential->id + 1000 ) ) );
+	}
+
+	public function test_a_secret_moved_to_another_credential_cannot_be_read(): void {
+		$first  = $this->credentials->create( 'One', CredentialType::BEARER, array(), array( 'token' => 'one' ), 1 );
+		$second = $this->credentials->create( 'Two', CredentialType::BEARER, array(), array( 'token' => 'two' ), 1 );
+		$table  = self::wpdb()->prefix . Schema::CREDENTIALS;
+
+		$cipher = self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT secret_cipher FROM %i WHERE id = %d', $table, $first->id ) );
+		self::wpdb()->update( $table, array( 'secret_cipher' => $cipher ), array( 'id' => $second->id ) );
+
+		$this->expectExceptionMessage( 'webhook_craft_vault_decrypt_failed' );
+		$this->credentials->secret( $second );
+	}
+
+	public function test_a_failed_revocation_is_an_error_and_never_reports_success(): void {
+		$credential = $this->credentials->create( 'Revoke', CredentialType::BEARER, array(), array( 'token' => self::TOKEN ), 1 );
+		$faulty     = new CredentialRepository( $this->connection( array( '/SET revoked_at/' ) ), $this->vault, new FixedClock() );
+
+		self::assertSame( 'webhook_craft_database_error', self::failure( fn () => $faulty->revoke( $credential->id ) ) );
+		self::assertNull( self::value( Schema::CREDENTIALS, 'revoked_at', $credential->id ), 'The failure is reported, not hidden.' );
+
+		$first  = $this->credentials->revoke( $credential->id );
+		$second = $this->credentials->revoke( $credential->id );
+		self::assertFalse( $first->is_active() );
+		self::assertFalse( $second->is_active(), 'Revoking again succeeds.' );
+		self::assertSame( $first->revoked_at, $second->revoked_at, 'The first revocation time is kept.' );
+	}
+
+	public function test_a_failed_rotation_is_an_error_not_a_revocation(): void {
+		$credential = $this->credentials->create( 'Rotate', CredentialType::BEARER, array(), array( 'token' => 'old' ), 1 );
+		$faulty     = new CredentialRepository( $this->connection( array( '/SET secret_cipher/' ) ), $this->vault, new FixedClock() );
+
+		self::assertSame( 'webhook_craft_database_error', self::failure( fn () => $faulty->rotate_secret( $credential->id, array( 'token' => 'new' ) ) ) );
+		self::assertSame( array( 'token' => 'old' ), $this->credentials->secret( $credential ) );
+
+		$reader = new CredentialRepository( $this->connection( array( '/^SELECT secret_cipher/' ) ), $this->vault, new FixedClock() );
+		self::assertSame( 'webhook_craft_database_error', self::failure( fn () => $reader->secret( $credential ) ), 'A failed read is not "revoked".' );
+	}
+}

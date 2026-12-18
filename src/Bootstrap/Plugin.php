@@ -11,14 +11,16 @@ namespace WPVibes\WebhookCraft\Bootstrap;
 
 use WPVibes\WebhookCraft\Admin\AdminPage;
 use WPVibes\WebhookCraft\Admin\SystemStatus;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 
 /**
  * Small composition root (ARCHITECTURE.md §2): constructs services with explicit
  * constructor injection and attaches them to WordPress hooks. Domain code never reaches
  * back into this class; there is no service locator.
  *
- * Phase 0 wires only the read-only admin health screen. It registers no triggers, sends
- * nothing and schedules nothing. WooCommerce and AI APIs are optional and only detected.
+ * It applies pending schema migrations (after a plugin update that did not go through
+ * activation) and wires the read-only admin health screen. It registers no triggers, sends
+ * nothing and schedules nothing yet. WooCommerce and AI APIs are optional and only detected.
  */
 final class Plugin {
 
@@ -48,8 +50,22 @@ final class Plugin {
 			}
 		);
 
-		if ( is_admin() ) {
-			( new AdminPage( $plugin_file, new SystemStatus( $version ) ) )->register();
+		$migrator = self::migrator();
+		if ( Migrator::PENDING === $migrator->status() ) {
+			$migrator->migrate();
 		}
+
+		if ( is_admin() ) {
+			( new AdminPage( $plugin_file, new SystemStatus( $version, $migrator->status() ) ) )->register();
+		}
+	}
+
+	/**
+	 * The schema migrator for the current site.
+	 */
+	public static function migrator(): Migrator {
+		global $wpdb;
+
+		return new Migrator( $wpdb );
 	}
 }

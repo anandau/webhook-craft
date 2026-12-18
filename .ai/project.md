@@ -17,6 +17,7 @@ Agents run **check** before every handover. Details are in `docs/DEVELOPMENT.md`
 | **Check (all local gates)** | `composer check && npm run check` |
 | PHP only | `composer check`: `lint:php` (PHPCS), `analyse` (PHPStan), `test:php` (PHPUnit unit suite) |
 | JS only | `npm run check`: `lint:js`, `typecheck`, `test:js`, `build` |
+| Integration (wp-env only) | `composer test:integration` in the disposable `.wp-env.integration.json` environment (see `docs/DEVELOPMENT.md`); runs in CI. It refuses every other site, including the development environment |
 
 Tests must not make network calls. Use fake transports and adapters, as `AGENTS.md` requires.
 
@@ -28,6 +29,7 @@ Required checks (exact names, all from the `github-actions` app, `.github/workfl
 - `Activate on WP 6.6 / PHP 8.1, no WooCommerce`
 - `Activate on WP 6.6 / PHP 8.1, WooCommerce 9.0`
 - `Activate on WP latest / PHP 8.3, WooCommerce latest`
+- `Integration on WP 6.6 / PHP 8.1` and `Integration on WP latest / PHP 8.3` (added in checkpoint 2A by decision D14; required once they first pass on `main`)
 
 Default branch is `main`, and the merge method is squash. `main` currently has no branch protection, so the review checklist in the PR template is the enforcement.
 

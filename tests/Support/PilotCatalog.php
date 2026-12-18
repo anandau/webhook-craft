@@ -86,8 +86,10 @@ final class PilotCatalog {
 	 * @param string|null                      $order_failure      Failure mode of the order provider (see SyntheticProvider).
 	 * @param bool                             $core_engine        Register the real core transformers and operators, plus
 	 *                                                             the `phone.normalize` fixture double, instead of stubs.
+	 * @param bool                             $order_trigger      Register the `wc.order.submitted` trigger; false
+	 *                                                             models an integration that has gone away.
 	 */
-	public function __construct( bool $order_supported = true, array $overrides = array(), array $extra_transformers = array(), ?string $order_failure = null, bool $core_engine = false ) {
+	public function __construct( bool $order_supported = true, array $overrides = array(), array $extra_transformers = array(), ?string $order_failure = null, bool $core_engine = false, bool $order_trigger = true ) {
 		$values      = array_merge( self::sample_values(), $overrides );
 		$this->phone = new PhoneNormalizeFixtureDouble();
 
@@ -98,7 +100,9 @@ final class PilotCatalog {
 		);
 
 		$triggers = new Registry( TriggerInterface::class );
-		$triggers->register( new FakeTrigger( new TriggerDefinition( 'wc.order.submitted', 'Order submitted', 'Checkout submission; not payment.', 'woocommerce', array( 'event', 'order' ) ) ) );
+		if ( $order_trigger ) {
+			$triggers->register( new FakeTrigger( new TriggerDefinition( 'wc.order.submitted', 'Order submitted', 'Checkout submission; not payment.', 'woocommerce', array( 'event', 'order' ) ) ) );
+		}
 		$triggers->register( new FakeTrigger( new TriggerDefinition( 'wp.post.published', 'Post published', 'Non-publish to publish transition.', 'wordpress', array( 'event', 'post' ) ) ) );
 		$triggers->freeze();
 

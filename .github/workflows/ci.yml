@@ -54,6 +54,65 @@ jobs:
       - run: composer analyse
       - run: composer test:php
 
+  integration:
+    # Decisions D14 and D17: WordPress integration suite (persistence, migrations, vault) in a
+    # disposable wp-env environment of its own (.wp-env.integration.json), never the development site.
+    name: Integration on WP ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    needs: [ php ]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: '6.6 / PHP 8.1'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+          - label: 'latest / PHP 8.3'
+            core: null
+            php: '8.3'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22'
+          cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          tools: composer:v2
+          coverage: none
+      - run: npm ci
+      - run: npm run build
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Select WordPress and PHP versions
+        run: |
+          echo '{"core": ${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}, "phpVersion": "${{ matrix.php }}"}' > .wp-env.integration.override.json
+          cat .wp-env.integration.override.json
+      - run: npx wp-env --config=.wp-env.integration.json start
+      - name: Run the integration suite in the disposable environment
+        run: npx wp-env --config=.wp-env.integration.json run cli --env-cwd=wp-content/plugins/webhook-craft composer test:integration
+      - name: The suite refuses the development site and leaves its data alone
+        run: |
+          npx wp-env start
+          npx wp-env run cli wp eval 'global $wpdb; $wpdb->insert( $wpdb->prefix . "webhook_craft_credentials", array( "uuid" => wp_generate_uuid4(), "name" => "sentinel", "type" => "bearer", "public_config_json" => "{}", "secret_cipher" => "x", "key_version" => "x", "created_at" => "2026-01-01 00:00:00", "updated_at" => "2026-01-01 00:00:00" ) ) || exit( 1 );'
+          if npx wp-env run cli --env-cwd=wp-content/plugins/webhook-craft composer test:integration > refusal.log 2>&1; then
+            cat refusal.log
+            echo "::error::The integration suite ran on the development site"
+            exit 1
+          fi
+          cat refusal.log
+          grep -q 'Refusing to run: this is not the disposable integration site' refusal.log
+          count=$(npx wp-env run cli wp eval 'global $wpdb; echo (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE name = %s", $wpdb->prefix . "webhook_craft_credentials", "sentinel" ) );')
+          echo "Sentinel rows: ${count}"
+          if [ "$count" != "1" ]; then
+            echo "::error::The development site's data changed"
+            exit 1
+          fi
+      - if: always()
+        run: |
+          npx wp-env --config=.wp-env.integration.json stop || true
+          npx wp-env stop || true
+
   activation:
     name: Activate on WP ${{ matrix.label }}
     runs-on: ubuntu-latest

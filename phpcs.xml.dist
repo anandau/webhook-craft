@@ -57,6 +57,14 @@
 		<exclude-pattern>*/src/Infrastructure/Security/*</exclude-pattern>
 	</rule>
 
+	<!-- Decision D15 (Phase 2): the plugin's own tables are read and written directly. Queue claims, leases and lock
+	     versions must always read fresh rows, so the object cache cannot be used. Every query still goes through
+	     $wpdb->prepare() with %i table placeholders, and the PreparedSQL sniffs stay on everywhere. -->
+	<rule ref="WordPress.DB.DirectDatabaseQuery">
+		<exclude-pattern>*/src/Infrastructure/Persistence/*</exclude-pattern>
+		<exclude-pattern>*/tests/Integration/*</exclude-pattern>
+	</rule>
+
 	<!-- Test method names document themselves. -->
 	<rule ref="Squiz.Commenting.FunctionComment.Missing">
 		<exclude-pattern>*/tests/*</exclude-pattern>

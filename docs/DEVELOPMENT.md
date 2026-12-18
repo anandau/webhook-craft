@@ -27,6 +27,7 @@ npm run build
 | `composer analyse` | PHPStan level 8 with WordPress stubs |
 | `composer test:php` | PHPUnit `unit` suite: pure core, no WordPress loaded |
 | `composer check` | All three above |
+| `composer test:integration` | PHPUnit `integration` suite (`phpunit.integration.xml.dist`): WordPress and its database in a **separate, disposable** wp-env environment (`.wp-env.integration.json`, port 8890). Start it with `npx wp-env --config=.wp-env.integration.json start`, then run `npx wp-env --config=.wp-env.integration.json run cli --env-cwd=wp-content/plugins/webhook-craft composer test:integration`. The suite creates, truncates and drops the plugin's tables, so it refuses any site that does not define `WEBHOOK_CRAFT_INTEGRATION_SITE`, including the normal development environment. It uses synthetic keys only |
 | `npm run env:start` | `wp-env` at WordPress 6.6.2 and PHP 8.1 (`.wp-env.json`); override in `.wp-env.override.json` |
 
 Tests never perform network calls and never use real customer data, credentials or endpoints. Fixtures are synthetic, and the only destination used is the fictional `example.com`.
@@ -36,7 +37,7 @@ Tests never perform network calls and never use real customer data, credentials 
 - **Pure core (PHPUnit `unit`):** domain value objects, registries, definitions, the boundary rule (no platform calls in `src/Domain`), and consistency between the schema, its limits and the fixtures.
 - **Shared contract (Jest + Ajv):** `schema/flow-definition.v1.schema.json` against the canonical flow and negative cases.
 - **WordPress activation (CI `activation` job, wp-env):** WordPress 6.6/PHP 8.1 without WooCommerce and with WooCommerce 9.0, plus latest/PHP 8.3 with the latest WooCommerce. Each run covers activate, capability grant, deactivate/reactivate, an admin screen render, bundle scoping, and a debug.log check.
-- **Planned:** WordPress PHPUnit integration tests (Phase 2, inside wp-env) and Playwright admin E2E with `@wordpress/e2e-test-utils-playwright` (Phase 3).
+- **Planned:** Playwright admin E2E with `@wordpress/e2e-test-utils-playwright` (Phase 3).
 
 ## Release packaging
 

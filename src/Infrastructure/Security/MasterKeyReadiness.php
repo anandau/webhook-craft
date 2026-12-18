@@ -35,15 +35,54 @@ final class MasterKeyReadiness {
 			return self::MISSING;
 		}
 
-		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decoding operator-provisioned key material, not obfuscated code.
-		$decoded = base64_decode( trim( $configured ), true );
-		$ready   = false !== $decoded && self::KEY_BYTES === strlen( $decoded );
-
-		if ( false !== $decoded && function_exists( 'sodium_memzero' ) ) {
-			sodium_memzero( $decoded );
+		$decoded = self::decode( $configured );
+		if ( null === $decoded ) {
+			return self::MALFORMED;
 		}
 
-		return $ready ? self::READY : self::MALFORMED;
+		self::wipe( $decoded );
+
+		return self::READY;
+	}
+
+	/**
+	 * Decodes a configured key: its 32 bytes, or null when it is not strict base64 of exactly
+	 * 32 bytes. The caller owns the returned key material and wipes it after use.
+	 *
+	 * @param string $configured Raw configured value.
+	 */
+	public static function decode( string $configured ): ?string {
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decoding operator-provisioned key material, not obfuscated code.
+		$decoded = base64_decode( trim( $configured ), true );
+
+		if ( false === $decoded ) {
+			return null;
+		}
+
+		if ( self::KEY_BYTES !== strlen( $decoded ) ) {
+			self::wipe( $decoded );
+
+			return null;
+		}
+
+		return $decoded;
+	}
+
+	/**
+	 * Wipes key material. Only the native sodium extension can wipe memory: the sodium_compat
+	 * copy that WordPress bundles throws from `sodium_memzero`, so without the extension the
+	 * reference is cleared instead.
+	 *
+	 * @param string $secret Secret, by reference; empty afterwards.
+	 */
+	public static function wipe( string &$secret ): void {
+		if ( extension_loaded( 'sodium' ) ) {
+			// sodium_memzero() wipes the buffer the reference points to and leaves null.
+			$buffer = &$secret;
+			sodium_memzero( $buffer );
+		}
+
+		$secret = '';
 	}
 
 	/**

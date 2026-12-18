@@ -7,7 +7,11 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import type { MasterKeyStatus, SystemStatus } from './boot';
+import type {
+	DatabaseSchemaStatus,
+	MasterKeyStatus,
+	SystemStatus,
+} from './boot';
 
 interface Row {
 	label: string;
@@ -29,6 +33,25 @@ function masterKeyLabel( status: MasterKeyStatus ): string {
 		case 'malformed':
 			return __(
 				'Configured but invalid (expected 32 bytes, base64)',
+				'webhook-craft'
+			);
+		default:
+			return __( 'Unknown', 'webhook-craft' );
+	}
+}
+
+function databaseSchemaLabel( status: DatabaseSchemaStatus ): string {
+	switch ( status ) {
+		case 'current':
+			return __( 'Up to date', 'webhook-craft' );
+		case 'pending':
+			return __(
+				'Update pending (delivery stays off until it completes)',
+				'webhook-craft'
+			);
+		case 'newer':
+			return __(
+				'Newer than this plugin version (delivery stays off)',
 				'webhook-craft'
 			);
 		default:
@@ -78,6 +101,10 @@ export function App( { status }: { status: SystemStatus } ) {
 		{
 			label: __( 'Master key', 'webhook-craft' ),
 			value: masterKeyLabel( status.masterKey ),
+		},
+		{
+			label: __( 'Database schema', 'webhook-craft' ),
+			value: databaseSchemaLabel( status.databaseSchema ),
 		},
 	];
 
