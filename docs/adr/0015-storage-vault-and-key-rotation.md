@@ -1,6 +1,6 @@
 # ADR-0015: Storage, vault and key rotation (checkpoint 2A)
 
-- Status: **Accepted with corrections** (product-owner decision D17: B, 2026-12-18, PR #20). It records decisions D13 (rotation), D14 (integration tests) and D15 (database sniffs). The corrections for Codex review findings F1–F9 (review of `869cfb5`) and F10–F13 (review of `4d7dbf6`) are folded into sections 2–7. Decisions D16 and D18 keep the integration test configuration out of the release zip.
+- Status: **Accepted with corrections** (product-owner decision D17: B, 2026-12-18, PR #20). It records decisions D13 (rotation), D14 (integration tests) and D15 (database sniffs). The corrections for Codex review findings F1–F9 (review of `869cfb5`) F10–F13 (review of `4d7dbf6`) and F11's remaining window (review of `b317197`) are folded into sections 2–7. They are implementation corrections within D17's scope. Decisions D16 and D18 keep the integration test configuration out of the release zip.
 - Date: 2026-12-18
 - Relates to: ARCHITECTURE.md §11, §12 and §15; ADR-0002 (master key, rotation deferred to Phase 2); `docs/PHASE_2_PLAN.md` checkpoint 2A.
 
@@ -45,6 +45,7 @@ In 2A the rotation service and its pending counts exist. 2C runs it in backgroun
   - So a slow migrator can neither be overtaken nor release a successor's lock.
   - Under the lock, the stored version is read again from the database, not the option cache.
   - **Lost sessions (F11).** wpdb reconnects after "server has gone away", and the new session does not hold the lock. So ownership (`IS_USED_LOCK(name) = CONNECTION_ID()`) is checked before each step. The version write is a single statement guarded on that ownership and on the previous stored version. A migrator that lost its lock cannot advance the version, and its successor keeps its own lock.
+  - **Schema changes under the lock (F11).** dbDelta only works out the changes. A `query` filter, active only while dbDelta runs, takes each statement that would write and returns an empty query, so dbDelta's connection runs nothing. The migrator runs the change itself: it prepares it as a statement of its own session (`PREPARE`), checks ownership, then runs `EXECUTE`. Prepared statements belong to their session. A replayed `PREPARE` lands on a new session and fails the ownership check, and a replayed `EXECUTE` finds no statement. Either way the run stops, so no change is made without the lock, and the next run repeats the step under a fresh lock.
 - **Steps (F5, F12).** Each migration is applied with dbDelta. Then every table is checked against `Schema::expected()`:
   - InnoDB;
   - every column's data type, character length, sign, nullability and auto-increment;

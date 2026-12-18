@@ -31,6 +31,15 @@ final class MigratorTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Whether one of the plugin's tables exists.
+	 *
+	 * @param string $table Table constant.
+	 */
+	private static function table_exists( string $table ): bool {
+		return '1' === (string) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', self::wpdb()->prefix . $table ) );
+	}
+
+	/**
 	 * The migrator's session lock name for this site.
 	 */
 	private static function lock_name(): string {
@@ -218,6 +227,49 @@ final class MigratorTest extends IntegrationTestCase {
 		self::assertSame( (string) $successor->id(), (string) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT IS_USED_LOCK(%s)', self::lock_name() ) ), 'The successor keeps its lock.' );
 
 		$successor->query( (string) $successor->prepare( 'SELECT RELEASE_LOCK(%s)', self::lock_name() ) );
+	}
+
+	public function test_a_session_lost_while_applying_the_schema_makes_no_further_change(): void {
+		$revisions = preg_quote( Schema::REVISIONS, '/' );
+
+		// Where the migrator's session ends, and which tables exist by then.
+		$cases = array(
+			'killed before the second table is prepared' => array( '/^PREPARE .*' . $revisions . '/', 'kill', array( Schema::FLOWS ) ),
+			'replaced before the first change runs'      => array( '/^EXECUTE /', 'reconnect', array() ),
+		);
+
+		foreach ( $cases as $label => list( $pattern, $how, $created ) ) {
+			self::uninstall();
+			$owner     = $this->connection();
+			$successor = $this->connection();
+			$id        = $owner->id();
+
+			$owner->before = array(
+				$pattern => function () use ( $owner, $successor, $how, $id ): void {
+					if ( 'kill' === $how ) {
+						$successor->query( 'KILL CONNECTION ' . $id );
+					} else {
+						$owner->reconnect();
+					}
+
+					// Taken as soon as the server has ended the owner's session.
+					$successor->query( (string) $successor->prepare( 'SELECT GET_LOCK(%s, 10)', self::lock_name() ) );
+				},
+			);
+
+			self::quietly( fn () => self::assertSame( Migrator::FAILED, ( new Migrator( $owner ) )->migrate(), $label ) );
+
+			foreach ( array( Schema::FLOWS, Schema::REVISIONS, Schema::CREDENTIALS ) as $table ) {
+				self::assertSame( in_array( $table, $created, true ), self::table_exists( $table ), $label . ': ' . $table );
+			}
+			self::assertNull( self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', self::wpdb()->options, Migrator::VERSION_OPTION ) ), $label . ': the version was not advanced.' );
+			self::assertSame( (string) $successor->id(), (string) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT IS_USED_LOCK(%s)', self::lock_name() ) ), $label . ': the successor keeps its lock.' );
+
+			$successor->query( (string) $successor->prepare( 'SELECT RELEASE_LOCK(%s)', self::lock_name() ) );
+			wp_cache_delete( 'alloptions', 'options' );
+			wp_cache_delete( Migrator::VERSION_OPTION, 'options' );
+			self::assertSame( Migrator::MIGRATED, ( new Migrator( self::wpdb() ) )->migrate(), $label . ': a later run completes the step.' );
+		}
 	}
 
 	public function test_an_id_without_auto_increment_is_repaired_or_not_accepted(): void {

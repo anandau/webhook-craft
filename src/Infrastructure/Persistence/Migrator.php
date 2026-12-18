@@ -20,9 +20,13 @@ namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
  * - Each step is applied, then every table is checked against `Schema::expected()` (engine,
  *   column types and attributes, full-column indexes, binary cipher columns). Only then is
  *   `webhook_craft_db_version` raised, by a write guarded on this session still holding the
- *   lock and on the previous version, and read back. Lock ownership is also checked before
- *   each step, because a reconnected session no longer holds it. Any failure stops the run with the previous version recorded, so
- *   the next attempt repeats the step.
+ *   lock and on the previous version, and read back.
+ * - wpdb reconnects and replays a statement when the server has gone away, and a new session
+ *   does not hold the lock. So ownership is checked before each step, and dbDelta only works
+ *   out the changes: each one is run by guarded_write(), which cannot apply it on a session
+ *   that does not hold the lock.
+ * - Any failure stops the run with the previous version recorded, so the next attempt, under
+ *   a fresh lock, repeats the step.
  * - A database newer than this code is never touched, and callers fail closed for
  *   persistence and delivery until the schema is current.
  */
@@ -37,6 +41,13 @@ final class Migrator {
 	public const MIGRATED = 'migrated';
 	public const LOCKED   = 'locked';
 	public const FAILED   = 'failed';
+
+	/**
+	 * Whether guarded_write() is running, so its own queries pass the query filter.
+	 *
+	 * @var bool
+	 */
+	private bool $writing = false;
 
 	/**
 	 * Constructor.
@@ -119,7 +130,7 @@ final class Migrator {
 				return self::FAILED;
 			}
 
-			dbDelta( $statements );
+			$this->apply( $lock, $statements );
 
 			if ( ! $this->verify( $version ) || ! $this->advance( $lock, $version - 1, $version ) ) {
 				return self::FAILED;
@@ -127,6 +138,71 @@ final class Migrator {
 		}
 
 		return self::MIGRATED;
+	}
+
+	/**
+	 * Applies a step's statements with dbDelta, which compares them with the tables and works
+	 * out the changes. The migrator runs each change itself, on its own connection, through
+	 * guarded_write(); dbDelta's connection runs nothing that writes.
+	 *
+	 * @param string $lock       Lock name.
+	 * @param array  $statements The step's statements.
+	 * @phpstan-param list<string> $statements
+	 * @throws PersistenceException When a change cannot be applied under the lock.
+	 */
+	private function apply( string $lock, array $statements ): void {
+		$guard = function ( mixed $query ) use ( $lock ): mixed {
+			if ( $this->writing || ! is_string( $query ) || 1 !== preg_match( '/^\s*(?:CREATE|ALTER|DROP|RENAME|TRUNCATE|INSERT|UPDATE|DELETE|REPLACE)\b/i', $query ) ) {
+				return $query;
+			}
+
+			$this->guarded_write( $lock, $query );
+
+			// An empty query is not run: wpdb returns false and dbDelta goes on.
+			return '';
+		};
+
+		add_filter( 'query', $guard, PHP_INT_MAX );
+		try {
+			dbDelta( $statements );
+		} finally {
+			remove_filter( 'query', $guard, PHP_INT_MAX );
+		}
+	}
+
+	/**
+	 * Runs one schema change only on a session that holds the lock.
+	 *
+	 * The change is prepared as a statement of this session, ownership is checked, and then the
+	 * prepared statement is executed. Prepared statements belong to their session: if wpdb
+	 * reconnects and replays the PREPARE, the ownership check runs on the new session and
+	 * fails; if it replays the EXECUTE, the new session has no such statement and nothing runs.
+	 * Either way the run stops, so no further change is made without the lock.
+	 *
+	 * @param string $lock      Lock name.
+	 * @param string $statement The change.
+	 * @throws PersistenceException When the change is not applied.
+	 */
+	private function guarded_write( string $lock, string $statement ): void {
+		$wpdb          = $this->wpdb;
+		$this->writing = true;
+
+		try {
+			// wpdb::prepare() would rewrite a literal percent sign; no schema statement has one.
+			if ( str_contains( $statement, '%' ) ) {
+				throw new PersistenceException( 'webhook_craft_database_error' );
+			}
+
+			Database::rows( $wpdb, $wpdb->query( (string) $wpdb->prepare( 'PREPARE webhook_craft_schema_change FROM %s', $statement ) ) );
+			if ( ! $this->owns( $lock ) ) {
+				throw new PersistenceException( 'webhook_craft_database_error' );
+			}
+
+			Database::rows( $wpdb, $wpdb->query( 'EXECUTE webhook_craft_schema_change' ) );
+			Database::rows( $wpdb, $wpdb->query( 'DEALLOCATE PREPARE webhook_craft_schema_change' ) );
+		} finally {
+			$this->writing = false;
+		}
 	}
 
 	/**
