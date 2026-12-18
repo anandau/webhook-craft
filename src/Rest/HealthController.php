@@ -1,0 +1,93 @@
+<?php
+/**
+ * Health route.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Rest;
+
+use Throwable;
+use WP_REST_Response;
+use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
+use WPVibes\WebhookCraft\Application\Execution\SchedulerInterface;
+use WPVibes\WebhookCraft\Application\Execution\Watchdog;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
+use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyReadiness;
+use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyring;
+use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
+
+/**
+ * `GET /health` (ARCHITECTURE.md §13, §14.4; ADR-0020). Answers even while the schema is not
+ * current, with what can be known then. It holds stable codes, counts and times only: no
+ * URL, payload, secret or personal data. A part that cannot be read is null.
+ */
+final class HealthController {
+
+	/**
+	 * Constructor.
+	 *
+	 * @param RestServices|null $services Services; null while the schema is not current.
+	 */
+	public function __construct( private readonly ?RestServices $services ) {
+	}
+
+	/**
+	 * `GET /health`.
+	 */
+	public function get(): WP_REST_Response {
+		global $wpdb;
+
+		$services = $this->services;
+		$schema   = self::attempt( static fn (): string => ( new Migrator( $wpdb ) )->status() );
+
+		return new WP_REST_Response(
+			array(
+				'schema'       => $schema,
+				'master_key'   => array(
+					'current'  => MasterKeyReadiness::evaluate( MasterKeyReadiness::configured_value() ),
+					'previous' => MasterKeyring::from_environment()->previous_status(),
+				),
+				'reencryption' => null === $services ? null : self::attempt( static fn (): ?int => self::pending( $services->rotation->pending() ) ),
+				'send_gate'    => null === $services ? 'webhook_craft_schema_not_current' : SiteSendGate::from_wordpress()->reason(),
+				'queue'        => array(
+					'waiting'           => null === $services ? null : self::attempt( static fn (): int => $services->queue->waiting() ),
+					'oldest_waiting_at' => null === $services ? null : self::attempt( static fn (): ?string => RestResponse::time( $services->queue->oldest_waiting() ) ),
+				),
+				'scheduler'    => array(
+					'available'          => function_exists( 'as_next_scheduled_action' ),
+					'watchdog_scheduled' => function_exists( 'as_next_scheduled_action' ) ? self::attempt( static fn (): bool => false !== as_next_scheduled_action( Watchdog::HOOK, array(), SchedulerInterface::GROUP ) ) : null,
+					'wp_cron_disabled'   => defined( 'DISABLE_WP_CRON' ) && true === constant( 'DISABLE_WP_CRON' ),
+				),
+				'dispatch'     => DispatchHealth::read(),
+				'environment'  => wp_get_environment_type(),
+			)
+		);
+	}
+
+	/**
+	 * Records awaiting re-encryption in total, or null when no current key is ready.
+	 *
+	 * @param array<string, int>|null $pending Per column.
+	 */
+	private static function pending( ?array $pending ): ?int {
+		return null === $pending ? null : array_sum( $pending );
+	}
+
+	/**
+	 * A part's value, or null when it cannot be read.
+	 *
+	 * @template T
+	 * @param callable(): T $read Reads the part.
+	 * @return T|null
+	 */
+	private static function attempt( callable $read ): mixed {
+		try {
+			return $read();
+		} catch ( Throwable ) {
+			return null;
+		}
+	}
+}

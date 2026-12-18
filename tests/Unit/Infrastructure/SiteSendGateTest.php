@@ -35,6 +35,7 @@ final class SiteSendGateTest extends TestCase {
 				'resume_required' => false,
 				'curl'            => true,
 				'proxy'           => false,
+				'paused'          => false,
 			),
 			$overrides
 		);
@@ -56,6 +57,7 @@ final class SiteSendGateTest extends TestCase {
 			'webhook_craft_resume_required'   => array( 'resume_required' => true ),
 			'webhook_craft_curl_unavailable'  => array( 'curl' => false ),
 			'webhook_craft_proxy_configured'  => array( 'proxy' => true ),
+			'webhook_craft_paused'            => array( 'paused' => true ),
 		);
 
 		foreach ( $cases as $reason => $overrides ) {
@@ -85,6 +87,19 @@ final class SiteSendGateTest extends TestCase {
 				array(
 					'enabled'        => false,
 					'current_origin' => 'clone.example.com',
+				)
+			)->reason()
+		);
+	}
+
+	public function test_a_pause_is_reported_before_anything_else(): void {
+		self::assertSame(
+			'webhook_craft_paused',
+			self::gate(
+				array(
+					'paused'      => true,
+					'environment' => 'staging',
+					'enabled'     => false,
 				)
 			)->reason()
 		);

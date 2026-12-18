@@ -16,8 +16,8 @@ namespace WPVibes\WebhookCraft\Infrastructure\System;
  *
  * It is recorded once, on activation or on the first boot without one, in option
  * `webhook_craft_origin`. A clone or a URL change then no longer matches, and deliveries are
- * held. Until Phase 3 adds an acknowledgement screen, an operator who moved the site on
- * purpose deletes the option, and the next request records the new origin (D27).
+ * held. An administrator who moved the site on purpose records the new origin in the
+ * settings (`SendControl`), after choosing what happens to waiting deliveries.
  */
 final class SiteOrigin {
 
@@ -54,6 +54,24 @@ final class SiteOrigin {
 		$recorded = get_option( self::OPTION );
 
 		return is_string( $recorded ) && '' !== $recorded ? $recorded : null;
+	}
+
+	/**
+	 * Replaces the recorded origin with the current one, after an administrator's review.
+	 *
+	 * @return bool Whether the current origin is now recorded.
+	 */
+	public static function rerecord(): bool {
+		$current = self::current();
+		if ( '' === $current ) {
+			return false;
+		}
+
+		if ( self::recorded() !== $current ) {
+			update_option( self::OPTION, $current, true );
+		}
+
+		return self::recorded() === $current;
 	}
 
 	/**

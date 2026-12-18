@@ -12,6 +12,11 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 | D32 | Browser tests | `@playwright/test` and `@wordpress/e2e-test-utils-playwright` as development dependencies, run in a wp-env CI job; an ADR records the versions and size |
 | D33 | DataViews | Bundle `@wordpress/dataviews` in 3C as a runtime dependency, after a full evaluation (size, licence, transitive dependencies) recorded in an ADR and approved by the product owner before it is added. WordPress 7.0 ships no public DataViews script |
 | D34 | WordPress floor | Stays at 6.6 |
+| D36 | Global pause | Pausing holds queued and retrying deliveries; nothing is cancelled. Resuming shows how many wait, and the administrator chooses to send or cancel them |
+| D37 | Test sends | Test the flow's published revision (enabled or not), synthetic sample by default, one attempt; `is_test` rows the worker sends even if the flow is disabled; held by the same send gate |
+| D38 | Delivery reveal | Deferred to Phase 5 with its audit record; 3B delivery detail stays redacted |
+| D39 | Split 3B | 3B1: credentials, settings and health. 3B2: deliveries, cancel, replay and test sends |
+| D40 | ADR-0020 and the 3B1 criteria | Pending (decision request on the 3B1 pull request) |
 | D35 | ADR-0019 and the 3A criteria | Accepted with corrections (B): write responses from written values, stored previews bound to their lock version, paged revision history; the exact-JSON-text API and draft issues from the publish validator accepted explicitly |
 
 ## Checkpoints
@@ -19,7 +24,8 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 | Checkpoint | Scope | Out of scope |
 |---|---|---|
 | **3A** REST core | Catalog; flows list, create, detail, draft save and rename, publish, enable, disable, delete; revisions; preview samples; preview (ADR-0019) | Deliveries, credentials, settings, health routes; any UI |
-| **3B** REST operations | Credentials (create, rotate, revoke; write-only secrets); delivery list and detail (safe history), cancel and replay; test send through the send gate; settings (global pause, resume acknowledgement, origin re-record); health; destination host and delivery counts in the flow list | UI |
+| **3B1** REST operations: credentials, settings, health (D39) | Credentials (create, rotate, revoke; write-only secrets; enabled-flow reference counts); settings (global pause, resume acknowledgement, origin re-record, each release a send-or-cancel review, D36); health (ADR-0020) | Deliveries; UI |
+| **3B2** REST operations: deliveries (D39) | Delivery list and detail (safe history), cancel and replay; test sends (D37); destination host and delivery counts in the flow list | Reveal (Phase 5, D38); UI |
 | **3C** Editor UI | Admin shell and routing; flows list (DataViews, D33); five-tab editor (trigger, conditions, payload tree with transform chains, destination, delivery); preview drawer; lossless JSON handling of definitions | Operations screens |
 | **3D** Operations UI | Delivery history and detail, replay and cancel; credentials; settings and health with the resume acknowledgement; Playwright end-to-end tests in CI (D32) | Phase 4 WooCommerce work |
 
@@ -36,3 +42,14 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 9. A real post sample needs `read_post`. Personal values are withheld unless `reveal` is set and the user has `webhook_craft_view_sensitive`. Samples list only posts the user may read.
 10. Errors carry stable codes and generic messages, never values, URLs or secrets.
 11. Unit suite (PHP 8.1 and 8.4), PHPCS, PHPStan, the JS checks and the integration suite in CI are green on the final head.
+
+## 3B1 acceptance criteria
+
+1. Credentials routes need `webhook_craft_manage_credentials`; settings and health need `webhook_craft_manage_settings`. Logged out is 401; a user with every other plugin capability is 403.
+2. A secret is never returned: not on create, rotate, list or error. It is stored encrypted. Members may come in any order; invalid secrets are 400.
+3. The list pages and filters by status, and shows how many enabled flows use each credential.
+4. Rotating a revoked credential is 409. Revoking blocks only that credential's waiting deliveries.
+5. Pausing holds every delivery (`webhook_craft_paused`) and cancels nothing.
+6. Lifting the pause, acknowledging the resume hold or recording the origin while deliveries wait needs `waiting: send` or `waiting: cancel`; without it the answer is 409 and nothing changes. `cancel` cancels the waiting deliveries before the hold is lifted.
+7. Health reports schema, keys, queue, gate and scheduler without URLs or values, and answers while the schema is not current.
+8. Unit suite (PHP 8.1 and 8.4), PHPCS, PHPStan, the JS checks and the integration suite in CI are green on the final head.

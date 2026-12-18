@@ -16,6 +16,8 @@ use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
 use WPVibes\WebhookCraft\Admin\Capabilities;
+use WPVibes\WebhookCraft\Application\Settings\SendControl;
+use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
 use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 
@@ -281,6 +283,139 @@ final class Routes {
 						'default' => false,
 					),
 				),
+			)
+		);
+
+		$this->operations( $id, $paging );
+	}
+
+	/**
+	 * Registers the credentials, settings and health routes (ADR-0020).
+	 *
+	 * @param array<string, array<string, mixed>> $id     The `id` argument.
+	 * @param array<string, array<string, mixed>> $paging The `page` and `per_page` arguments.
+	 */
+	private function operations( array $id, array $paging ): void {
+		$credentials = self::permission( Capabilities::MANAGE_CREDENTIALS );
+		$settings    = self::permission( Capabilities::MANAGE_SETTINGS );
+		$secret      = array(
+			'type'                 => 'object',
+			'required'             => true,
+			'maxProperties'        => 2,
+			'additionalProperties' => array(
+				'type'      => 'string',
+				'maxLength' => 4096,
+			),
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/credentials',
+			array(
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'permission_callback' => $credentials,
+					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new CredentialsController( $services ) )->index( $request ) ),
+					'args'                => array_merge(
+						$paging,
+						array(
+							'status' => array(
+								'type'    => 'string',
+								'enum'    => array( 'active', 'revoked', 'all' ),
+								'default' => 'active',
+							),
+						)
+					),
+				),
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'permission_callback' => $credentials,
+					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new CredentialsController( $services ) )->create( $request ) ),
+					'args'                => array(
+						'name'          => array(
+							'type'      => 'string',
+							'minLength' => 1,
+							'maxLength' => 191,
+							'required'  => true,
+						),
+						'type'          => array(
+							'type'     => 'string',
+							'enum'     => array_map( static fn ( CredentialType $type ): string => $type->value, CredentialType::cases() ),
+							'required' => true,
+						),
+						'public_config' => array(
+							'type'                 => 'object',
+							'maxProperties'        => 1,
+							'additionalProperties' => array(
+								'type'      => 'string',
+								'maxLength' => 100,
+							),
+						),
+						'secret'        => $secret,
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/credentials/(?P<id>[\d]+)',
+			array(
+				array(
+					'methods'             => 'PATCH',
+					'permission_callback' => $credentials,
+					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new CredentialsController( $services ) )->rotate( $request ) ),
+					'args'                => array_merge( $id, array( 'secret' => $secret ) ),
+				),
+				array(
+					'methods'             => WP_REST_Server::DELETABLE,
+					'permission_callback' => $credentials,
+					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new CredentialsController( $services ) )->revoke( $request ) ),
+					'args'                => $id,
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/settings',
+			array(
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'permission_callback' => $settings,
+					'callback'            => $this->handler( static fn ( RestServices $services ): WP_REST_Response => ( new SettingsController( $services ) )->get() ),
+				),
+				array(
+					'methods'             => 'PATCH',
+					'permission_callback' => $settings,
+					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ): WP_REST_Response => ( new SettingsController( $services ) )->update( $request ) ),
+					'args'                => array(
+						'paused'             => array( 'type' => 'boolean' ),
+						'acknowledge_resume' => array( 'type' => 'boolean' ),
+						'record_origin'      => array( 'type' => 'boolean' ),
+						'waiting'            => array(
+							'type' => 'string',
+							'enum' => array( SendControl::SEND, SendControl::CANCEL ),
+						),
+					),
+				),
+			)
+		);
+
+		// Health answers while the schema is not current, so it does not go through handler().
+		register_rest_route(
+			$this->prefix,
+			'/health',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'permission_callback' => $settings,
+				'callback'            => function (): WP_REST_Response|WP_Error {
+					try {
+						return ( new HealthController( ( $this->factory )() ) )->get();
+					} catch ( Throwable $e ) {
+						return RestResponse::from( $e );
+					}
+				},
 			)
 		);
 	}

@@ -221,6 +221,62 @@ final class DeliveryQueue {
 	}
 
 	/**
+	 * Closes up to `$limit` waiting deliveries (`queued` or `retry_wait`) as `cancelled` or
+	 * `blocked`, optionally only those of one credential. A delivery being sent is never
+	 * touched: a claim needs a waiting status, so a closed row can no longer be claimed.
+	 *
+	 * @param string   $status        `cancelled` or `blocked`.
+	 * @param string   $error_code    Stable error code.
+	 * @param int|null $credential_id Only this credential's deliveries; null for all.
+	 * @param int      $limit         Most rows closed.
+	 * @return int Rows closed.
+	 * @throws PersistenceException When the query fails or the state is not allowed.
+	 */
+	public function close_all_waiting( string $status, string $error_code, ?int $credential_id, int $limit ): int {
+		if ( DeliveryRecord::CANCELLED !== $status && DeliveryRecord::BLOCKED !== $status ) {
+			throw new PersistenceException( 'webhook_craft_invalid_delivery_state' );
+		}
+
+		$wpdb = $this->wpdb;
+		$now  = $this->now();
+
+		return Database::rows(
+			$wpdb,
+			$wpdb->query(
+				(string) $wpdb->prepare(
+					'UPDATE %i SET status = %s, last_error_code = %s, next_attempt_at = NULL, terminal_at = %s, updated_at = %s WHERE status IN (%s, %s) AND ( %d = 0 OR credential_id = %d ) ORDER BY id LIMIT %d',
+					$this->table( Schema::DELIVERIES ),
+					$status,
+					$error_code,
+					$now,
+					$now,
+					self::CLAIMABLE[0],
+					self::CLAIMABLE[1],
+					$credential_id ?? 0,
+					$credential_id ?? 0,
+					max( 1, $limit )
+				)
+			)
+		);
+	}
+
+	/**
+	 * When the oldest waiting delivery was created (UTC `Y-m-d H:i:s`), or null when none is
+	 * waiting.
+	 *
+	 * @throws PersistenceException When the query fails.
+	 */
+	public function oldest_waiting(): ?string {
+		$wpdb    = $this->wpdb;
+		$created = Database::read(
+			$wpdb,
+			$wpdb->get_var( $wpdb->prepare( 'SELECT MIN(created_at) FROM %i WHERE status IN (%s, %s)', $this->table( Schema::DELIVERIES ), self::CLAIMABLE[0], self::CLAIMABLE[1] ) )
+		);
+
+		return is_string( $created ) && '' !== $created ? $created : null;
+	}
+
+	/**
 	 * Marks up to `$limit` deliveries whose lease expired as `unknown`, closing their attempt.
 	 * Each is fenced on the token read, so a worker that finishes meanwhile keeps its result.
 	 *

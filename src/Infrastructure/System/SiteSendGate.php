@@ -16,14 +16,15 @@ use WPVibes\WebhookCraft\Application\Execution\SendGateInterface;
  * ADR-0018). Sending is off unless every condition holds; the first that fails is the
  * reason shown on the health screen:
  *
+ * 0. `webhook_craft_paused`: an administrator paused sending (`GlobalPause`, D36).
  * 1. `webhook_craft_not_production`: `wp_get_environment_type()` is not `production`.
  * 2. `webhook_craft_outbound_disabled`: the constant `WEBHOOK_CRAFT_OUTBOUND_ENABLED` is not
  *    defined as `true`.
  * 3. `webhook_craft_origin_unrecorded` or `webhook_craft_origin_mismatch`: the site does not
  *    match its recorded origin (`SiteOrigin`), as after a clone or a URL change.
  * 4. `webhook_craft_resume_required`: the plugin was reactivated while deliveries were
- *    waiting; they are not resent without an acknowledgement (§15). Until Phase 3, an
- *    operator deletes option `webhook_craft_resume_required` (D27).
+ *    waiting; they are not resent without an acknowledgement (§15), given in the settings
+ *    (`SendControl`).
  * 5. `webhook_craft_curl_unavailable`: WordPress would not send with cURL, so the checked
  *    address could not be pinned (D26).
  * 6. `webhook_craft_proxy_configured`: an HTTP proxy would resolve the name itself (D26).
@@ -52,6 +53,7 @@ final class SiteSendGate implements SendGateInterface {
 	 * @param bool        $curl            Whether WordPress sends with cURL and can pin.
 	 * @param bool        $proxy           Whether an HTTP proxy is configured, in WordPress or
 	 *                                     in the environment cURL reads.
+	 * @param bool        $paused          Whether an administrator paused sending.
 	 */
 	public function __construct(
 		private readonly string $environment,
@@ -60,7 +62,8 @@ final class SiteSendGate implements SendGateInterface {
 		private readonly string $current_origin,
 		private readonly bool $resume_required,
 		private readonly bool $curl,
-		private readonly bool $proxy
+		private readonly bool $proxy,
+		private readonly bool $paused = false
 	) {
 	}
 
@@ -75,7 +78,8 @@ final class SiteSendGate implements SendGateInterface {
 			SiteOrigin::current(),
 			false !== get_option( self::RESUME_OPTION ),
 			self::curl_ready(),
-			self::proxy_configured()
+			self::proxy_configured(),
+			GlobalPause::is_paused()
 		);
 	}
 
@@ -109,6 +113,10 @@ final class SiteSendGate implements SendGateInterface {
 	 * Why sending is held, or null when it is allowed.
 	 */
 	public function reason(): ?string {
+		if ( $this->paused ) {
+			return 'webhook_craft_paused';
+		}
+
 		if ( 'production' !== $this->environment ) {
 			return 'webhook_craft_not_production';
 		}

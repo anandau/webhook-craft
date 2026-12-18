@@ -53,6 +53,25 @@ final class ResumeHold {
 	}
 
 	/**
+	 * Whether a hold is in place, verified or not.
+	 */
+	public static function is_held(): bool {
+		return false !== get_option( self::OPTION );
+	}
+
+	/**
+	 * Lifts the hold after an administrator's review of the waiting deliveries
+	 * (`SendControl`).
+	 *
+	 * @return bool Whether the hold is lifted.
+	 */
+	public static function acknowledge(): bool {
+		delete_option( self::OPTION );
+
+		return ! self::is_held();
+	}
+
+	/**
 	 * Settles an unverified hold: lifts it when no delivery is waiting, and requires an
 	 * acknowledgement when one is. Anything else leaves it unverified, and so held.
 	 *
