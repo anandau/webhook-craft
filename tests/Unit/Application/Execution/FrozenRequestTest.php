@@ -158,6 +158,16 @@ final class FrozenRequestTest extends TestCase {
 			'body too large'    => self::stored( array( 'body_base64' => sodium_bin2base64( str_repeat( 'a', 524289 ), SODIUM_BASE64_VARIANT_ORIGINAL ) ) ),
 		);
 
+		// JSON objects must not pass for lists, even with numeric keys.
+		$valid = self::stored();
+		$pair  = '[["X-Source","shop"]]';
+		self::assertStringContainsString( '"headers":' . $pair, $valid );
+		$cases['headers empty object']   = str_replace( '"headers":' . $pair, '"headers":{}', $valid );
+		$cases['headers numeric object'] = str_replace( '"headers":' . $pair, '"headers":{"0":["X-Source","shop"]}', $valid );
+		$cases['pair numeric object']    = str_replace( '"headers":' . $pair, '"headers":[{"0":"X-Source","1":"shop"}]', $valid );
+		$cases['root numeric object']    = '{"0":1}';
+		$cases['root a list of pairs']   = '[["v",1]]';
+
 		foreach ( $cases as $label => $json ) {
 			try {
 				FrozenRequest::decode( $json );

@@ -647,6 +647,26 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		}
 	}
 
+	public function test_a_frozen_request_with_object_shaped_headers_is_blocked_unsent(): void {
+		$shapes = array( '{}', '{"0":["X-Index","1"]}', '[{"0":"X-Index","1":"1"}]' );
+
+		foreach ( $shapes as $shape ) {
+			self::reset();
+			list( , $delivery ) = $this->queued( self::flow() );
+			$request            = json_decode( $this->deliveries->request( $delivery ), true );
+			self::assertIsArray( $request );
+			$request['headers'] = '__HEADERS__';
+			$json               = str_replace( '"__HEADERS__"', $shape, (string) wp_json_encode( $request ) );
+			$cipher             = $this->vault->encrypt( $json, DeliveryRepository::request_context( $delivery->uuid ) );
+			self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET request_cipher = %s WHERE id = %d', self::wpdb()->prefix . Schema::DELIVERIES, $cipher, $delivery->id ) );
+			$transport = new FakeTransport();
+
+			$this->worker( $transport )->run( $delivery->id );
+
+			$this->assert_blocked( $transport, $delivery->id, 'webhook_craft_request_unreadable' );
+		}
+	}
+
 	public function test_a_failed_claim_step_sends_nothing_and_keeps_nothing(): void {
 		list( , $delivery ) = $this->queued( self::flow() );
 

@@ -72,8 +72,9 @@ final class FrozenRequest {
 	 * Decodes a stored request and checks it against the request policy again, so a request
 	 * that could never have been planned is not sent (ADR-0017 §4).
 	 *
-	 * - Every member is present, nullable ones included, and there are no others; only
-	 *   `idempotency_header` may be missing, in requests frozen in checkpoint 2B.
+	 * - The request is a JSON object, and every member is present, nullable ones included,
+	 *   with no others; only `idempotency_header` may be missing, in requests frozen in
+	 *   checkpoint 2B.
 	 * - The method, authentication type and timeout are ones a flow may use; a credential is
 	 *   referenced exactly when authentication is not `none`.
 	 * - Headers are a list of name and value pairs that pass the header policy, with the
@@ -89,10 +90,13 @@ final class FrozenRequest {
 	 * @throws \RuntimeException When it is not a well-formed version 1 request.
 	 */
 	public static function decode( string $json ): StoredRequest {
-		$data = json_decode( $json, true, 8 );
-		if ( ! is_array( $data ) || array_is_list( $data ) ) {
+		// Objects stay objects, so a JSON object is never mistaken for a list: only the root is
+		// an object, and headers and each header pair must be JSON arrays.
+		$root = json_decode( $json, false, 8 );
+		if ( ! $root instanceof \stdClass ) {
 			self::reject();
 		}
+		$data = get_object_vars( $root );
 
 		$keys = array_keys( $data );
 		if ( array() !== array_diff( self::MEMBERS, $keys ) || array() !== array_diff( $keys, self::MEMBERS, array( 'idempotency_header' ) ) || self::VERSION !== $data['v'] ) {

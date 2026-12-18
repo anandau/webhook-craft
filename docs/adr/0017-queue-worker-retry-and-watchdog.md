@@ -90,9 +90,9 @@ For one delivery ID:
 1. **Checks before the claim.** The delivery must be `queued` or `retry_wait`, and the send gate must allow sending (D23). If the gate is closed, the delivery stays as it is and no attempt is recorded. The flow must be enabled and not deleted, otherwise `cancelled`. The credential must be active, otherwise `blocked`.
 2. **Claim.** If the claim is lost, or the delivery is not yet due, the worker returns.
 3. **Read and recheck.** The worker decrypts and decodes the frozen request. Decoding is strict, and checks the request policy again:
-   - every member is present, nullable ones included, with no others; only `idempotency_header` may be missing, in requests frozen in 2B;
+   - the request is a JSON object, decoded so that objects stay distinct from arrays; every member is present, nullable ones included, with no others; only `idempotency_header` may be missing, in requests frozen in 2B;
    - the method, authentication type and timeout (1–30 s) are ones a flow may use, and a credential ID is present exactly when authentication is not `none`;
-   - the headers are a list of exact name and value pairs that pass the header policy, with the idempotency header reserved and no `Content-Type` among them; the idempotency header name passes the name policy;
+   - the headers are a JSON array of JSON arrays, each an exact name and value pair; an object, even with numeric keys, is refused. The pairs must pass the header policy, with the idempotency header reserved and no `Content-Type` among them; the idempotency header name passes the name policy;
    - a body and its content type are both present or both absent, never for GET, and the body is at most 512 KiB.
 
    A request that decrypts but fails decoding is `blocked` with `webhook_craft_request_unreadable`: it could never have been planned, so retrying cannot help. The worker then checks again that:
