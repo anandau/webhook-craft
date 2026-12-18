@@ -14,7 +14,6 @@ use Throwable;
 use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\EventFilterInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\EventSinkInterface;
-use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\ResolutionContext;
 use WPVibes\WebhookCraft\Domain\Event\EventEnvelope;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationContext;
@@ -168,7 +167,7 @@ final class EventDispatcher implements EventSinkInterface {
 				return;
 			}
 
-			list( $credential_id, $reserved ) = $this->credential( $definition );
+			list( $credential_id, $reserved ) = FlowCredential::resolve( $this->credentials, $definition );
 
 			$plan     = RequestPlanner::plan( $definition, $result, $reserved );
 			$delivery = $definition->object_get( 'delivery' );
@@ -189,30 +188,6 @@ final class EventDispatcher implements EventSinkInterface {
 		if ( $created && null !== $this->scheduler && ! $this->scheduler->schedule_delivery( $queued->id, $this->clock->now()->getTimestamp() ) ) {
 			$this->health->record( 'webhook_craft_schedule_failed' );
 		}
-	}
-
-	/**
-	 * The active credential the flow authenticates with, and the header names it reserves.
-	 *
-	 * @param DataValue $definition Definition.
-	 * @return array{int|null, list<string>}
-	 * @throws RequestPlanException When it is missing, revoked or of another type.
-	 * @throws PersistenceException When the read fails.
-	 */
-	private function credential( DataValue $definition ): array {
-		$authentication = $definition->object_get( 'destination' )->object_get( 'authentication' );
-		$type           = $authentication->object_get( 'type' )->raw();
-		if ( 'none' === $type ) {
-			return array( null, array() );
-		}
-
-		$alias      = $authentication->object_get( 'credential' )->raw();
-		$credential = is_string( $alias ) ? $this->credentials->find_by_uuid( $alias ) : null;
-		if ( null === $credential || ! $credential->is_active() || $credential->type->value !== $type ) {
-			RequestPlanException::raise( 'webhook_craft_credential_unavailable', '/destination/authentication/credential' );
-		}
-
-		return array( $credential->id, isset( $credential->public_config['header'] ) ? array( $credential->public_config['header'] ) : array() );
 	}
 
 	/**

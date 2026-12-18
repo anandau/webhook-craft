@@ -9,13 +9,17 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Rest;
 
+use WPVibes\WebhookCraft\Application\Execution\DeliveryActions;
+use WPVibes\WebhookCraft\Application\Execution\TestDelivery;
 use WPVibes\WebhookCraft\Application\Flow\CredentialReferences;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
 use WPVibes\WebhookCraft\Application\Preview\PreviewFlow;
 use WPVibes\WebhookCraft\Application\Settings\SendControl;
 use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryHistory;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\VaultRotation;
 
@@ -37,6 +41,10 @@ final class RestServices {
 	 * @param DeliveryQueue        $queue       Delivery queue.
 	 * @param SendControl          $control     Pause, resume and origin controls.
 	 * @param VaultRotation        $rotation    Records awaiting re-encryption.
+	 * @param DeliveryRepository   $deliveries  Outbox rows and their requests.
+	 * @param DeliveryHistory      $history     Delivery history.
+	 * @param DeliveryActions      $actions     Cancel and replay.
+	 * @param TestDelivery         $tests       Test sends.
 	 * @phpstan-param array<string, array<string, string>> $samples
 	 */
 	public function __construct(
@@ -49,7 +57,11 @@ final class RestServices {
 		public readonly CredentialReferences $references,
 		public readonly DeliveryQueue $queue,
 		public readonly SendControl $control,
-		public readonly VaultRotation $rotation
+		public readonly VaultRotation $rotation,
+		public readonly DeliveryRepository $deliveries,
+		public readonly DeliveryHistory $history,
+		public readonly DeliveryActions $actions,
+		public readonly TestDelivery $tests
 	) {
 	}
 }

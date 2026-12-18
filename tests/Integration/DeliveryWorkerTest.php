@@ -445,6 +445,32 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		self::assertSame( array(), self::attempts( $delivery->id ) );
 	}
 
+	public function test_a_test_send_goes_out_while_its_flow_is_disabled(): void {
+		list( $flow_id, $delivery ) = $this->queued( self::flow() );
+		self::wpdb()->update( self::wpdb()->prefix . Schema::DELIVERIES, array( 'is_test' => 1 ), array( 'id' => $delivery->id ) );
+		$record = $this->flows->find( $flow_id );
+		self::assertNotNull( $record );
+		$this->lifecycle()->disable( $flow_id, $record->lock_version, 1 );
+		$transport = new FakeTransport( array( TransportResult::response( 202, null, 5 ) ) );
+
+		$this->worker( $transport )->run( $delivery->id );
+
+		self::assertCount( 1, $transport->requests, 'D37: a test send does not need the flow enabled.' );
+		self::assertSame( DeliveryRecord::DELIVERED, $this->reread( $delivery->id )->status );
+	}
+
+	public function test_a_test_send_of_a_deleted_flow_is_cancelled(): void {
+		list( $deleted_flow, $deleted ) = $this->queued( self::flow() );
+		self::wpdb()->update( self::wpdb()->prefix . Schema::DELIVERIES, array( 'is_test' => 1 ), array( 'id' => $deleted->id ) );
+		self::wpdb()->update( self::wpdb()->prefix . Schema::FLOWS, array( 'deleted_at' => self::START ), array( 'id' => $deleted_flow ) );
+		$transport = new FakeTransport();
+
+		$this->worker( $transport )->run( $deleted->id );
+
+		self::assertSame( array(), $transport->requests );
+		self::assertSame( array( DeliveryRecord::CANCELLED, 'webhook_craft_flow_disabled' ), array( $this->reread( $deleted->id )->status, $this->reread( $deleted->id )->last_error_code ) );
+	}
+
 	public function test_a_closed_send_gate_holds_deliveries_without_an_attempt(): void {
 		list( , $delivery ) = $this->queued( self::flow() );
 		$transport          = new FakeTransport();

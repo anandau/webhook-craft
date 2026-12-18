@@ -19,6 +19,11 @@ final class DeliveryHistory {
 	public const MAX_PAGE = 100;
 
 	/**
+	 * Days of live deliveries a flow's recent counts cover.
+	 */
+	public const RECENT_DAYS = 7;
+
+	/**
 	 * Every delivery state.
 	 */
 	private const STATES = array( DeliveryRecord::QUEUED, DeliveryRecord::RETRY_WAIT, DeliveryRecord::SENDING, DeliveryRecord::DELIVERED, DeliveryRecord::FAILED, DeliveryRecord::UNKNOWN, DeliveryRecord::BLOCKED, DeliveryRecord::CANCELLED, DeliveryRecord::PREPARATION_FAILED );
@@ -52,7 +57,7 @@ final class DeliveryHistory {
 			$wpdb->get_results(
 				$wpdb->prepare(
 					// 0 and '' mean "no filter"; IDs and states are never 0 or ''.
-					"SELECT id, uuid, flow_id, trigger_id, status, is_test, attempt_count, max_attempts, last_http_status, last_error_code, created_at, next_attempt_at, terminal_at FROM %i WHERE (%d = 0 OR flow_id = %d) AND (%s = '' OR status = %s) AND (%d = 0 OR id < %d) ORDER BY id DESC LIMIT %d",
+					"SELECT id, uuid, flow_id, trigger_id, status, is_test, attempt_count, max_attempts, last_http_status, last_error_code, created_at, next_attempt_at, terminal_at, source_type, source_id, parent_delivery_id, replay_mode FROM %i WHERE (%d = 0 OR flow_id = %d) AND (%s = '' OR status = %s) AND (%d = 0 OR id < %d) ORDER BY id DESC LIMIT %d",
 					$wpdb->prefix . Schema::DELIVERIES,
 					(int) $flow_id,
 					(int) $flow_id,
@@ -66,6 +71,159 @@ final class DeliveryHistory {
 			)
 		);
 
+		return self::summaries( $rows );
+	}
+
+	/**
+	 * A numbered page of deliveries, newest first, and how many match (ADR-0021).
+	 *
+	 * @param int|null    $flow_id  Only this flow's deliveries.
+	 * @param string|null $status   Only deliveries in this state.
+	 * @param bool|null   $test     Only test sends (true) or only live deliveries (false).
+	 * @param int         $page     Page, from 1.
+	 * @param int         $per_page Page size, 1–100.
+	 * @return array{list<DeliverySummary>, int}
+	 * @throws PersistenceException When the state or page is invalid, or a query fails.
+	 */
+	public function page( ?int $flow_id, ?string $status, ?bool $test, int $page, int $per_page ): array {
+		if ( null !== $status && ! in_array( $status, self::STATES, true ) ) {
+			throw new PersistenceException( 'webhook_craft_invalid_delivery_state' );
+		}
+
+		if ( $page < 1 || $per_page < 1 || $per_page > self::MAX_PAGE ) {
+			throw new PersistenceException( 'webhook_craft_invalid_page' );
+		}
+
+		$wpdb = $this->wpdb;
+		// 0, '' and -1 mean "no filter"; IDs and states are never 0 or '', and is_test is 0 or 1.
+		$kind  = null === $test ? -1 : (int) $test;
+		$total = (int) Database::read(
+			$wpdb,
+			$wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COUNT(*) FROM %i WHERE (%d = 0 OR flow_id = %d) AND (%s = '' OR status = %s) AND (%d = -1 OR is_test = %d)",
+					$wpdb->prefix . Schema::DELIVERIES,
+					(int) $flow_id,
+					(int) $flow_id,
+					(string) $status,
+					(string) $status,
+					$kind,
+					$kind
+				)
+			)
+		);
+
+		$rows = Database::read(
+			$wpdb,
+			$wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT id, uuid, flow_id, trigger_id, status, is_test, attempt_count, max_attempts, last_http_status, last_error_code, created_at, next_attempt_at, terminal_at, source_type, source_id, parent_delivery_id, replay_mode FROM %i WHERE (%d = 0 OR flow_id = %d) AND (%s = '' OR status = %s) AND (%d = -1 OR is_test = %d) ORDER BY id DESC LIMIT %d OFFSET %d",
+					$wpdb->prefix . Schema::DELIVERIES,
+					(int) $flow_id,
+					(int) $flow_id,
+					(string) $status,
+					(string) $status,
+					$kind,
+					$kind,
+					$per_page,
+					( $page - 1 ) * $per_page
+				),
+				ARRAY_A
+			)
+		);
+
+		return array( self::summaries( $rows ), $total );
+	}
+
+	/**
+	 * A delivery's summary.
+	 *
+	 * @param int $id Delivery ID.
+	 * @throws PersistenceException When the read fails.
+	 */
+	public function summary( int $id ): ?DeliverySummary {
+		$wpdb = $this->wpdb;
+		$rows = Database::read( $wpdb, $wpdb->get_results( $wpdb->prepare( 'SELECT id, uuid, flow_id, trigger_id, status, is_test, attempt_count, max_attempts, last_http_status, last_error_code, created_at, next_attempt_at, terminal_at, source_type, source_id, parent_delivery_id, replay_mode FROM %i WHERE id = %d', $wpdb->prefix . Schema::DELIVERIES, $id ), ARRAY_A ) );
+
+		return self::summaries( $rows )[0] ?? null;
+	}
+
+	/**
+	 * Recent live delivery counts of some flows, by state, and each flow's last delivery time
+	 * (ARCHITECTURE.md §14.1). Counts cover the last RECENT_DAYS days; test sends are left out.
+	 *
+	 * @param int[]  $flow_ids Flow IDs.
+	 * @param string $since    Start of the window (UTC DATETIME).
+	 * @return array<int, array{counts: array<string, int>, last_at: string|null}> By flow ID.
+	 * @throws PersistenceException When a query fails.
+	 * @phpstan-param list<int> $flow_ids
+	 */
+	public function activity( array $flow_ids, string $since ): array {
+		$activity = array();
+		foreach ( $flow_ids as $flow_id ) {
+			$activity[ $flow_id ] = array(
+				'counts'  => array(),
+				'last_at' => null,
+			);
+		}
+
+		if ( array() === $activity ) {
+			return $activity;
+		}
+
+		// The flows' ID range is read, grouped by flow, and only the asked flows are kept, so
+		// each query has fixed placeholders and stays on the (flow_id, created_at) index.
+		$wpdb  = $this->wpdb;
+		$first = min( array_keys( $activity ) );
+		$final = max( array_keys( $activity ) );
+
+		$counts = Database::read(
+			$wpdb,
+			$wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT flow_id, status, COUNT(*) AS n FROM %i WHERE flow_id BETWEEN %d AND %d AND created_at >= %s AND is_test = 0 GROUP BY flow_id, status',
+					$wpdb->prefix . Schema::DELIVERIES,
+					$first,
+					$final,
+					$since
+				),
+				ARRAY_A
+			)
+		);
+		foreach ( is_array( $counts ) ? $counts : array() as $row ) {
+			if ( is_array( $row ) && isset( $activity[ (int) $row['flow_id'] ] ) ) {
+				$activity[ (int) $row['flow_id'] ]['counts'][ (string) $row['status'] ] = (int) $row['n'];
+			}
+		}
+
+		$last = Database::read(
+			$wpdb,
+			$wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT flow_id, MAX(created_at) AS last_at FROM %i WHERE flow_id BETWEEN %d AND %d AND is_test = 0 GROUP BY flow_id',
+					$wpdb->prefix . Schema::DELIVERIES,
+					$first,
+					$final
+				),
+				ARRAY_A
+			)
+		);
+		foreach ( is_array( $last ) ? $last : array() as $row ) {
+			if ( is_array( $row ) && isset( $activity[ (int) $row['flow_id'] ] ) && is_string( $row['last_at'] ) ) {
+				$activity[ (int) $row['flow_id'] ]['last_at'] = $row['last_at'];
+			}
+		}
+
+		return $activity;
+	}
+
+	/**
+	 * Summaries from rows.
+	 *
+	 * @param mixed $rows Rows.
+	 * @return list<DeliverySummary>
+	 */
+	private static function summaries( mixed $rows ): array {
 		$page = array();
 		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
 			if ( is_array( $row ) ) {
@@ -82,7 +240,11 @@ final class DeliveryHistory {
 					null === $row['last_error_code'] ? null : (string) $row['last_error_code'],
 					(string) $row['created_at'],
 					null === $row['next_attempt_at'] ? null : (string) $row['next_attempt_at'],
-					null === $row['terminal_at'] ? null : (string) $row['terminal_at']
+					null === $row['terminal_at'] ? null : (string) $row['terminal_at'],
+					null === $row['source_type'] ? null : (string) $row['source_type'],
+					null === $row['source_id'] ? null : (int) $row['source_id'],
+					null === $row['parent_delivery_id'] ? null : (int) $row['parent_delivery_id'],
+					null === $row['replay_mode'] ? null : (string) $row['replay_mode']
 				);
 			}
 		}
