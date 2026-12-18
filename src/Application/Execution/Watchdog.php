@@ -1,0 +1,90 @@
+<?php
+/**
+ * Delivery watchdog.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Application\Execution;
+
+use Throwable;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
+
+/**
+ * Repairs the queue every five minutes (ARCHITECTURE.md §11.2 step 6; ADR-0017):
+ *
+ * - deliveries still `sending` after their lease become `unknown`, never resent, because the
+ *   worker may have died after the request left;
+ * - due `queued` and `retry_wait` deliveries are scheduled again, in case their job was
+ *   lost. A duplicate job is harmless: only one claim wins.
+ *
+ * Both work in bounded batches; what is left waits for the next run.
+ */
+final class Watchdog {
+
+	public const HOOK = 'webhook_craft_watchdog';
+
+	public const INTERVAL = 300;
+
+	public const BATCH = 50;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param DeliveryQueue      $queue     Queue.
+	 * @param SchedulerInterface $scheduler Scheduler.
+	 * @param DispatchHealth     $health    Records failures.
+	 */
+	public function __construct(
+		private readonly DeliveryQueue $queue,
+		private readonly SchedulerInterface $scheduler,
+		private readonly DispatchHealth $health
+	) {
+	}
+
+	/**
+	 * One pass.
+	 *
+	 * @return array{expired: int, scheduled: int}
+	 */
+	public function run(): array {
+		$expired   = 0;
+		$scheduled = 0;
+
+		try {
+			$expired = $this->queue->expire_leases( self::BATCH );
+		} catch ( Throwable $e ) {
+			$this->health->record( self::code( $e ) );
+		}
+
+		try {
+			foreach ( $this->queue->due( self::BATCH ) as $delivery_id ) {
+				if ( $this->scheduler->schedule_delivery( $delivery_id, time() ) ) {
+					++$scheduled;
+				} else {
+					$this->health->record( 'webhook_craft_schedule_failed' );
+				}
+			}
+		} catch ( Throwable $e ) {
+			$this->health->record( self::code( $e ) );
+		}
+
+		return array(
+			'expired'   => $expired,
+			'scheduled' => $scheduled,
+		);
+	}
+
+	/**
+	 * A stable code for an error.
+	 *
+	 * @param Throwable $error Error.
+	 */
+	private static function code( Throwable $error ): string {
+		$message = $error->getMessage();
+
+		return 1 === preg_match( '/^webhook_craft_[a-z0-9]+(?:_[a-z0-9]+)*\z/', $message ) ? $message : 'webhook_craft_watchdog_failed';
+	}
+}

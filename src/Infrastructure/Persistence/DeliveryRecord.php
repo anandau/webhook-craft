@@ -14,8 +14,18 @@ namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
  */
 final class DeliveryRecord {
 
+	// States of ARCHITECTURE.md §11.1. Every state but queued, retry_wait and sending is terminal.
 	public const QUEUED             = 'queued';
+	public const RETRY_WAIT         = 'retry_wait';
+	public const SENDING            = 'sending';
+	public const DELIVERED          = 'delivered';
+	public const FAILED             = 'failed';
+	public const UNKNOWN            = 'unknown';
+	public const BLOCKED            = 'blocked';
+	public const CANCELLED          = 'cancelled';
 	public const PREPARATION_FAILED = 'preparation_failed';
+
+	public const TERMINAL = array( self::DELIVERED, self::FAILED, self::UNKNOWN, self::BLOCKED, self::CANCELLED, self::PREPARATION_FAILED );
 
 	/**
 	 * Constructor.

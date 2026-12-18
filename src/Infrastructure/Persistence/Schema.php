@@ -22,7 +22,7 @@ namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
  *   only after it succeeds. A migration's statements are dbDelta-compatible, so re-running an
  *   interrupted step is safe.
  * - Version 1 (checkpoint 2A) adds the flow, revision and credential tables; version 2
- *   (checkpoint 2B) the delivery table. The attempt table comes with the worker (2C).
+ *   (checkpoint 2B) the delivery table; version 3 (checkpoint 2C) the attempt table.
  * - No migration yet changes a table after creating it, so expected() is checked for every
  *   table from the version that creates it. A migration that alters a table must change that.
  */
@@ -31,12 +31,13 @@ final class Schema {
 	public const FLOWS       = 'webhook_craft_flows';
 	public const REVISIONS   = 'webhook_craft_flow_revisions';
 	public const DELIVERIES  = 'webhook_craft_deliveries';
+	public const ATTEMPTS    = 'webhook_craft_attempts';
 	public const CREDENTIALS = 'webhook_craft_credentials';
 
 	/**
 	 * The schema version this code needs.
 	 */
-	public const VERSION = 2;
+	public const VERSION = 3;
 
 	/**
 	 * Tables that must exist once each version is applied.
@@ -47,6 +48,7 @@ final class Schema {
 		return array(
 			1 => array( self::FLOWS, self::REVISIONS, self::CREDENTIALS ),
 			2 => array( self::DELIVERIES ),
+			3 => array( self::ATTEMPTS ),
 		);
 	}
 
@@ -172,6 +174,27 @@ final class Schema {
 					'data_subject' => self::index( false, 'data_subject_ref' ),
 				),
 			),
+			self::ATTEMPTS    => array(
+				'columns' => array(
+					'id'                      => $id,
+					'delivery_id'             => $bigint,
+					'attempt_no'              => self::column( 'smallint', null, 'unsigned' ),
+					'started_at'              => $datetime,
+					'finished_at'             => self::column( 'datetime', null, 'null' ),
+					'outcome'                 => self::column( 'varchar', 32 ),
+					'http_status'             => self::column( 'smallint', null, 'unsigned', 'null' ),
+					'duration_ms'             => self::column( 'int', null, 'unsigned', 'null' ),
+					'error_code'              => self::column( 'varchar', 100, 'null' ),
+					'safe_message'            => self::column( 'varchar', 191, 'null' ),
+					'response_excerpt_cipher' => self::column( 'longtext', null, 'null' ),
+				),
+				'binary'  => array( 'response_excerpt_cipher' ),
+				'indexes' => array(
+					'PRIMARY'          => self::index( true, 'id' ),
+					'delivery_attempt' => self::index( true, 'delivery_id', 'attempt_no' ),
+					'started'          => self::index( false, 'started_at' ),
+				),
+			),
 		);
 	}
 
@@ -216,6 +239,29 @@ final class Schema {
 	 * @return list<string>
 	 */
 	public static function migration( int $version, string $prefix, string $charset_collate ): array {
+		if ( 3 === $version ) {
+			$attempts = $prefix . self::ATTEMPTS;
+
+			return array(
+				"CREATE TABLE {$attempts} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  delivery_id bigint(20) unsigned NOT NULL,
+  attempt_no smallint(5) unsigned NOT NULL,
+  started_at datetime NOT NULL,
+  finished_at datetime DEFAULT NULL,
+  outcome varchar(32) NOT NULL,
+  http_status smallint(5) unsigned DEFAULT NULL,
+  duration_ms int(10) unsigned DEFAULT NULL,
+  error_code varchar(100) DEFAULT NULL,
+  safe_message varchar(191) DEFAULT NULL,
+  response_excerpt_cipher longtext CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY delivery_attempt (delivery_id,attempt_no),
+  KEY started (started_at)
+) ENGINE=InnoDB {$charset_collate};",
+			);
+		}
+
 		if ( 2 === $version ) {
 			$deliveries = $prefix . self::DELIVERIES;
 

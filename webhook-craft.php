@@ -36,7 +36,8 @@ function webhook_craft_requirements_met() {
 
 	return version_compare( PHP_VERSION, WEBHOOK_CRAFT_MIN_PHP, '>=' )
 		&& version_compare( (string) $wp_version, WEBHOOK_CRAFT_MIN_WP, '>=' )
-		&& is_readable( __DIR__ . '/vendor/autoload.php' );
+		&& is_readable( __DIR__ . '/vendor/autoload.php' )
+		&& is_readable( __DIR__ . '/vendor/woocommerce/action-scheduler/action-scheduler.php' );
 }
 
 /**
@@ -49,8 +50,8 @@ function webhook_craft_requirements_notice() {
 		return;
 	}
 
-	if ( ! is_readable( __DIR__ . '/vendor/autoload.php' ) ) {
-		$message = __( 'Webhook Craft is not running: its Composer autoloader is missing. Install a release build or run "composer install".', 'webhook-craft' );
+	if ( ! is_readable( __DIR__ . '/vendor/autoload.php' ) || ! is_readable( __DIR__ . '/vendor/woocommerce/action-scheduler/action-scheduler.php' ) ) {
+		$message = __( 'Webhook Craft is not running: its Composer packages are missing. Install a release build or run "composer install".', 'webhook-craft' );
 	} else {
 		$message = sprintf(
 			/* translators: 1: required PHP version, 2: required WordPress version. */
@@ -105,6 +106,10 @@ if ( ! webhook_craft_requirements_met() ) {
 }
 
 require_once __DIR__ . '/vendor/autoload.php';
+
+// The bundled Action Scheduler (decisions D12 and D24) registers its version now; on
+// plugins_loaded the newest copy among all plugins, WooCommerce's included, initialises.
+require_once __DIR__ . '/vendor/woocommerce/action-scheduler/action-scheduler.php';
 
 add_action(
 	'plugins_loaded',

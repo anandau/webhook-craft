@@ -236,11 +236,28 @@ final class MigratorTest extends IntegrationTestCase {
 		$migrator = new Migrator( self::wpdb() );
 		self::assertSame( Migrator::PENDING, $migrator->status() );
 		self::assertSame( Migrator::MIGRATED, $migrator->migrate() );
-		self::assertSame( 2, $migrator->installed_version() );
+		self::assertSame( Schema::VERSION, $migrator->installed_version() );
 		self::assertTrue( self::table_exists( Schema::DELIVERIES ) );
 		$unique = self::unique_indexes( Schema::DELIVERIES );
 		sort( $unique );
 		self::assertSame( array( 'PRIMARY', 'dedupe_hash', 'uuid' ), $unique );
+	}
+
+	public function test_a_version_2_site_is_upgraded_to_the_attempt_table_keeping_its_deliveries(): void {
+		$deliveries = self::wpdb()->prefix . Schema::DELIVERIES;
+		self::wpdb()->query( (string) self::wpdb()->prepare( "INSERT INTO %i (uuid, flow_id, revision_id, event_uuid, trigger_id, is_test, dedupe_hash, status, idempotency_key, retry_mode, attempt_count, max_attempts, created_at, updated_at) VALUES ('0b4c3a10-1111-4222-8333-944455556666', 1, 1, '0b4c3a10-1111-4222-8333-944455556667', 'wp.post.published', 0, %s, 'queued', 'k', 'safe_only', 0, 5, '2026-12-16 06:00:00', '2026-12-16 06:00:00')", $deliveries, str_repeat( 'a', 64 ) ) );
+		self::wpdb()->query( (string) self::wpdb()->prepare( 'DROP TABLE IF EXISTS %i', self::wpdb()->prefix . Schema::ATTEMPTS ) );
+		update_option( Migrator::VERSION_OPTION, '2', true );
+
+		$migrator = new Migrator( self::wpdb() );
+		self::assertSame( Migrator::PENDING, $migrator->status() );
+		self::assertSame( Migrator::MIGRATED, $migrator->migrate() );
+		self::assertSame( 3, $migrator->installed_version() );
+		self::assertTrue( self::table_exists( Schema::ATTEMPTS ) );
+		$unique = self::unique_indexes( Schema::ATTEMPTS );
+		sort( $unique );
+		self::assertSame( array( 'PRIMARY', 'delivery_attempt' ), $unique );
+		self::assertSame( '1', (string) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', $deliveries ) ), 'Deliveries are kept.' );
 	}
 
 	public function test_a_session_lost_while_applying_the_schema_makes_no_further_change(): void {

@@ -1,0 +1,551 @@
+<?php
+/**
+ * Integration tests for the delivery worker, queue and watchdog.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Tests\Integration;
+
+use stdClass;
+use WPVibes\WebhookCraft\Application\Execution\DeliveryWorker;
+use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
+use WPVibes\WebhookCraft\Application\Execution\EventDispatcher;
+use WPVibes\WebhookCraft\Application\Execution\FrozenRequest;
+use WPVibes\WebhookCraft\Application\Execution\OutboundRequest;
+use WPVibes\WebhookCraft\Application\Execution\ResponseClassifier;
+use WPVibes\WebhookCraft\Application\Execution\TransportResult;
+use WPVibes\WebhookCraft\Application\Execution\Watchdog;
+use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
+use WPVibes\WebhookCraft\Bootstrap\BuiltinCatalog;
+use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
+use WPVibes\WebhookCraft\Engine\Payload\FlowCompiler;
+use WPVibes\WebhookCraft\Engine\Request\HeaderPolicy;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\AttemptOutcome;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryHistory;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
+use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
+use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
+use WPVibes\WebhookCraft\Tests\Support\FakeTransport;
+use WPVibes\WebhookCraft\Tests\Support\FixedClock;
+use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
+use WPVibes\WebhookCraft\Tests\Support\RecordingScheduler;
+use WPVibes\WebhookCraft\Tests\Support\SwitchGate;
+
+/**
+ * From a queued delivery to its recorded outcome (ARCHITECTURE.md §11.2 steps 3–6, §11.3;
+ * ADR-0017), with a fake transport: nothing leaves the site, and any WordPress HTTP request
+ * fails the test.
+ *
+ * Deliveries are created as in production: a published post is dispatched to an enabled
+ * flow. Time is a fixed clock; a later clock stands for a later run.
+ */
+final class DeliveryWorkerTest extends IntegrationTestCase {
+
+	private const START = '2026-12-16T06:00:00Z';
+
+	/**
+	 * Vault over synthetic keys.
+	 *
+	 * @var Vault
+	 */
+	private Vault $vault;
+
+	/**
+	 * Flow storage.
+	 *
+	 * @var FlowRepository
+	 */
+	private FlowRepository $flows;
+
+	/**
+	 * Credential storage.
+	 *
+	 * @var CredentialRepository
+	 */
+	private CredentialRepository $credentials;
+
+	/**
+	 * The outbox.
+	 *
+	 * @var DeliveryRepository
+	 */
+	private DeliveryRepository $deliveries;
+
+	/**
+	 * The trigger.
+	 *
+	 * @var PostPublished
+	 */
+	private PostPublished $trigger;
+
+	/**
+	 * The scheduler stand-in.
+	 *
+	 * @var RecordingScheduler
+	 */
+	private RecordingScheduler $scheduler;
+
+	/**
+	 * WordPress HTTP requests attempted during a test.
+	 *
+	 * @var int
+	 */
+	private int $requests = 0;
+
+	protected function setUp(): void {
+		parent::setUp();
+
+		$this->vault       = self::vault();
+		$this->flows       = new FlowRepository( self::wpdb(), $this->vault, new FixedClock() );
+		$this->credentials = new CredentialRepository( self::wpdb(), $this->vault, new FixedClock() );
+		$this->deliveries  = new DeliveryRepository( self::wpdb(), $this->vault, new FixedClock() );
+		$this->trigger     = new PostPublished( new FixedClock() );
+		$this->scheduler   = new RecordingScheduler();
+
+		delete_option( DispatchHealth::OPTION );
+		add_filter( 'pre_http_request', array( $this, 'refuse_http' ), 1 );
+	}
+
+	protected function tearDown(): void {
+		remove_filter( 'pre_http_request', array( $this, 'refuse_http' ), 1 );
+		self::assertSame( 0, $this->requests, 'Nothing is sent through WordPress HTTP.' );
+
+		parent::tearDown();
+	}
+
+	/**
+	 * Counts and refuses any HTTP request.
+	 *
+	 * @return \WP_Error
+	 */
+	public function refuse_http(): \WP_Error {
+		++$this->requests;
+
+		return new \WP_Error( 'webhook_craft_test_no_http' );
+	}
+
+	/**
+	 * A clock some seconds after the start.
+	 *
+	 * @param int $seconds Seconds after the start.
+	 */
+	private static function at( int $seconds ): FixedClock {
+		return new FixedClock( gmdate( 'Y-m-d\TH:i:s\Z', (int) strtotime( self::START ) + $seconds ) );
+	}
+
+	/**
+	 * The queue at a time.
+	 *
+	 * @param int $seconds Seconds after the start.
+	 */
+	private static function queue( int $seconds = 0 ): DeliveryQueue {
+		return new DeliveryQueue( self::wpdb(), self::at( $seconds ) );
+	}
+
+	/**
+	 * The worker at a time.
+	 *
+	 * @param FakeTransport $transport Transport.
+	 * @param int           $seconds   Seconds after the start.
+	 * @param bool          $open      Whether the send gate is open.
+	 */
+	private function worker( FakeTransport $transport, int $seconds = 0, bool $open = true ): DeliveryWorker {
+		return new DeliveryWorker(
+			$this->deliveries,
+			self::queue( $seconds ),
+			$this->flows,
+			$this->credentials,
+			$transport,
+			new SwitchGate( $open ),
+			new ResponseClassifier( static fn ( int $max ): int => min( 0, $max ) ),
+			$this->scheduler,
+			self::at( $seconds ),
+			new DispatchHealth()
+		);
+	}
+
+	/**
+	 * The example B flow, as objects.
+	 */
+	private static function flow(): stdClass {
+		$flow = json_decode( PilotCatalog::fixture( 'tests/Fixtures/flows/post-published.v1.json' ), false, 512, JSON_THROW_ON_ERROR );
+		self::assertInstanceOf( stdClass::class, $flow );
+
+		return $flow;
+	}
+
+	/**
+	 * The lifecycle over this test's storage.
+	 */
+	private function lifecycle(): FlowLifecycle {
+		return new FlowLifecycle( $this->flows, $this->credentials, BuiltinCatalog::create( $this->trigger ), $this->vault );
+	}
+
+	/**
+	 * Creates, publishes and enables a flow.
+	 *
+	 * @param stdClass $definition Definition.
+	 */
+	private function enabled( stdClass $definition ): int {
+		$flow = $this->flows->create( 'Content index', 1 );
+		$this->lifecycle()->publish( $flow->id, (string) wp_json_encode( $definition ), 0, 1 );
+		$this->lifecycle()->enable( $flow->id, 1, 1 );
+
+		return $flow->id;
+	}
+
+	/**
+	 * Queues one delivery for a flow, as a published post does, and returns it. The post is
+	 * created with every flow disabled, so the plugin's own hook queues nothing.
+	 *
+	 * @param stdClass $definition Definition.
+	 * @return array{int, DeliveryRecord} The flow ID and the delivery.
+	 */
+	private function queued( stdClass $definition ): array {
+		$id = wp_insert_post(
+			array(
+				'post_title'  => 'New article',
+				'post_type'   => 'post',
+				'post_status' => 'publish',
+			),
+			true
+		);
+		if ( ! is_int( $id ) ) {
+			self::fail( 'The post was not created.' );
+		}
+
+		$event = $this->trigger->event( 'publish', 'draft', get_post( $id ) );
+		self::assertNotNull( $event );
+
+		$flow_id   = $this->enabled( $definition );
+		$scheduler = new RecordingScheduler();
+		( new EventDispatcher( $this->flows, $this->credentials, $this->deliveries, new FlowCompiler( BuiltinCatalog::create( $this->trigger ) ), array( PostPublished::ID => $this->trigger ), new FixedClock( self::START ), new DispatchHealth(), '1', 'en_US', new \DateTimeZone( 'UTC' ), FlowRepository::FLOW_PAGE_SIZE, $scheduler ) )->emit( $event );
+
+		$ids = self::column( Schema::DELIVERIES, 'id' );
+		self::assertCount( 1, $ids );
+		$delivery = $this->deliveries->find( (int) $ids[0] );
+		self::assertNotNull( $delivery );
+		self::assertSame( DeliveryRecord::QUEUED, $delivery->status );
+		self::assertSame( array( array( $delivery->id, (int) strtotime( self::START ) ) ), $scheduler->deliveries, 'Its first attempt is scheduled once.' );
+
+		return array( $flow_id, $delivery );
+	}
+
+	/**
+	 * A delivery, read again.
+	 *
+	 * @param int $id Delivery ID.
+	 */
+	private function reread( int $id ): DeliveryRecord {
+		$delivery = $this->deliveries->find( $id );
+		self::assertNotNull( $delivery );
+
+		return $delivery;
+	}
+
+	/**
+	 * A delivery's attempts, as attempt number, outcome, HTTP status and error code.
+	 *
+	 * @param int $id Delivery ID.
+	 * @return list<array{int, string, int|null, string|null}>
+	 */
+	private static function attempts( int $id ): array {
+		$attempts = array();
+		foreach ( ( new DeliveryHistory( self::wpdb() ) )->attempts( $id ) as $attempt ) {
+			self::assertNotNull( $attempt->finished_at, 'Every attempt is closed.' );
+			$attempts[] = array( $attempt->attempt_no, $attempt->outcome, $attempt->http_status, $attempt->error_code );
+		}
+
+		return $attempts;
+	}
+
+	/**
+	 * A header's values in a request.
+	 *
+	 * @param OutboundRequest $request Request.
+	 * @param string          $name    Header name.
+	 * @return list<string>
+	 */
+	private static function header( OutboundRequest $request, string $name ): array {
+		$values = array();
+		foreach ( $request->headers as $header ) {
+			if ( 0 === strcasecmp( $header[0], $name ) ) {
+				$values[] = $header[1];
+			}
+		}
+
+		return $values;
+	}
+
+	public function test_a_queued_delivery_is_sent_once_with_its_frozen_request_and_ids(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$frozen             = FrozenRequest::decode( $this->deliveries->request( $delivery ) );
+		$transport          = new FakeTransport( array( TransportResult::response( 202, null, 40 ) ) );
+
+		$this->worker( $transport )->run( $delivery->id );
+		$this->worker( $transport )->run( $delivery->id );
+
+		self::assertCount( 1, $transport->requests, 'A delivered delivery is never sent again.' );
+		$request = $transport->requests[0];
+		self::assertSame( array( $frozen->method, $frozen->url, $frozen->body, $frozen->timeout_seconds ), array( $request->method, $request->url, $request->body, $request->timeout_seconds ) );
+		self::assertSame( array( $delivery->uuid ), self::header( $request, HeaderPolicy::DELIVERY_ID_HEADER ) );
+		self::assertSame( array( $delivery->event_uuid ), self::header( $request, HeaderPolicy::EVENT_ID_HEADER ) );
+		self::assertSame( array(), self::header( $request, 'Authorization' ) );
+		self::assertCount( 1, self::header( $request, 'Content-Type' ) );
+
+		$after = $this->reread( $delivery->id );
+		self::assertSame( array( DeliveryRecord::DELIVERED, 1, '2026-12-16 06:00:00' ), array( $after->status, $after->attempt_count, $after->terminal_at ) );
+		self::assertSame( '202', self::value( Schema::DELIVERIES, 'last_http_status', $delivery->id ) );
+		self::assertNull( self::value( Schema::DELIVERIES, 'lease_token', $delivery->id ) );
+		self::assertSame( array( array( 1, AttemptOutcome::DELIVERED, 202, null ) ), self::attempts( $delivery->id ) );
+		self::assertSame( '40', (string) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT duration_ms FROM %i WHERE delivery_id = %d', self::wpdb()->prefix . Schema::ATTEMPTS, $delivery->id ) ) );
+	}
+
+	public function test_safe_only_never_resends_a_server_error(): void {
+		list( , $failed ) = $this->queued( self::flow() );
+		$this->worker( new FakeTransport( array( TransportResult::response( 503, '30', 5 ) ) ) )->run( $failed->id );
+
+		self::assertSame( DeliveryRecord::FAILED, $this->reread( $failed->id )->status );
+		self::assertSame( array( array( 1, AttemptOutcome::HTTP_ERROR, 503, 'webhook_craft_http_503' ) ), self::attempts( $failed->id ) );
+		self::assertSame( array(), $this->scheduler->deliveries );
+	}
+
+	public function test_safe_only_never_resends_an_unknown_outcome(): void {
+		list( , $unknown ) = $this->queued( self::flow() );
+		$this->worker( new FakeTransport( array( TransportResult::unknown( 'webhook_craft_timeout', 15000 ) ) ) )->run( $unknown->id );
+
+		self::assertSame( array( DeliveryRecord::UNKNOWN, 'webhook_craft_timeout' ), array( $this->reread( $unknown->id )->status, $this->reread( $unknown->id )->last_error_code ) );
+		self::assertSame( array(), $this->scheduler->deliveries );
+	}
+
+	public function test_a_retry_waits_its_backoff_and_resends_the_identical_frozen_request(): void {
+		$flow                       = self::flow();
+		$flow->delivery->retry_mode = 'at_least_once';
+		list( $flow_id, $delivery ) = $this->queued( $flow );
+		$transport                  = new FakeTransport( array( TransportResult::response( 503, null, 5 ), TransportResult::response( 200, null, 5 ) ) );
+
+		$this->worker( $transport )->run( $delivery->id );
+
+		$waiting = $this->reread( $delivery->id );
+		self::assertSame( array( DeliveryRecord::RETRY_WAIT, '2026-12-16 06:01:00', 1 ), array( $waiting->status, $waiting->next_attempt_at, $waiting->attempt_count ) );
+		self::assertSame( array( array( $delivery->id, (int) strtotime( '2026-12-16T06:01:00Z' ) ) ), $this->scheduler->deliveries );
+
+		$this->worker( $transport, 30 )->run( $delivery->id );
+		self::assertCount( 1, $transport->requests, 'Not due yet.' );
+
+		// Editing and republishing the flow changes future deliveries, never a queued one.
+		$edited                   = self::flow();
+		$edited->destination->url = 'https://example.com/other-index';
+		$record                   = $this->flows->find( $flow_id );
+		self::assertNotNull( $record );
+		$this->lifecycle()->publish( $flow_id, (string) wp_json_encode( $edited ), $record->lock_version, 1 );
+
+		$this->worker( $transport, 60 )->run( $delivery->id );
+
+		self::assertCount( 2, $transport->requests );
+		self::assertSame( array( $transport->requests[0]->url, $transport->requests[0]->body ), array( $transport->requests[1]->url, $transport->requests[1]->body ), 'A retry sends the same bytes.' );
+		self::assertSame( self::header( $transport->requests[0], HeaderPolicy::DELIVERY_ID_HEADER ), self::header( $transport->requests[1], HeaderPolicy::DELIVERY_ID_HEADER ) );
+		self::assertSame( DeliveryRecord::DELIVERED, $this->reread( $delivery->id )->status );
+		self::assertSame( array( array( 1, AttemptOutcome::HTTP_ERROR, 503, 'webhook_craft_http_503' ), array( 2, AttemptOutcome::DELIVERED, 200, null ) ), self::attempts( $delivery->id ) );
+	}
+
+	public function test_the_attempt_limit_ends_retries(): void {
+		$flow                         = self::flow();
+		$flow->delivery->retry_mode   = 'at_least_once';
+		$flow->delivery->max_attempts = 2;
+		list( , $delivery )           = $this->queued( $flow );
+		$transport                    = new FakeTransport( array( TransportResult::unknown( 'webhook_craft_timeout', 1 ), TransportResult::unknown( 'webhook_craft_timeout', 1 ), TransportResult::response( 200, null, 1 ) ) );
+
+		$this->worker( $transport )->run( $delivery->id );
+		$this->worker( $transport, 3600 )->run( $delivery->id );
+		$this->worker( $transport, 7200 )->run( $delivery->id );
+
+		self::assertCount( 2, $transport->requests );
+		self::assertSame( array( DeliveryRecord::UNKNOWN, 2 ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->attempt_count ) );
+	}
+
+	public function test_a_receiver_that_asserts_idempotency_gets_the_key_and_safe_retries(): void {
+		$flow                                 = self::flow();
+		$flow->delivery->receiver_idempotency = (object) array( 'header' => 'Idempotency-Key' );
+		list( , $delivery )                   = $this->queued( $flow );
+		$transport                            = new FakeTransport( array( TransportResult::response( 429, '120', 5 ) ) );
+
+		$this->worker( $transport )->run( $delivery->id );
+
+		self::assertSame( array( $delivery->idempotency_key ), self::header( $transport->requests[0], 'Idempotency-Key' ) );
+		self::assertSame( array( DeliveryRecord::RETRY_WAIT, '2026-12-16 06:02:00' ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->next_attempt_at ), 'Retry-After is honoured.' );
+	}
+
+	/**
+	 * Queues a delivery for a flow that authenticates with a bearer credential.
+	 *
+	 * @return array{int, DeliveryRecord} The credential ID and the delivery.
+	 */
+	private function queued_with_credential(): array {
+		$credential                        = $this->credentials->create( 'Index token', CredentialType::BEARER, array(), array( 'token' => 'synthetic-token' ), 1 );
+		$flow                              = self::flow();
+		$flow->destination->authentication = (object) array(
+			'type'       => 'bearer',
+			'credential' => $credential->uuid,
+		);
+		list( , $delivery )                = $this->queued( $flow );
+
+		return array( $credential->id, $delivery );
+	}
+
+	public function test_authentication_is_attached_at_send_time_from_the_current_secret(): void {
+		list( $credential_id, $delivery ) = $this->queued_with_credential();
+		$this->credentials->rotate_secret( $credential_id, array( 'token' => 'synthetic-rotated' ) );
+		$transport = new FakeTransport();
+
+		$this->worker( $transport )->run( $delivery->id );
+
+		self::assertSame( array( 'Bearer synthetic-rotated' ), self::header( $transport->requests[0], 'Authorization' ) );
+		self::assertSame( DeliveryRecord::DELIVERED, $this->reread( $delivery->id )->status );
+	}
+
+	public function test_a_revoked_credential_blocks_without_an_attempt(): void {
+		list( $credential_id, $delivery ) = $this->queued_with_credential();
+		$this->credentials->revoke( $credential_id );
+		$transport = new FakeTransport();
+
+		$this->worker( $transport )->run( $delivery->id );
+
+		self::assertSame( array(), $transport->requests );
+		self::assertSame( array( DeliveryRecord::BLOCKED, 'webhook_craft_credential_unavailable', 0 ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->last_error_code, $this->reread( $delivery->id )->attempt_count ) );
+	}
+
+	public function test_a_disabled_flow_cancels_its_waiting_deliveries(): void {
+		list( $flow_id, $delivery ) = $this->queued( self::flow() );
+		$record                     = $this->flows->find( $flow_id );
+		self::assertNotNull( $record );
+		$this->lifecycle()->disable( $flow_id, $record->lock_version, 1 );
+		$transport = new FakeTransport();
+
+		$this->worker( $transport )->run( $delivery->id );
+
+		self::assertSame( array(), $transport->requests );
+		self::assertSame( array( DeliveryRecord::CANCELLED, 'webhook_craft_flow_disabled' ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->last_error_code ) );
+		self::assertSame( array(), self::attempts( $delivery->id ) );
+	}
+
+	public function test_a_closed_send_gate_holds_deliveries_without_an_attempt(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$transport          = new FakeTransport();
+
+		$this->worker( $transport, 0, false )->run( $delivery->id );
+
+		self::assertSame( array(), $transport->requests );
+		self::assertSame( array( DeliveryRecord::QUEUED, 0 ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->attempt_count ) );
+		self::assertSame( array(), self::attempts( $delivery->id ) );
+	}
+
+	public function test_an_unreadable_request_is_never_sent(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET request_cipher = %s WHERE id = %d', self::wpdb()->prefix . Schema::DELIVERIES, 'not-a-sealed-record', $delivery->id ) );
+		$transport = new FakeTransport();
+
+		$this->worker( $transport )->run( $delivery->id );
+
+		self::assertSame( array(), $transport->requests );
+		$after = $this->reread( $delivery->id );
+		self::assertSame( DeliveryRecord::RETRY_WAIT, $after->status, 'Proven not sent, so it may be retried.' );
+		self::assertSame( AttemptOutcome::NOT_SENT, self::attempts( $delivery->id )[0][1] );
+		self::assertSame( 1, preg_match( '/^webhook_craft_vault_/', (string) $after->last_error_code ) );
+	}
+
+	public function test_only_one_of_two_concurrent_claims_wins(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$other              = $this->connection();
+		$loser              = new DeliveryQueue( $other, self::at( 0 ) );
+		$winner             = null;
+		$other->before      = array(
+			'/^UPDATE .* SET status = /' => static function () use ( $delivery, &$winner ): void {
+				$winner = self::queue()->claim( $delivery->id, DeliveryWorker::LEASE_SECONDS );
+			},
+		);
+
+		self::assertNull( $loser->claim( $delivery->id, DeliveryWorker::LEASE_SECONDS ) );
+		self::assertNotNull( $winner );
+		self::assertSame( 1, $winner->attempt_no );
+		self::assertSame( array( DeliveryRecord::SENDING, 1 ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->attempt_count ) );
+		self::assertSame( '1', (string) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE delivery_id = %d', self::wpdb()->prefix . Schema::ATTEMPTS, $delivery->id ) ) );
+	}
+
+	public function test_an_expired_lease_becomes_unknown_and_its_late_writer_changes_nothing(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$claim              = self::queue()->claim( $delivery->id, DeliveryWorker::LEASE_SECONDS );
+		self::assertNotNull( $claim );
+
+		self::assertSame( 0, self::queue( 119 )->expire_leases( 50 ), 'The lease still holds.' );
+		self::assertSame( 1, self::queue( 121 )->expire_leases( 50 ) );
+		self::assertFalse( self::queue( 122 )->finish( $claim, new AttemptOutcome( DeliveryRecord::DELIVERED, AttemptOutcome::DELIVERED, 200 ) ) );
+
+		self::assertSame( array( DeliveryRecord::UNKNOWN, 'webhook_craft_lease_expired' ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->last_error_code ) );
+		self::assertSame( array( array( 1, AttemptOutcome::LEASE_EXPIRED, null, 'webhook_craft_lease_expired' ) ), self::attempts( $delivery->id ) );
+		self::assertNull( self::queue( 200 )->claim( $delivery->id, DeliveryWorker::LEASE_SECONDS ), 'An unknown outcome is never resent.' );
+	}
+
+	public function test_a_worker_that_loses_its_lease_mid_send_records_it_in_health(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$transport          = new FakeTransport();
+		$transport->during  = static function (): void {
+			self::queue( 600 )->expire_leases( 50 );
+		};
+
+		$this->worker( $transport )->run( $delivery->id );
+
+		self::assertSame( DeliveryRecord::UNKNOWN, $this->reread( $delivery->id )->status, 'The watchdog’s result stands.' );
+		self::assertSame( 'webhook_craft_lease_lost', DispatchHealth::read()['last_code'] );
+	}
+
+	public function test_the_watchdog_expires_leases_and_reschedules_due_deliveries(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$health             = new DispatchHealth();
+
+		self::assertSame(
+			array(
+				'expired'   => 0,
+				'scheduled' => 1,
+			),
+			( new Watchdog( self::queue( 10 ), $this->scheduler, $health ) )->run()
+		);
+		self::assertSame( $delivery->id, $this->scheduler->deliveries[0][0] );
+
+		self::assertNotNull( self::queue( 10 )->claim( $delivery->id, DeliveryWorker::LEASE_SECONDS ) );
+		self::assertSame(
+			array(
+				'expired'   => 1,
+				'scheduled' => 0,
+			),
+			( new Watchdog( self::queue( 1000 ), $this->scheduler, $health ) )->run()
+		);
+		self::assertSame( DeliveryRecord::UNKNOWN, $this->reread( $delivery->id )->status );
+	}
+
+	public function test_history_lists_outcomes_but_never_the_request(): void {
+		list( $flow_id, $delivery ) = $this->queued( self::flow() );
+		$this->worker( new FakeTransport( array( TransportResult::response( 404, null, 7 ) ) ) )->run( $delivery->id );
+		$history = new DeliveryHistory( self::wpdb() );
+
+		$page = $history->deliveries( $flow_id );
+		self::assertCount( 1, $page );
+		self::assertSame( array( $delivery->uuid, DeliveryRecord::FAILED, 404, 'webhook_craft_http_404', 1 ), array( $page[0]->uuid, $page[0]->status, $page[0]->last_http_status, $page[0]->last_error_code, $page[0]->attempt_count ) );
+		self::assertSame( array(), $history->deliveries( null, DeliveryRecord::DELIVERED ) );
+		self::assertSame( array(), $history->deliveries( null, null, $delivery->id ) );
+		self::assertCount( 1, $history->attempts( $delivery->id ) );
+
+		$shown = (string) wp_json_encode( array( $page, $history->attempts( $delivery->id ) ) );
+		self::assertStringNotContainsString( 'example.com', $shown );
+		self::assertStringNotContainsString( $delivery->idempotency_key, $shown );
+		self::assertSame( 'webhook_craft_invalid_delivery_state', self::code_of( static fn () => $history->deliveries( null, 'sent' ) ) );
+	}
+}

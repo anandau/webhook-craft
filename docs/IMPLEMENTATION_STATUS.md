@@ -1,6 +1,6 @@
 # Implementation status
 
-Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B is complete: the round-2 Codex review approved `ca3b64a`, and PR #16 was squash-merged as `4526269` on 17 December 2026**; Codex findings F1–F10 were addressed and product-owner decisions D4–D6 applied; `phone.normalize` moved to Phase 4 by product-owner decision. **Checkpoint 1C is complete: the round-2 Codex review approved `dcc68c3`, and PR #18 was squash-merged as `8ee14c8` on 17 December 2026**; Codex findings F1–F8 were addressed and product-owner decisions D7 and D8 settle missing condition operands and the trace, D9 accepts ADR-0014 with the Codex corrections, and D10 raises the WP-CLI memory limit in the latest activation job. **Phase 1 is complete.** Phase 2 (issue #3) is in progress in three checkpoints (`docs/PHASE_2_PLAN.md`). **Checkpoint 2A (storage and vault) is complete: the round-3 Codex review approved `a6480c9`, and PR #20 was squash-merged as `e396fca` on 18 December 2026.** **Checkpoint 2B (capture and request plan) is in review** (PR #21, round 1); ADR-0016 and the 2B criteria are accepted with the round-0 corrections (D21 B). Nothing is deployed, and no delivery is sent before 2C.
+Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B is complete: the round-2 Codex review approved `ca3b64a`, and PR #16 was squash-merged as `4526269` on 17 December 2026**; Codex findings F1–F10 were addressed and product-owner decisions D4–D6 applied; `phone.normalize` moved to Phase 4 by product-owner decision. **Checkpoint 1C is complete: the round-2 Codex review approved `dcc68c3`, and PR #18 was squash-merged as `8ee14c8` on 17 December 2026**; Codex findings F1–F8 were addressed and product-owner decisions D7 and D8 settle missing condition operands and the trace, D9 accepts ADR-0014 with the Codex corrections, and D10 raises the WP-CLI memory limit in the latest activation job. **Phase 1 is complete.** Phase 2 (issue #3) is in progress in four checkpoints (`docs/PHASE_2_PLAN.md`; 2C split into 2C and 2D by D22). **Checkpoint 2A (storage and vault) is complete: the round-3 Codex review approved `a6480c9`, and PR #20 was squash-merged as `e396fca` on 18 December 2026.** **Checkpoint 2B (capture and request plan) is complete: the round-1 Codex review approved `58dcbfb`, and PR #21 was squash-merged as `1523c6a` on 18 December 2026** (ADR-0016 accepted with corrections, D21 B). **Checkpoint 2C (queue and worker) is in review**; ADR-0017 and the 2C criteria are proposed for decision D25. Nothing is deployed, and no delivery is sent before 2D.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
 - [x] Phase 1: Core engine (complete 2026-12-17; plan: `docs/PHASE_1_PLAN.md`)
@@ -9,14 +9,28 @@ Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 1C: payload compilation, iteration, trace, end-to-end fixture (approved in round 2, merged through PR #18 as `8ee14c8`; ADR-0014 accepted with corrections, D9)
 - [ ] Phase 2: Durable standalone vertical slice (plan: `docs/PHASE_2_PLAN.md`)
   - [x] 2A: storage, vault, key rotation, flow and credential repositories (approved in round 3, merged through PR #20 as `e396fca`; ADR-0015 accepted with corrections, D17)
-  - [ ] 2B: capture and request plan (in review, round 1; ADR-0016 accepted with corrections, D21)
-  - [ ] 2C: delivery
+  - [x] 2B: capture and request plan (approved in round 1, merged through PR #21 as `1523c6a`; ADR-0016 accepted with corrections, D21)
+  - [ ] 2C: queue, worker, retry, watchdog, history, rotation batches (in review; ADR-0017 proposed, D25)
+  - [ ] 2D: WordPress transport, SSRF resolution checks, send gate (D23), production delivery wiring
 - [ ] Phase 3: React admin
 - [ ] Phase 4: WooCommerce pilot
 - [ ] Phase 5: Hardening
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
+
+## Phase 2, checkpoint 2C: what exists
+
+| Area | Delivered |
+|---|---|
+| Queue | Action Scheduler 3.9.3 bundled through Composer and loaded from the plugin file (D12, D24). `Application\Execution\SchedulerInterface` and `Infrastructure\Queue\ActionSchedulerQueue` (stable `as_*` API only, after `action_scheduler_init`, group `webhook_craft`, delivery ID as the only argument). |
+| Claims and attempts | Schema version 3 adds `webhook_craft_attempts`. `Infrastructure\Persistence\DeliveryQueue`: session-guarded claim with a random lease token and an attempt row; fenced finish; close-without-attempt for cancelled and blocked; lease expiry to `unknown`; due query. |
+| Worker | `Application\Execution\DeliveryWorker` against `TransportInterface` (fake only until 2D) and `SendGateInterface` (D23): checks, claim, strict `FrozenRequest::decode`, recheck of flow, endpoint policy and credential, delivery and event ID headers, idempotency key when asserted, send-time authentication (`AuthenticationHeader`). `ResponseClassifier` applies ADR-0017 §5 with backoff, jitter and bounded `Retry-After`. |
+| Watchdog and history | `Watchdog` expires leases and reschedules due deliveries in batches. `Infrastructure\Persistence\DeliveryHistory` lists deliveries and attempts with safe columns only. |
+| Rotation | `Application\Maintenance\VaultResealJob` reseals in background batches while a previous key is ready, wired in production on admin and cron requests. |
+| Tests | Unit tests for the classifier, `Retry-After`, authentication headers and request decoding. Integration tests for the worker end to end with a fake transport (delivered, failed, unknown, retried with identical bytes, attempt limit, idempotency key, current secret, revoked, cancelled, gate closed, unreadable), concurrent claims, lease expiry and stale writers, the watchdog, history redaction, Action Scheduler and the rotation job, and the version 2 to 3 upgrade. Any WordPress HTTP request fails them. |
+
+Not wired in production until 2D: the delivery and watchdog hooks and first-attempt scheduling. Queued deliveries stay queued.
 
 ## Phase 2, checkpoint 2B: what exists
 
@@ -216,4 +230,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Checkpoint 2A stops for review. 2B (capture and request plan) starts after it is approved; see `docs/PHASE_2_PLAN.md`.
+Checkpoint 2C stops for review. 2D (transport, SSRF resolution checks and the send gate) starts after it is approved; see `docs/PHASE_2_PLAN.md`.

@@ -67,6 +67,9 @@ final class EventDispatcher implements EventSinkInterface {
 	 * @param string                              $locale      Locale for evaluation.
 	 * @param \DateTimeZone                       $timezone    Timezone for evaluation.
 	 * @param int                                 $page_size   Flows read per page; every page is read.
+	 * @param SchedulerInterface|null             $scheduler   Schedules each new delivery's first
+	 *                                                         attempt; none until the transport
+	 *                                                         is wired (checkpoint 2D).
 	 */
 	public function __construct(
 		private readonly FlowRepository $flows,
@@ -79,7 +82,8 @@ final class EventDispatcher implements EventSinkInterface {
 		private readonly string $site,
 		private readonly string $locale,
 		private readonly \DateTimeZone $timezone,
-		private readonly int $page_size = FlowRepository::FLOW_PAGE_SIZE
+		private readonly int $page_size = FlowRepository::FLOW_PAGE_SIZE,
+		private readonly ?SchedulerInterface $scheduler = null
 	) {
 	}
 
@@ -176,7 +180,15 @@ final class EventDispatcher implements EventSinkInterface {
 			return;
 		}
 
-		$this->deliveries->enqueue( $source, FrozenRequest::encode( $plan, $credential_id ), $credential_id, is_string( $retry ) ? $retry : 'safe_only', is_int( $attempts ) ? $attempts : 1 );
+		$idempotency = $delivery->object_get( 'receiver_idempotency' );
+		$header      = $idempotency->is_missing() ? null : $idempotency->object_get( 'header' )->raw();
+
+		list( $queued, $created ) = $this->deliveries->enqueue( $source, FrozenRequest::encode( $plan, $credential_id, is_string( $header ) ? $header : null ), $credential_id, is_string( $retry ) ? $retry : 'safe_only', is_int( $attempts ) ? $attempts : 1 );
+
+		// The row is durable now; a job that fails to schedule is repaired by the watchdog.
+		if ( $created && null !== $this->scheduler && ! $this->scheduler->schedule_delivery( $queued->id, $this->clock->now()->getTimestamp() ) ) {
+			$this->health->record( 'webhook_craft_schedule_failed' );
+		}
 	}
 
 	/**
