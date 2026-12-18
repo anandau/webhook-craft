@@ -563,8 +563,8 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		Lifecycle::activate( false );
 		self::assertSame( '1', get_option( SiteSendGate::RESUME_OPTION ) );
 
-		$gate = new SiteSendGate( 'production', true, 'shop.example.com', 'shop.example.com', false !== get_option( SiteSendGate::RESUME_OPTION ), true, false );
-		self::assertSame( 'webhook_craft_resume_required', $gate->reason() );
+		$gate = new SiteSendGate( 'production', true, 'shop.example.com', 'shop.example.com', true, true, false );
+		self::assertSame( 'webhook_craft_resume_required', $gate->reason(), 'A pending acknowledgement holds deliveries.' );
 
 		delete_option( SiteSendGate::RESUME_OPTION );
 	}
