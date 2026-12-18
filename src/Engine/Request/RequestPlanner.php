@@ -105,9 +105,27 @@ final class RequestPlanner {
 			return array( $url_violation, '/destination/url' );
 		}
 
+		$query = $destination->object_get( 'query' );
+		$keys  = array();
+		foreach ( $query->is_missing() ? array() : $query->list_items() as $parameter ) {
+			$keys[] = self::text( $parameter->object_get( 'key' ) );
+		}
+
+		$collision = UrlPolicy::colliding_key( self::text( $destination->object_get( 'url' ) ), $keys );
+		if ( null !== $collision ) {
+			return array( 'webhook_craft_query_key_ambiguous', '/destination/query/' . $collision . '/key' );
+		}
+
 		$idempotency = $definition->object_get( 'delivery' )->object_get( 'receiver_idempotency' );
 		if ( ! $idempotency->is_missing() ) {
-			$reserved[] = self::text( $idempotency->object_get( 'header' ) );
+			$header = self::text( $idempotency->object_get( 'header' ) );
+
+			$header_violation = HeaderPolicy::name_violation( $header, $reserved );
+			if ( null !== $header_violation ) {
+				return array( $header_violation, '/delivery/receiver_idempotency/header' );
+			}
+
+			$reserved[] = $header;
 		}
 
 		$header_violation = HeaderPolicy::violation( self::headers( $destination ), self::text( $destination->object_get( 'body_format' ) ), $reserved );

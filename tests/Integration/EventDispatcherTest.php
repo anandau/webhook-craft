@@ -134,9 +134,10 @@ final class EventDispatcherTest extends IntegrationTestCase {
 	/**
 	 * The dispatcher under test.
 	 *
-	 * @param \wpdb|null $wpdb Connection for the flow reads.
+	 * @param \wpdb|null $wpdb      Connection for the flow reads.
+	 * @param int        $page_size Flows read per page.
 	 */
-	private function dispatcher( ?\wpdb $wpdb = null ): EventDispatcher {
+	private function dispatcher( ?\wpdb $wpdb = null, int $page_size = FlowRepository::FLOW_PAGE_SIZE ): EventDispatcher {
 		return new EventDispatcher(
 			null === $wpdb ? $this->flows : new FlowRepository( $wpdb, $this->vault, new FixedClock() ),
 			$this->credentials,
@@ -147,7 +148,8 @@ final class EventDispatcherTest extends IntegrationTestCase {
 			new DispatchHealth(),
 			'1',
 			'en_US',
-			new \DateTimeZone( 'UTC' )
+			new \DateTimeZone( 'UTC' ),
+			$page_size
 		);
 	}
 
@@ -179,13 +181,14 @@ final class EventDispatcherTest extends IntegrationTestCase {
 	/**
 	 * A published post and its event; created before any flow is enabled.
 	 *
-	 * @param string $type Post type.
+	 * @param string $type  Post type.
+	 * @param string $title Post title.
 	 * @return array{int, EventEnvelope}
 	 */
-	private function published( string $type = 'post' ): array {
+	private function published( string $type = 'post', string $title = 'New article' ): array {
 		$id = wp_insert_post(
 			array(
-				'post_title'  => 'New article',
+				'post_title'  => $title,
 				'post_type'   => $type,
 				'post_status' => 'publish',
 			),
@@ -366,5 +369,94 @@ final class EventDispatcherTest extends IntegrationTestCase {
 			'credential' => $credential->uuid,
 		);
 		self::assertSame( array( 'webhook_craft_header_reserved@/destination/headers/0/name' ), self::rejection( fn () => $lifecycle->publish( $flow->id, (string) wp_json_encode( $collision ), 0, 1 ) ) );
+
+		$receiver                                 = self::flow();
+		$receiver->delivery->receiver_idempotency = (object) array( 'header' => 'authorization' );
+		self::assertSame( array( 'webhook_craft_header_reserved@/delivery/receiver_idempotency/header' ), self::rejection( fn () => $lifecycle->publish( $flow->id, (string) wp_json_encode( $receiver ), 0, 1 ) ) );
+
+		$receiver->delivery->receiver_idempotency = (object) array( 'header' => 'X-API-KEY' );
+		$receiver->destination->authentication    = $collision->destination->authentication;
+		self::assertSame( array( 'webhook_craft_header_reserved@/delivery/receiver_idempotency/header' ), self::rejection( fn () => $lifecycle->publish( $flow->id, (string) wp_json_encode( $receiver ), 0, 1 ) ), 'The credential header is taken.' );
+
+		$query                     = self::flow();
+		$query->destination->url   = 'https://example.com/content-index?so%75rce=site';
+		$query->destination->query = array(
+			(object) array(
+				'key'   => 'source',
+				'value' => (object) array(
+					'kind'  => 'literal',
+					'value' => 'wp',
+				),
+			),
+		);
+		self::assertSame( array( 'webhook_craft_query_key_ambiguous@/destination/query/0/key' ), self::rejection( fn () => $lifecycle->publish( $flow->id, (string) wp_json_encode( $query ), 0, 1 ) ) );
+	}
+
+	public function test_every_enabled_flow_is_dispatched_past_a_full_page(): void {
+		list( , $event ) = $this->published();
+
+		// A full page of flows that do not accept posts, then one that does.
+		$pages                   = self::flow();
+		$pages->trigger->options = (object) array( 'post_types' => array( 'page' ) );
+		for ( $i = 0; $i < FlowRepository::FLOW_PAGE_SIZE; $i++ ) {
+			$this->enabled( $pages );
+		}
+		$last = $this->enabled( self::flow() );
+
+		$this->dispatcher()->emit( $event );
+
+		$deliveries = $this->all();
+		self::assertCount( 1, $deliveries, 'The 201st flow is reached even though the first 200 reject the event.' );
+		self::assertSame( $last, $deliveries[0]->flow_id );
+		self::assertSame( 0, DispatchHealth::read()['failures'] );
+	}
+
+	public function test_pages_are_read_until_a_short_page(): void {
+		list( , $event ) = $this->published();
+
+		$flows = array();
+		for ( $i = 0; $i < 5; $i++ ) {
+			$flows[] = $this->enabled( self::flow() );
+		}
+
+		$this->dispatcher( null, 2 )->emit( $event );
+
+		$queued = array_map( static fn ( DeliveryRecord $d ): int => $d->flow_id, $this->all() );
+		sort( $queued );
+		self::assertSame( $flows, $queued, 'Pages of two still reach all five flows, once each.' );
+
+		$this->dispatcher( null, 5 )->emit( $event );
+		self::assertCount( 5, $this->all(), 'An exactly full last page ends with an empty one.' );
+	}
+
+	public function test_an_oversized_body_is_a_preparation_failure(): void {
+		// 30,000 two-byte characters: 60,000 bytes stored, 180,000 once percent-encoded.
+		list( , $event ) = $this->published( 'post', str_repeat( 'é', 30000 ) );
+
+		$form                           = self::flow();
+		$form->destination->body_format = 'form';
+		$form->payload->entries         = array();
+		foreach ( array( 'a', 'b', 'c' ) as $key ) {
+			$form->payload->entries[] = (object) array(
+				'key'   => $key,
+				'value' => (object) array(
+					'kind' => 'field',
+					'ref'  => 'post.title',
+				),
+			);
+		}
+		$failing = $this->enabled( $form );
+		$working = $this->enabled( self::flow() );
+
+		$this->dispatcher()->emit( $event );
+
+		$by_flow = array();
+		foreach ( $this->all() as $delivery ) {
+			$by_flow[ $delivery->flow_id ] = $delivery;
+		}
+
+		self::assertSame( DeliveryRecord::PREPARATION_FAILED, $by_flow[ $failing ]->status );
+		self::assertSame( 'webhook_craft_body_too_large', $by_flow[ $failing ]->last_error_code );
+		self::assertSame( DeliveryRecord::QUEUED, $by_flow[ $working ]->status );
 	}
 }

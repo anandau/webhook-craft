@@ -35,9 +35,10 @@ use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 final class FlowRepository {
 
 	/**
-	 * Most flows dispatched for one event.
+	 * Most flows read in one page by {@see self::active_for_trigger()}. Dispatch reads every
+	 * page, so the bound limits memory, never which flows run.
 	 */
-	public const MAX_FLOWS_PER_TRIGGER = 200;
+	public const FLOW_PAGE_SIZE = 200;
 
 	/**
 	 * Constructor.
@@ -328,24 +329,27 @@ final class FlowRepository {
 	}
 
 	/**
-	 * Active revisions of the enabled, published, not deleted flows on a trigger, by flow ID.
-	 * The revision must be the flow's own; at most `$limit` are returned.
+	 * One page of the active revisions of the enabled, published, not deleted flows on a
+	 * trigger, ordered by flow ID and starting after `$after_flow_id`. The revision must be the
+	 * flow's own. A page shorter than `$limit` is the last.
 	 *
-	 * @param string $trigger_id Trigger ID.
-	 * @param int    $limit      Most revisions returned.
+	 * @param string $trigger_id    Trigger ID.
+	 * @param int    $after_flow_id Flow ID the page starts after; 0 for the first page.
+	 * @param int    $limit         Most revisions returned.
 	 * @return list<RevisionRecord>
 	 * @throws PersistenceException When the read fails.
 	 */
-	public function active_for_trigger( string $trigger_id, int $limit = self::MAX_FLOWS_PER_TRIGGER ): array {
+	public function active_for_trigger( string $trigger_id, int $after_flow_id = 0, int $limit = self::FLOW_PAGE_SIZE ): array {
 		$wpdb = $this->wpdb;
 		$rows = Database::read(
 			$wpdb,
 			$wpdb->get_results(
 				$wpdb->prepare(
-					'SELECT r.id, r.flow_id, f.uuid AS flow_uuid, r.revision_no, r.trigger_id, r.schema_version, r.created_at FROM %i f INNER JOIN %i r ON r.id = f.active_revision_id AND r.flow_id = f.id WHERE f.enabled = 1 AND f.deleted_at IS NULL AND r.trigger_id = %s ORDER BY f.id LIMIT %d',
+					'SELECT r.id, r.flow_id, f.uuid AS flow_uuid, r.revision_no, r.trigger_id, r.schema_version, r.created_at FROM %i f INNER JOIN %i r ON r.id = f.active_revision_id AND r.flow_id = f.id WHERE f.enabled = 1 AND f.deleted_at IS NULL AND r.trigger_id = %s AND f.id > %d ORDER BY f.id LIMIT %d',
 					$this->table( Schema::FLOWS ),
 					$this->table( Schema::REVISIONS ),
 					$trigger_id,
+					$after_flow_id,
 					$limit
 				),
 				ARRAY_A

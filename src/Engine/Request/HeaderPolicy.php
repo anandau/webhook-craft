@@ -58,6 +58,28 @@ final class HeaderPolicy {
 	);
 
 	/**
+	 * Why a header name the plugin will set for the flow is not acceptable, or null: the
+	 * receiver-idempotency header. It must be a token, not a reserved or framing name, not
+	 * `Content-Type`, and not one of the further reserved names (an API-key header).
+	 *
+	 * @param string $name     Name.
+	 * @param array  $reserved Further reserved names.
+	 * @phpstan-param list<string> $reserved
+	 */
+	public static function name_violation( string $name, array $reserved = array() ): ?string {
+		if ( 1 !== preg_match( self::NAME_PATTERN, $name ) ) {
+			return 'webhook_craft_invalid_header_name';
+		}
+
+		$lower = strtolower( $name );
+		if ( 'content-type' === $lower || in_array( $lower, self::FORBIDDEN, true ) || in_array( $lower, array_map( 'strtolower', $reserved ), true ) ) {
+			return 'webhook_craft_header_reserved';
+		}
+
+		return null;
+	}
+
+	/**
 	 * The first violation among the headers, as a code and the index of the header at fault.
 	 *
 	 * @param list<array{string,string}> $headers     Name and value pairs, in order.

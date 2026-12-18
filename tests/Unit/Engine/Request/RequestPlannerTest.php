@@ -14,6 +14,7 @@ use PHPUnit\Framework\TestCase;
 use stdClass;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\ResolutionContext;
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationContext;
 use WPVibes\WebhookCraft\Engine\Json\JsonSerializer;
 use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
@@ -263,6 +264,113 @@ final class RequestPlannerTest extends TestCase {
 
 		self::assertSame( 'webhook_craft_header_reserved@/destination/headers/0/name', self::failure( $flow ) );
 		self::assertSame( array( 'webhook_craft_header_reserved', '/destination/headers/0/name' ), RequestPlanner::policy_violation( self::definition( $flow ) ) );
+	}
+
+	public function test_the_idempotency_header_itself_follows_the_header_rules(): void {
+		$flow = self::pilot_flow();
+
+		$flow->destination->headers = array();
+		foreach ( array( 'Authorization', 'host', 'Content-Type', 'X-Webhook-Craft-Delivery-Id', 'Transfer-Encoding' ) as $name ) {
+			$flow->delivery->receiver_idempotency = (object) array( 'header' => $name );
+			$expected                             = 'webhook_craft_header_reserved';
+
+			self::assertSame( $expected . '@/delivery/receiver_idempotency/header', self::failure( $flow ), $name );
+			self::assertSame( array( $expected, '/delivery/receiver_idempotency/header' ), RequestPlanner::policy_violation( self::definition( $flow ) ), $name );
+		}
+
+		$flow->delivery->receiver_idempotency = (object) array( 'header' => 'x-API-key' );
+		self::assertSame( 'webhook_craft_header_reserved@/delivery/receiver_idempotency/header', self::failure( $flow, array( 'X-Api-Key' ) ), 'The credential header is taken.' );
+
+		$flow->delivery->receiver_idempotency = (object) array( 'header' => 'Idempotency-Key' );
+		self::assertNull( RequestPlanner::policy_violation( self::definition( $flow ), array( 'X-Api-Key' ) ) );
+	}
+
+	public function test_query_keys_that_collide_are_rejected_before_any_value_is_compiled(): void {
+		$flow = self::pilot_flow();
+
+		$flow->destination->query = array(
+			(object) array(
+				'key'   => 'source',
+				'value' => self::literal( 'wp' ),
+			),
+		);
+
+		foreach ( array( 'https://example.com/hook?source=one', 'https://example.com/hook?so%75rce=one', 'https://example.com/hook?v=1&source' ) as $url ) {
+			$flow->destination->url = $url;
+			self::assertSame( array( 'webhook_craft_query_key_ambiguous', '/destination/query/0/key' ), RequestPlanner::policy_violation( self::definition( $flow ) ), $url );
+		}
+
+		$flow->destination->url   = 'https://example.com/hook?v=1';
+		$flow->destination->query = array(
+			(object) array(
+				'key'   => 'a',
+				'value' => self::literal( '1' ),
+			),
+			(object) array(
+				'key'   => 'a',
+				'value' => self::literal( '2' ),
+			),
+		);
+		self::assertSame( array( 'webhook_craft_query_key_ambiguous', '/destination/query/1/key' ), RequestPlanner::policy_violation( self::definition( $flow ) ) );
+	}
+
+	public function test_every_body_format_is_bounded_by_its_encoded_bytes(): void {
+		$limit = FlowSchema::MAX_BODY_BYTES;
+
+		$form = static fn ( string $value ): DataValue => DataValue::object_of( array( 'a' => DataValue::string( $value ) ) );
+		self::assertSame( $limit, self::encoded_length( 'form', $form( str_repeat( 'x', $limit - 2 ) ) ) );
+		self::assertSame( 'webhook_craft_body_too_large', self::encode_failure( 'form', $form( str_repeat( 'x', $limit - 1 ) ) ) );
+		self::assertSame( 'webhook_craft_body_too_large', self::encode_failure( 'form', $form( str_repeat( ' ', 180000 ) ) ), 'Percent-encoding triples a space.' );
+		self::assertSame(
+			'webhook_craft_body_too_large',
+			self::encode_failure(
+				'form',
+				DataValue::object_of(
+					array(
+						'a' => DataValue::string( str_repeat( 'x', $limit - 4 ) ),
+						'b' => DataValue::string( '' ),
+					)
+				)
+			),
+			'The separator and the second pair count.'
+		);
+
+		self::assertSame( $limit, self::encoded_length( 'text', DataValue::string( str_repeat( 'x', $limit ) ) ) );
+		self::assertSame( 'webhook_craft_body_too_large', self::encode_failure( 'text', DataValue::string( str_repeat( 'x', $limit + 1 ) ) ) );
+
+		self::assertSame( $limit, self::encoded_length( 'json', DataValue::string( str_repeat( 'x', $limit - 2 ) ) ) );
+		self::assertSame( 'webhook_craft_body_too_large', self::encode_failure( 'json', DataValue::string( str_repeat( 'x', $limit - 1 ) ) ) );
+	}
+
+	/**
+	 * The byte length of an encoded body.
+	 *
+	 * @param string    $format  Body format.
+	 * @param DataValue $payload Payload.
+	 */
+	private static function encoded_length( string $format, DataValue $payload ): int {
+		$encoded = BodySerializer::encode( $format, $payload );
+		self::assertNotNull( $encoded );
+
+		return strlen( $encoded[0] );
+	}
+
+	/**
+	 * The code of a failing body encoding.
+	 *
+	 * @param string    $format  Body format.
+	 * @param DataValue $payload Payload.
+	 */
+	private static function encode_failure( string $format, DataValue $payload ): string {
+		try {
+			BodySerializer::encode( $format, $payload );
+		} catch ( RequestPlanException $e ) {
+			self::assertSame( '/payload', $e->pointer );
+
+			return $e->getMessage();
+		}
+
+		self::fail( 'The body was encoded.' );
 	}
 
 	public function test_scalars_become_text_the_same_way_everywhere(): void {

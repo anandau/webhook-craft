@@ -11,6 +11,7 @@ namespace WPVibes\WebhookCraft\Engine\Request;
 
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 use WPVibes\WebhookCraft\Engine\Json\JsonEncodeException;
 use WPVibes\WebhookCraft\Engine\Json\JsonSerializer;
 
@@ -53,8 +54,8 @@ final class BodySerializer {
 		if ( 'json' === $format ) {
 			try {
 				return array( JsonSerializer::for_payloads()->serialize( $payload ), self::JSON_TYPE );
-			} catch ( JsonEncodeException ) {
-				RequestPlanException::raise( 'webhook_craft_body_not_encodable', '/payload' );
+			} catch ( JsonEncodeException $e ) {
+				RequestPlanException::raise( 'webhook_craft_json_too_large' === $e->getMessage() ? 'webhook_craft_body_too_large' : 'webhook_craft_body_not_encodable', '/payload' );
 			}
 		}
 
@@ -63,16 +64,22 @@ final class BodySerializer {
 				RequestPlanException::raise( 'webhook_craft_form_body_not_flat', '/payload' );
 			}
 
-			$pairs = array();
+			// Percent-encoding can triple a value, so the encoded length is checked as it grows.
+			$body = '';
 			foreach ( $payload->object_entries() as $entry ) {
 				$text = self::scalar_text( $entry[1] );
 				if ( null === $text ) {
 					RequestPlanException::raise( 'webhook_craft_form_body_not_flat', '/payload' );
 				}
-				$pairs[] = rawurlencode( $entry[0] ) . '=' . rawurlencode( $text );
+
+				$pair = ( '' === $body ? '' : '&' ) . rawurlencode( $entry[0] ) . '=' . rawurlencode( $text );
+				if ( strlen( $pair ) > FlowSchema::MAX_BODY_BYTES - strlen( $body ) ) {
+					RequestPlanException::raise( 'webhook_craft_body_too_large', '/payload' );
+				}
+				$body .= $pair;
 			}
 
-			return array( implode( '&', $pairs ), self::FORM_TYPE );
+			return array( $body, self::FORM_TYPE );
 		}
 
 		if ( 'text' === $format ) {
@@ -81,8 +88,12 @@ final class BodySerializer {
 			}
 
 			$text = $payload->raw();
+			$text = is_string( $text ) ? $text : '';
+			if ( strlen( $text ) > FlowSchema::MAX_BODY_BYTES ) {
+				RequestPlanException::raise( 'webhook_craft_body_too_large', '/payload' );
+			}
 
-			return array( is_string( $text ) ? $text : '', self::TEXT_TYPE );
+			return array( $text, self::TEXT_TYPE );
 		}
 
 		RequestPlanException::raise( 'webhook_craft_invalid_body_format', '/destination/body_format' );

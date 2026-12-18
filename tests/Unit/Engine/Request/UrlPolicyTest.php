@@ -110,4 +110,13 @@ final class UrlPolicyTest extends TestCase {
 			}
 		}
 	}
+
+	public function test_structured_keys_are_checked_against_the_url_decoded(): void {
+		self::assertNull( UrlPolicy::colliding_key( 'https://example.com/hook?v=1', array( 'a', 'b' ) ) );
+		self::assertNull( UrlPolicy::colliding_key( 'https://example.com/hook', array() ) );
+		self::assertSame( 0, UrlPolicy::colliding_key( 'https://example.com/hook?v=1', array( 'v' ) ) );
+		self::assertSame( 1, UrlPolicy::colliding_key( 'https://example.com/hook?so%75rce=x', array( 'a', 'source' ) ) );
+		self::assertSame( 0, UrlPolicy::colliding_key( 'https://example.com/hook?a%20b', array( 'a b' ) ) );
+		self::assertSame( 2, UrlPolicy::colliding_key( 'https://example.com/hook', array( 'a', 'b', 'a' ) ) );
+	}
 }

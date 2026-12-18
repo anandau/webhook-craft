@@ -79,6 +79,29 @@ final class UrlPolicy {
 	}
 
 	/**
+	 * The index of the first structured query key that repeats, or that is already a key of
+	 * the URL's own query (compared decoded), or null. Keys are static, so publishing checks
+	 * this before any value is compiled.
+	 *
+	 * @param string $url  URL that passed {@see self::violation()}.
+	 * @param array  $keys Structured keys, in order.
+	 * @phpstan-param list<string> $keys
+	 */
+	public static function colliding_key( string $url, array $keys ): ?int {
+		$query = strpos( $url, '?' );
+		$seen  = array_fill_keys( self::query_keys( false === $query ? '' : substr( $url, $query + 1 ) ) ?? array(), true );
+
+		foreach ( $keys as $index => $key ) {
+			if ( isset( $seen[ $key ] ) ) {
+				return $index;
+			}
+			$seen[ $key ] = true;
+		}
+
+		return null;
+	}
+
+	/**
 	 * Appends structured query parameters, encoded once with RFC 3986 rules.
 	 *
 	 * @param string                     $url        URL that passed {@see self::violation()}.

@@ -66,6 +66,7 @@ final class EventDispatcher implements EventSinkInterface {
 	 * @param string                              $site        Stable site identity, part of the hash.
 	 * @param string                              $locale      Locale for evaluation.
 	 * @param \DateTimeZone                       $timezone    Timezone for evaluation.
+	 * @param int                                 $page_size   Flows read per page; every page is read.
 	 */
 	public function __construct(
 		private readonly FlowRepository $flows,
@@ -77,7 +78,8 @@ final class EventDispatcher implements EventSinkInterface {
 		private readonly DispatchHealth $health,
 		private readonly string $site,
 		private readonly string $locale,
-		private readonly \DateTimeZone $timezone
+		private readonly \DateTimeZone $timezone,
+		private readonly int $page_size = FlowRepository::FLOW_PAGE_SIZE
 	) {
 	}
 
@@ -91,22 +93,31 @@ final class EventDispatcher implements EventSinkInterface {
 			return;
 		}
 
-		try {
-			$revisions = $this->flows->active_for_trigger( $event->trigger_id );
-		} catch ( Throwable $e ) {
-			$this->health->record( self::code( $e ) );
-
-			return;
-		}
-
+		// Every enabled flow is read, a bounded page at a time, so none is ever left out. A
+		// failed read stops the event and is recorded; the flows not yet reached get nothing.
 		$resolution = new ResolutionContext( $event );
-		foreach ( $revisions as $revision ) {
+		$after      = 0;
+		$size       = max( 1, $this->page_size );
+		do {
 			try {
-				$this->dispatch( $event, $resolution, $revision );
+				$revisions = $this->flows->active_for_trigger( $event->trigger_id, $after, $size );
 			} catch ( Throwable $e ) {
 				$this->health->record( self::code( $e ) );
+
+				return;
 			}
-		}
+
+			foreach ( $revisions as $revision ) {
+				$after = $revision->flow_id;
+				try {
+					$this->dispatch( $event, $resolution, $revision );
+				} catch ( Throwable $e ) {
+					$this->health->record( self::code( $e ) );
+				}
+			}
+
+			$full = count( $revisions ) === $size;
+		} while ( $full );
 	}
 
 	/**
