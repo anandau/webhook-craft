@@ -1,17 +1,17 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-18 by Claude (checkpoint 2B implemented, draft PR opened)_
+_Last updated: 2026-12-18 by Claude (checkpoint 2B round 0 handed over for review)_
 
 ## Now
 - **Milestone:** Phase 2: durable standalone delivery (issue #3), in checkpoints 2A, 2B and 2C (`docs/PHASE_2_PLAN.md`)
-- **Active task:** checkpoint 2B (capture and request plan), branch `feature/phase-2b-capture-request-plan`, draft PR, round 0.
+- **Active task:** checkpoint 2B (capture and request plan), PR #21 (draft), round 0; CI green; 1 CI-fix attempt used (trigger source ID).
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Reviewer: Codex reviews the 2B PR head (`$ai-review <PR>`). Product owner: decide on ADR-0016 and the 2B acceptance criteria at that review (D20).
+- Reviewer: Codex reviews PR #21 at the handover head (`$ai-review 21`). Product owner: decide on ADR-0016 and the 2B acceptance criteria at that review (D20).
 
 ## Open decisions
-- ADR-0016 and the detailed 2B criteria in `docs/PHASE_2_PLAN.md`: proposed, decided at the first review (D20). D19 (post types default to `post`) is recorded on the PR.
+- ADR-0016 and the detailed 2B criteria in `docs/PHASE_2_PLAN.md`: proposed, decided at the first review (D20). D19 and D20 are recorded on PR #21.
 
 ## Recently done
 - 2026-12-18 Checkpoint 2B implemented: `wp.post.published` trigger and providers, isolated dispatch with no HTTP, URL/header/body policies and request planner, encrypted frozen requests, deliveries table and per-flow dedupe outbox, preparation-failure rows.
