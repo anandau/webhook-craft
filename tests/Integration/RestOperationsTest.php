@@ -1,0 +1,525 @@
+<?php
+/**
+ * Integration tests for the credentials, settings and health routes.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Tests\Integration;
+
+use WP_REST_Request;
+use WP_REST_Response;
+use WPVibes\WebhookCraft\Admin\Capabilities;
+use WPVibes\WebhookCraft\Bootstrap\Plugin;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliverySource;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
+use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
+use WPVibes\WebhookCraft\Infrastructure\System\GlobalPause;
+use WPVibes\WebhookCraft\Infrastructure\System\ResumeHold;
+use WPVibes\WebhookCraft\Infrastructure\System\SiteOrigin;
+use WPVibes\WebhookCraft\Rest\RestServices;
+use WPVibes\WebhookCraft\Rest\Routes;
+use WPVibes\WebhookCraft\Tests\Support\FixedClock;
+use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
+
+/**
+ * `webhook-craft/v1` credentials, settings and health (ARCHITECTURE.md §12–§15; ADR-0020).
+ * The routes run under a test namespace with a vault over a synthetic key. No test sends a
+ * request: WordPress HTTP is short-circuited and must stay unused.
+ */
+final class RestOperationsTest extends IntegrationTestCase {
+
+	private const TEST_NAMESPACE = 'webhook-craft-ops-test/v1';
+
+	private const TOKEN = 'tok_synthetic_0123456789abcdef';
+
+	/**
+	 * The vault behind the test routes.
+	 *
+	 * @var Vault|null
+	 */
+	private static ?Vault $test_vault = null;
+
+	/**
+	 * Services that replace the test routes' own for one test.
+	 *
+	 * @var RestServices|null
+	 */
+	private static ?RestServices $services = null;
+
+	/**
+	 * Requests WordPress HTTP was asked to make.
+	 *
+	 * @var int
+	 */
+	private int $http_calls = 0;
+
+	/**
+	 * The origin recorded before the test, restored after it.
+	 *
+	 * @var mixed
+	 */
+	private mixed $origin = false;
+
+	protected function setUp(): void {
+		parent::setUp();
+
+		Capabilities::grant_defaults();
+		self::$test_vault ??= self::vault();
+		$vault              = self::$test_vault;
+
+		if ( ! isset( rest_get_server()->get_routes()[ '/' . self::TEST_NAMESPACE . '/settings' ] ) ) {
+			( new Routes( static fn () => self::$services ?? Plugin::rest_services( $vault ), self::TEST_NAMESPACE ) )->routes();
+		}
+
+		$this->origin = get_option( SiteOrigin::OPTION );
+		delete_option( GlobalPause::OPTION );
+		delete_option( ResumeHold::OPTION );
+		add_filter( 'pre_http_request', array( $this, 'no_http' ) );
+
+		wp_set_current_user( self::user( 'administrator' ) );
+	}
+
+	protected function tearDown(): void {
+		self::$services = null;
+		remove_filter( 'pre_http_request', array( $this, 'no_http' ) );
+		delete_option( GlobalPause::OPTION );
+		delete_option( ResumeHold::OPTION );
+		if ( false === $this->origin ) {
+			delete_option( SiteOrigin::OPTION );
+		} else {
+			update_option( SiteOrigin::OPTION, $this->origin, true );
+		}
+
+		wp_set_current_user( 0 );
+		self::assertSame( 0, $this->http_calls, 'No request is ever sent.' );
+		parent::tearDown();
+	}
+
+	/**
+	 * Counts and refuses any HTTP request.
+	 */
+	public function no_http(): \WP_Error {
+		++$this->http_calls;
+
+		return new \WP_Error( 'webhook_craft_test_no_http', 'No HTTP in tests.' );
+	}
+
+	/**
+	 * A new user with a role.
+	 *
+	 * @param string $role Role.
+	 * @throws \RuntimeException When the user cannot be created.
+	 */
+	private static function user( string $role ): int {
+		$id = wp_insert_user(
+			array(
+				'user_login' => 'wc_' . $role . '_' . wp_generate_password( 8, false ),
+				'user_pass'  => wp_generate_password( 24 ),
+				'role'       => $role,
+			)
+		);
+		if ( ! is_int( $id ) ) {
+			throw new \RuntimeException( 'Creating a test user failed.' );
+		}
+
+		return $id;
+	}
+
+	/**
+	 * Runs a request.
+	 *
+	 * @param string               $method Method.
+	 * @param string               $route  Route below the namespace.
+	 * @param array<string, mixed> $params Parameters: query for GET and DELETE, JSON body otherwise.
+	 * @param string               $prefix Namespace.
+	 */
+	private static function call( string $method, string $route, array $params = array(), string $prefix = self::TEST_NAMESPACE ): WP_REST_Response {
+		$request = new WP_REST_Request( $method, '/' . $prefix . $route );
+		if ( 'GET' === $method || 'DELETE' === $method ) {
+			$request->set_query_params( $params );
+		} else {
+			$request->set_header( 'content-type', 'application/json' );
+			$request->set_body( (string) wp_json_encode( $params ) );
+		}
+
+		return rest_do_request( $request );
+	}
+
+	/**
+	 * The response data as an array.
+	 *
+	 * @param WP_REST_Response $response Response.
+	 * @return array<string, mixed>
+	 */
+	private static function data( WP_REST_Response $response ): array {
+		$data = $response->get_data();
+		self::assertIsArray( $data );
+
+		return $data;
+	}
+
+	/**
+	 * The response's error code.
+	 *
+	 * @param WP_REST_Response $response Response.
+	 */
+	private static function code( WP_REST_Response $response ): string {
+		$data = self::data( $response );
+
+		return is_string( $data['code'] ?? null ) ? $data['code'] : '';
+	}
+
+	/**
+	 * Creates a bearer credential.
+	 *
+	 * @param string $name Name.
+	 * @return array<string, mixed>
+	 */
+	private static function bearer( string $name = 'Automation token' ): array {
+		$response = self::call(
+			'POST',
+			'/credentials',
+			array(
+				'name'   => $name,
+				'type'   => 'bearer',
+				'secret' => array( 'token' => self::TOKEN ),
+			)
+		);
+		self::assertSame( 201, $response->get_status(), self::code( $response ) );
+
+		return self::data( $response );
+	}
+
+	/**
+	 * Queues deliveries of a published revision, optionally bound to a credential.
+	 *
+	 * @param int      $count         Deliveries.
+	 * @param int|null $credential_id Credential ID.
+	 */
+	private static function queue( int $count, ?int $credential_id = null ): void {
+		$vault    = self::$test_vault ?? self::vault();
+		$flows    = new FlowRepository( self::wpdb(), $vault, new FixedClock() );
+		$flow     = $flows->create( 'Queued ' . wp_generate_password( 6, false ), 1 );
+		$revision = $flows->publish( $flow->id, 'wp.post.published', 1, '{"definition":1}', 0, 1 );
+		$outbox   = new DeliveryRepository( self::wpdb(), $vault, new FixedClock() );
+
+		for ( $i = 0; $i < $count; $i++ ) {
+			$outbox->enqueue( new DeliverySource( $revision, wp_generate_uuid4(), 'wp.post.published', 'post', 7, hash( 'sha256', wp_generate_uuid4() ) ), '{"request":1}', $credential_id, 'safe_only', 5 );
+		}
+	}
+
+	/**
+	 * How many deliveries have a status.
+	 *
+	 * @param string $status Status.
+	 */
+	private static function count_status( string $status ): int {
+		return (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE status = %s', self::wpdb()->prefix . Schema::DELIVERIES, $status ) );
+	}
+
+	public function test_each_route_needs_its_capability(): void {
+		$routes = array(
+			array( 'GET', '/credentials', array(), Capabilities::MANAGE_CREDENTIALS ),
+			array(
+				'POST',
+				'/credentials',
+				array(
+					'name'   => 'X',
+					'type'   => 'bearer',
+					'secret' => array( 'token' => self::TOKEN ),
+				),
+				Capabilities::MANAGE_CREDENTIALS,
+			),
+			array( 'PATCH', '/credentials/1', array( 'secret' => array( 'token' => self::TOKEN ) ), Capabilities::MANAGE_CREDENTIALS ),
+			array( 'DELETE', '/credentials/1', array(), Capabilities::MANAGE_CREDENTIALS ),
+			array( 'GET', '/settings', array(), Capabilities::MANAGE_SETTINGS ),
+			array( 'PATCH', '/settings', array( 'paused' => true ), Capabilities::MANAGE_SETTINGS ),
+			array( 'GET', '/health', array(), Capabilities::MANAGE_SETTINGS ),
+		);
+
+		// A flow manager has every capability but the one each route needs.
+		$manager = new \WP_User( self::user( 'editor' ) );
+		foreach ( Capabilities::all() as $capability ) {
+			$manager->add_cap( $capability );
+		}
+
+		foreach ( array( Routes::NAMESPACE, self::TEST_NAMESPACE ) as $prefix ) {
+			foreach ( $routes as list( $method, $route, $params, $capability ) ) {
+				wp_set_current_user( 0 );
+				self::assertSame( 401, self::call( $method, $route, $params, $prefix )->get_status(), "Logged out: $method $route" );
+
+				$manager->remove_cap( $capability );
+				wp_set_current_user( $manager->ID );
+				self::assertSame( 403, self::call( $method, $route, $params, $prefix )->get_status(), "Without $capability: $method $route" );
+				$manager->add_cap( $capability );
+			}
+		}
+
+		self::assertFalse( GlobalPause::is_paused(), 'Nothing was changed.' );
+		self::assertSame( 0, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::CREDENTIALS ) ) );
+	}
+
+	public function test_a_secret_is_write_only(): void {
+		$created = self::bearer();
+		$listed  = self::data( self::call( 'GET', '/credentials' ) );
+
+		self::assertSame( array( 'Automation token', 'bearer', true, null ), array( $created['name'], $created['type'], $created['active'], $created['header'] ) );
+		self::assertStringNotContainsString( self::TOKEN, (string) wp_json_encode( array( $created, $listed ) ) );
+		self::assertSame( array( $created['uuid'] ), array_column( $listed['items'], 'uuid' ) );
+		self::assertStringNotContainsString( self::TOKEN, (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT secret_cipher FROM %i', self::wpdb()->prefix . Schema::CREDENTIALS ) ), 'Stored encrypted.' );
+
+		$invalid = self::call(
+			'POST',
+			'/credentials',
+			array(
+				'name'   => 'Bad',
+				'type'   => 'bearer',
+				'secret' => array( 'token' => "has\nnewline-" . self::TOKEN ),
+			)
+		);
+		self::assertSame( array( 400, 'webhook_craft_credential_secret_invalid' ), array( $invalid->get_status(), self::code( $invalid ) ) );
+		self::assertStringNotContainsString( self::TOKEN, (string) wp_json_encode( $invalid->get_data() ), 'An error never echoes the secret.' );
+	}
+
+	public function test_basic_and_header_credentials(): void {
+		// Members may come in any order.
+		$basic = self::call(
+			'POST',
+			'/credentials',
+			array(
+				'name'   => 'Basic',
+				'type'   => 'basic',
+				'secret' => array(
+					'password' => 'pa:ss word',
+					'username' => 'robot',
+				),
+			)
+		);
+		self::assertSame( 201, $basic->get_status(), self::code( $basic ) );
+
+		$header = self::data(
+			self::call(
+				'POST',
+				'/credentials',
+				array(
+					'name'          => 'Header key',
+					'type'          => 'api_key_header',
+					'public_config' => array( 'header' => 'X-Api-Key' ),
+					'secret'        => array( 'value' => self::TOKEN ),
+				)
+			)
+		);
+		self::assertSame( 'X-Api-Key', $header['header'] );
+
+		$reserved = self::call(
+			'POST',
+			'/credentials',
+			array(
+				'name'          => 'Reserved',
+				'type'          => 'api_key_header',
+				'public_config' => array( 'header' => 'Authorization' ),
+				'secret'        => array( 'value' => self::TOKEN ),
+			)
+		);
+		self::assertSame( 400, $reserved->get_status() );
+	}
+
+	public function test_rotating_and_revoking(): void {
+		$created = self::bearer();
+		$rotated = self::call( 'PATCH', '/credentials/' . $created['id'], array( 'secret' => array( 'token' => self::TOKEN . '-new' ) ) );
+		self::assertSame( 200, $rotated->get_status(), self::code( $rotated ) );
+		self::assertTrue( self::data( $rotated )['active'] );
+
+		self::queue( 3, (int) $created['id'] );
+		self::queue( 2 );
+
+		$revoked = self::data( self::call( 'DELETE', '/credentials/' . $created['id'] ) );
+		self::assertSame( array( false, 3 ), array( $revoked['active'], $revoked['blocked_deliveries'] ) );
+		self::assertSame( array( 3, 2 ), array( self::count_status( DeliveryRecord::BLOCKED ), self::count_status( DeliveryRecord::QUEUED ) ), 'Only its waiting deliveries are blocked.' );
+
+		$again = self::call( 'PATCH', '/credentials/' . $created['id'], array( 'secret' => array( 'token' => self::TOKEN ) ) );
+		self::assertSame( array( 409, 'webhook_craft_credential_revoked' ), array( $again->get_status(), self::code( $again ) ) );
+		self::assertSame( 404, self::call( 'DELETE', '/credentials/999999' )->get_status() );
+
+		self::assertSame( array(), self::data( self::call( 'GET', '/credentials' ) )['items'], 'Revoked credentials are not listed by default.' );
+		self::assertSame( 1, self::data( self::call( 'GET', '/credentials', array( 'status' => 'revoked' ) ) )['total'] );
+	}
+
+	public function test_the_list_counts_enabled_flows_using_each_credential(): void {
+		$used   = self::bearer( 'Used' );
+		$unused = self::bearer( 'Unused' );
+
+		$definition = json_decode( PilotCatalog::fixture( 'tests/Fixtures/flows/post-published.v1.json' ), false );
+		self::assertInstanceOf( \stdClass::class, $definition );
+		$definition->destination->authentication = (object) array(
+			'type'       => 'bearer',
+			'credential' => $used['uuid'],
+		);
+
+		$services = Plugin::rest_services( self::$test_vault );
+		foreach ( array( 'One', 'Two' ) as $name ) {
+			$flow  = $services->flows->create( $name, 1 );
+			$saved = $services->lifecycle->save_draft( $flow->id, (string) wp_json_encode( $definition ), 0, 1 );
+			$services->lifecycle->publish( $flow->id, (string) wp_json_encode( $definition ), $saved->lock_version, 1 );
+			if ( 'One' === $name ) {
+				$services->lifecycle->enable( $flow->id, $saved->lock_version + 1, 1 );
+			}
+		}
+
+		$items = array_column( self::data( self::call( 'GET', '/credentials' ) )['items'], 'references', 'uuid' );
+		self::assertSame( array( 1, 0 ), array( $items[ $used['uuid'] ], $items[ $unused['uuid'] ] ), 'Only enabled flows count.' );
+	}
+
+	public function test_pausing_holds_and_lifting_it_is_a_review(): void {
+		self::queue( 2 );
+
+		$paused = self::data( self::call( 'PATCH', '/settings', array( 'paused' => true ) ) );
+		self::assertSame( array( true, 'webhook_craft_paused', 2 ), array( $paused['paused'], $paused['send_gate'], $paused['waiting'] ) );
+		self::assertSame( 2, self::count_status( DeliveryRecord::QUEUED ), 'Pausing cancels nothing.' );
+
+		$unchosen = self::call( 'PATCH', '/settings', array( 'paused' => false ) );
+		self::assertSame( array( 409, 'webhook_craft_waiting_choice_required' ), array( $unchosen->get_status(), self::code( $unchosen ) ) );
+		self::assertTrue( GlobalPause::is_paused(), 'Still paused.' );
+
+		$cancelled = self::data(
+			self::call(
+				'PATCH',
+				'/settings',
+				array(
+					'paused'  => false,
+					'waiting' => 'cancel',
+				)
+			)
+		);
+		self::assertSame( array( false, 0 ), array( $cancelled['paused'], $cancelled['waiting'] ) );
+		self::assertSame( 2, self::count_status( DeliveryRecord::CANCELLED ) );
+
+		self::queue( 1 );
+		self::call( 'PATCH', '/settings', array( 'paused' => true ) );
+		$sent = self::data(
+			self::call(
+				'PATCH',
+				'/settings',
+				array(
+					'paused'  => false,
+					'waiting' => 'send',
+				)
+			)
+		);
+		self::assertSame( array( false, 1 ), array( $sent['paused'], $sent['waiting'] ), 'Sending keeps them queued for the worker.' );
+
+		self::assertSame( 400, self::call( 'PATCH', '/settings', array( 'waiting' => 'later' ) )->get_status() );
+	}
+
+	public function test_the_resume_hold_and_the_origin_are_released_by_review(): void {
+		update_option( ResumeHold::OPTION, ResumeHold::REQUIRED, true );
+		update_option( SiteOrigin::OPTION, 'old.example.com', true );
+		self::queue( 1 );
+
+		$state = self::data( self::call( 'GET', '/settings' ) );
+		self::assertSame( array( true, 'old.example.com', false ), array( $state['resume_required'], $state['origin']['recorded'], $state['origin']['matches'] ) );
+
+		self::assertSame( 409, self::call( 'PATCH', '/settings', array( 'acknowledge_resume' => true ) )->get_status() );
+		self::assertSame( 409, self::call( 'PATCH', '/settings', array( 'record_origin' => true ) )->get_status() );
+		self::assertSame( array( ResumeHold::REQUIRED, 'old.example.com' ), array( get_option( ResumeHold::OPTION ), get_option( SiteOrigin::OPTION ) ) );
+
+		$released = self::data(
+			self::call(
+				'PATCH',
+				'/settings',
+				array(
+					'acknowledge_resume' => true,
+					'record_origin'      => true,
+					'waiting'            => 'send',
+				)
+			)
+		);
+		self::assertSame( array( false, SiteOrigin::current(), true, 1 ), array( $released['resume_required'], $released['origin']['recorded'], $released['origin']['matches'], $released['waiting'] ) );
+	}
+
+	public function test_a_rejected_change_changes_nothing(): void {
+		update_option( ResumeHold::OPTION, ResumeHold::REQUIRED, true );
+		update_option( SiteOrigin::OPTION, 'old.example.com', true );
+		self::queue( 2 );
+
+		$requests = array(
+			array(
+				'paused'             => true,
+				'acknowledge_resume' => true,
+			),
+			array(
+				'paused'        => true,
+				'record_origin' => true,
+			),
+			array(
+				'paused'             => true,
+				'acknowledge_resume' => true,
+				'record_origin'      => true,
+			),
+		);
+
+		foreach ( $requests as $params ) {
+			$response = self::call( 'PATCH', '/settings', $params );
+
+			self::assertSame( array( 409, 'webhook_craft_waiting_choice_required' ), array( $response->get_status(), self::code( $response ) ), (string) wp_json_encode( $params ) );
+			self::assertFalse( GlobalPause::is_paused(), 'The pause in a rejected request is not applied.' );
+			self::assertSame( array( ResumeHold::REQUIRED, 'old.example.com' ), array( get_option( ResumeHold::OPTION ), get_option( SiteOrigin::OPTION ) ) );
+			self::assertSame( 2, self::count_status( DeliveryRecord::QUEUED ) );
+		}
+	}
+
+	public function test_a_completed_change_is_not_reported_as_failed(): void {
+		self::queue( 2 );
+		update_option( GlobalPause::OPTION, '1', true );
+
+		// Counting waiting deliveries fails, so only the answer could fail after the change.
+		$connection     = $this->connection( array( '/^SELECT COUNT\(\*\) FROM \S*' . preg_quote( Schema::DELIVERIES, '/' ) . '/' ) );
+		self::$services = Plugin::rest_services( self::$test_vault, $connection );
+
+		$response = self::call(
+			'PATCH',
+			'/settings',
+			array(
+				'paused'  => false,
+				'waiting' => 'cancel',
+			)
+		);
+
+		self::assertSame( 200, $response->get_status(), self::code( $response ) );
+		self::assertSame( array( false, null ), array( self::data( $response )['paused'], self::data( $response )['waiting'] ) );
+		self::assertSame( 2, self::count_status( DeliveryRecord::CANCELLED ) );
+		self::assertSame( 503, self::call( 'GET', '/settings' )->get_status(), 'A read still reports the failure.' );
+	}
+
+	public function test_health_reports_without_values(): void {
+		self::queue( 1 );
+
+		$health = self::data( self::call( 'GET', '/health' ) );
+		self::assertSame( Migrator::CURRENT, $health['schema'] );
+		self::assertSame( 1, $health['queue']['waiting'] );
+		self::assertIsString( $health['queue']['oldest_waiting_at'] );
+		self::assertContains( $health['scheduler']['available'], array( true, false ) );
+		self::assertArrayHasKey( 'failures', $health['dispatch'] );
+		self::assertStringNotContainsString( 'http', strtolower( (string) wp_json_encode( $health ) ), 'No URL in health.' );
+
+		// While the schema is not current, health still answers.
+		$pending = static fn (): string => '1';
+		add_filter( 'pre_option_' . Migrator::VERSION_OPTION, $pending );
+		try {
+			$response = self::call( 'GET', '/health', array(), Routes::NAMESPACE );
+		} finally {
+			remove_filter( 'pre_option_' . Migrator::VERSION_OPTION, $pending );
+		}
+
+		self::assertSame( 200, $response->get_status() );
+		self::assertSame( array( 'webhook_craft_schema_not_current', null ), array( self::data( $response )['send_gate'], self::data( $response )['queue']['waiting'] ) );
+		self::assertNotSame( Migrator::CURRENT, self::data( $response )['schema'] );
+	}
+}

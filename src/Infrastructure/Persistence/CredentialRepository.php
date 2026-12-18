@@ -55,9 +55,13 @@ final class CredentialRepository {
 		self::check( CredentialRules::public_config_error( $type, $public_config ) );
 		self::check( CredentialRules::secret_error( $type, $secret ) );
 
-		$wpdb = $this->wpdb;
-		$uuid = wp_generate_uuid4();
-		$now  = $this->now();
+		$wpdb   = $this->wpdb;
+		$uuid   = wp_generate_uuid4();
+		$now    = $this->now();
+		$public = array();
+		foreach ( $public_config as $member => $value ) {
+			$public[ (string) $member ] = (string) $value;
+		}
 
 		$inserted = $wpdb->insert(
 			$this->table(),
@@ -65,7 +69,7 @@ final class CredentialRepository {
 				'uuid'               => $uuid,
 				'name'               => $name,
 				'type'               => $type->value,
-				'public_config_json' => (string) wp_json_encode( (object) $public_config ),
+				'public_config_json' => (string) wp_json_encode( (object) $public ),
 				'secret_cipher'      => $this->vault->encrypt( (string) wp_json_encode( $secret ), self::context( $uuid ) ),
 				'key_version'        => (string) $this->vault->current_key_id(),
 				'created_by'         => $user_id,
@@ -75,11 +79,13 @@ final class CredentialRepository {
 			array( '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s' )
 		);
 
-		if ( 1 !== Database::rows( $wpdb, $inserted ) ) {
+		if ( 1 !== Database::rows( $wpdb, $inserted ) || $wpdb->insert_id < 1 ) {
 			throw new PersistenceException( 'webhook_craft_database_error' );
 		}
 
-		return $this->require( (int) $wpdb->insert_id );
+		// Built from the written values: a read after the insert could fail although the
+		// credential exists (ADR-0019 §5).
+		return new CredentialRecord( (int) $wpdb->insert_id, $uuid, $name, $type, $public, $now, $now, null );
 	}
 
 	/**
@@ -107,6 +113,56 @@ final class CredentialRepository {
 	}
 
 	/**
+	 * One page of credentials, newest first, and how many match. Records carry no secret.
+	 *
+	 * @param string $status   `active`, `revoked` or `all`.
+	 * @param int    $page     Page, from 1.
+	 * @param int    $per_page Credentials per page, 1 to 100.
+	 * @return array{0: list<CredentialRecord>, 1: int}
+	 * @throws PersistenceException When the arguments are out of range, a read fails or a
+	 *                              record is unreadable.
+	 */
+	public function page( string $status, int $page, int $per_page ): array {
+		if ( $page < 1 || $per_page < 1 || $per_page > FlowRepository::MAX_PAGE_SIZE || ! in_array( $status, array( 'active', 'revoked', 'all' ), true ) ) {
+			throw new PersistenceException( 'webhook_craft_invalid_page' );
+		}
+
+		$wpdb  = $this->wpdb;
+		$state = 'all' === $status ? -1 : ( 'revoked' === $status ? 1 : 0 );
+		$total = Database::count(
+			$wpdb,
+			$wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE ( %d = -1 OR ( revoked_at IS NOT NULL ) = %d )', $this->table(), $state, $state ) )
+		);
+		$rows  = Database::read(
+			$wpdb,
+			$wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT id, uuid, name, type, public_config_json, created_at, updated_at, revoked_at FROM %i WHERE ( %d = -1 OR ( revoked_at IS NOT NULL ) = %d ) ORDER BY id DESC LIMIT %d OFFSET %d',
+					$this->table(),
+					$state,
+					$state,
+					$per_page,
+					( $page - 1 ) * $per_page
+				),
+				ARRAY_A
+			)
+		);
+		if ( ! is_array( $rows ) ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
+
+		$records = array();
+		foreach ( $rows as $row ) {
+			$record = self::record( $row );
+			if ( null !== $record ) {
+				$records[] = $record;
+			}
+		}
+
+		return array( $records, $total );
+	}
+
+	/**
 	 * Replaces the secret of an active credential.
 	 *
 	 * @param int                  $id     Credential ID.
@@ -119,13 +175,14 @@ final class CredentialRepository {
 		self::check( CredentialRules::secret_error( $credential->type, $secret ) );
 
 		$wpdb    = $this->wpdb;
+		$now     = $this->now();
 		$updated = $wpdb->query(
 			(string) $wpdb->prepare(
 				'UPDATE %i SET secret_cipher = %s, key_version = %s, updated_at = %s WHERE id = %d AND revoked_at IS NULL',
 				$this->table(),
 				$this->vault->encrypt( (string) wp_json_encode( $secret ), self::context( $credential->uuid ) ),
 				(string) $this->vault->current_key_id(),
-				$this->now(),
+				$now,
 				$credential->id
 			)
 		);
@@ -137,7 +194,7 @@ final class CredentialRepository {
 			throw new PersistenceException( 'webhook_craft_database_error' );
 		}
 
-		return $this->require( $id );
+		return new CredentialRecord( $credential->id, $credential->uuid, $credential->name, $credential->type, $credential->public_config, $credential->created_at, $now, null );
 	}
 
 	/**

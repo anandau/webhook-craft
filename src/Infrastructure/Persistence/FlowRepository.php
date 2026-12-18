@@ -575,6 +575,50 @@ final class FlowRepository {
 	}
 
 	/**
+	 * One page of the active revisions of every enabled, published, not deleted flow, ordered
+	 * by flow ID and starting after `$after_flow_id`. A page shorter than `$limit` is the last.
+	 *
+	 * @param int $after_flow_id Flow ID the page starts after; 0 for the first page.
+	 * @param int $limit         Most revisions returned.
+	 * @return list<RevisionRecord>
+	 * @throws PersistenceException When the read fails.
+	 */
+	public function active_enabled( int $after_flow_id = 0, int $limit = self::FLOW_PAGE_SIZE ): array {
+		$wpdb = $this->wpdb;
+		$rows = Database::read(
+			$wpdb,
+			$wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT r.id, r.flow_id, f.uuid AS flow_uuid, r.revision_no, r.trigger_id, r.schema_version, r.created_at FROM %i f INNER JOIN %i r ON r.id = f.active_revision_id AND r.flow_id = f.id WHERE f.enabled = 1 AND f.deleted_at IS NULL AND f.id > %d ORDER BY f.id LIMIT %d',
+					$this->table( Schema::FLOWS ),
+					$this->table( Schema::REVISIONS ),
+					$after_flow_id,
+					max( 1, $limit )
+				),
+				ARRAY_A
+			)
+		);
+		if ( ! is_array( $rows ) ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
+
+		$revisions = array();
+		foreach ( $rows as $row ) {
+			$revisions[] = new RevisionRecord(
+				(int) $row['id'],
+				(int) $row['flow_id'],
+				(string) $row['flow_uuid'],
+				(int) $row['revision_no'],
+				(string) $row['trigger_id'],
+				(int) $row['schema_version'],
+				(string) $row['created_at']
+			);
+		}
+
+		return $revisions;
+	}
+
+	/**
 	 * The flow's active revision, which must belong to that flow.
 	 *
 	 * @param FlowRecord $flow Flow.

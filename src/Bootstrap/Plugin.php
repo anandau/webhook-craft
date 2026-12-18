@@ -17,9 +17,11 @@ use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\EventDispatcher;
 use WPVibes\WebhookCraft\Application\Execution\ResponseClassifier;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
+use WPVibes\WebhookCraft\Application\Flow\CredentialReferences;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
 use WPVibes\WebhookCraft\Application\Maintenance\VaultResealJob;
 use WPVibes\WebhookCraft\Application\Preview\PreviewFlow;
+use WPVibes\WebhookCraft\Application\Settings\SendControl;
 use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\EventSinkInterface;
 use WPVibes\WebhookCraft\Domain\Event\SampleReference;
@@ -242,14 +244,16 @@ final class Plugin {
 		$database ??= $wpdb;
 		$vault    ??= new Vault( MasterKeyring::from_environment() );
 
-		$clock   = new SystemClock();
-		$trigger = new PostPublished( $clock );
-		$catalog = BuiltinCatalog::create( $trigger );
-		$flows   = new FlowRepository( $database, $vault, $clock );
+		$clock       = new SystemClock();
+		$trigger     = new PostPublished( $clock );
+		$catalog     = BuiltinCatalog::create( $trigger );
+		$flows       = new FlowRepository( $database, $vault, $clock );
+		$credentials = new CredentialRepository( $database, $vault, $clock );
+		$queue       = new DeliveryQueue( $database, $clock );
 
 		return new RestServices(
 			$flows,
-			new FlowLifecycle( $flows, new CredentialRepository( $database, $vault, $clock ), $catalog, $vault ),
+			new FlowLifecycle( $flows, $credentials, $catalog, $vault ),
 			$catalog,
 			new PreviewFlow(
 				// A synthetic sample gets a catalog whose post provider answers from the sample.
@@ -259,7 +263,12 @@ final class Plugin {
 				get_locale(),
 				wp_timezone()
 			),
-			array( PostPublished::ID => PostSamples::labels() )
+			array( PostPublished::ID => PostSamples::labels() ),
+			$credentials,
+			new CredentialReferences( $flows ),
+			$queue,
+			new SendControl( $queue ),
+			new VaultRotation( $database, $vault )
 		);
 	}
 

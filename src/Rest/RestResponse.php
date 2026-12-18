@@ -30,17 +30,28 @@ final class RestResponse {
 	 * HTTP status by stable code.
 	 */
 	private const STATUSES = array(
-		'webhook_craft_flow_not_found'        => 404,
-		'webhook_craft_flow_conflict'         => 409,
-		'webhook_craft_flow_not_published'    => 409,
-		'webhook_craft_name_invalid'          => 400,
-		'webhook_craft_invalid_page'          => 400,
-		'webhook_craft_vault_unavailable'     => 503,
-		'webhook_craft_database_error'        => 503,
-		'webhook_craft_commit_uncertain'      => 503,
-		'webhook_craft_schema_not_current'    => 503,
-		'webhook_craft_sample_unavailable'    => 404,
-		'webhook_craft_sample_not_authorized' => 403,
+		'webhook_craft_flow_not_found'             => 404,
+		'webhook_craft_flow_conflict'              => 409,
+		'webhook_craft_flow_not_published'         => 409,
+		'webhook_craft_name_invalid'               => 400,
+		'webhook_craft_invalid_page'               => 400,
+		'webhook_craft_vault_unavailable'          => 503,
+		'webhook_craft_database_error'             => 503,
+		'webhook_craft_commit_uncertain'           => 503,
+		'webhook_craft_schema_not_current'         => 503,
+		'webhook_craft_sample_unavailable'         => 404,
+		'webhook_craft_sample_not_authorized'      => 403,
+		'webhook_craft_credential_not_found'       => 404,
+		'webhook_craft_credential_revoked'         => 409,
+		'webhook_craft_credential_type_invalid'    => 400,
+		'webhook_craft_credential_config_invalid'  => 400,
+		'webhook_craft_credential_header_invalid'  => 400,
+		'webhook_craft_credential_header_reserved' => 400,
+		'webhook_craft_credential_secret_invalid'  => 400,
+		'webhook_craft_waiting_choice_required'    => 409,
+		'webhook_craft_waiting_choice_invalid'     => 400,
+		'webhook_craft_origin_unavailable'         => 409,
+		'webhook_craft_setting_not_saved'          => 503,
 	);
 
 	/**
@@ -117,6 +128,15 @@ final class RestResponse {
 				)
 			);
 		}
+	}
+
+	/**
+	 * A stored UTC time as RFC 3339, or null.
+	 *
+	 * @param string|null $datetime `Y-m-d H:i:s` in UTC.
+	 */
+	public static function time( ?string $datetime ): ?string {
+		return null === $datetime ? null : str_replace( ' ', 'T', $datetime ) . 'Z';
 	}
 
 	/**
