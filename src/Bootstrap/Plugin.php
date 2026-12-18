@@ -13,6 +13,7 @@ use WPVibes\WebhookCraft\Admin\AdminPage;
 use WPVibes\WebhookCraft\Admin\SystemStatus;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\EventDispatcher;
+use WPVibes\WebhookCraft\Application\Maintenance\VaultResealJob;
 use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\EventSinkInterface;
 use WPVibes\WebhookCraft\Engine\Payload\FlowCompiler;
@@ -20,6 +21,8 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\VaultRotation;
+use WPVibes\WebhookCraft\Infrastructure\Queue\ActionSchedulerQueue;
 use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyring;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
@@ -32,7 +35,10 @@ use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
  *
  * It applies pending schema migrations (after a plugin update that did not go through
  * activation), captures `wp.post.published` into the outbox once the schema is current, and
- * wires the read-only admin health screen. It sends nothing and schedules nothing yet. WooCommerce and AI APIs are optional and only detected.
+ * wires the read-only admin health screen. Key rotation runs in background batches through
+ * the bundled Action Scheduler. It sends nothing and schedules no delivery yet: the worker and
+ * its transport are wired in checkpoint 2D (decision D22). WooCommerce and AI APIs are
+ * optional and only detected.
  */
 final class Plugin {
 
@@ -73,11 +79,41 @@ final class Plugin {
 			$trigger = new PostPublished( $clock );
 			$health  = new DispatchHealth();
 			$trigger->subscribe( new DeferredSink( static fn (): EventSinkInterface => self::dispatcher( $trigger, $clock, $health ), $health ) );
+
+			// Key rotation runs in background batches while a previous key is configured. The
+			// job is checked on admin and cron requests only, so front-end pages pay nothing.
+			add_action(
+				'action_scheduler_init',
+				static function () use ( $health ): void {
+					if ( is_admin() || wp_doing_cron() ) {
+						self::reseal_job( $health )->sync();
+					}
+				}
+			);
+			add_action(
+				VaultResealJob::HOOK,
+				static function () use ( $health ): void {
+					self::reseal_job( $health )->run();
+				}
+			);
 		}
 
 		if ( is_admin() ) {
 			( new AdminPage( $plugin_file, new SystemStatus( $version, $migrator->status() ) ) )->register();
 		}
+	}
+
+	/**
+	 * The background re-encryption job.
+	 *
+	 * @param DispatchHealth $health Health record.
+	 */
+	private static function reseal_job( DispatchHealth $health ): VaultResealJob {
+		global $wpdb;
+
+		$keyring = MasterKeyring::from_environment();
+
+		return new VaultResealJob( new VaultRotation( $wpdb, new Vault( $keyring ) ), $keyring, new ActionSchedulerQueue(), $health );
 	}
 
 	/**

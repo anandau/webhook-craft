@@ -9,6 +9,9 @@ parameters:
 		- src
 		- tests
 	treatPhpDocTypesAsCertain: false
+	# The bundled Action Scheduler (D12, D24) is loaded by the plugin file, not autoloaded.
+	scanFiles:
+		- vendor/woocommerce/action-scheduler/functions.php
 	ignoreErrors:
 		# Negative tests pass deliberately invalid arguments to prove runtime validation.
 		-
