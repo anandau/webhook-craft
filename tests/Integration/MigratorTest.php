@@ -238,7 +238,9 @@ final class MigratorTest extends IntegrationTestCase {
 		self::assertSame( Migrator::MIGRATED, $migrator->migrate() );
 		self::assertSame( 2, $migrator->installed_version() );
 		self::assertTrue( self::table_exists( Schema::DELIVERIES ) );
-		self::assertSame( array( 'dedupe_hash', 'uuid' ), self::unique_indexes( Schema::DELIVERIES ) );
+		$unique = self::unique_indexes( Schema::DELIVERIES );
+		sort( $unique );
+		self::assertSame( array( 'PRIMARY', 'dedupe_hash', 'uuid' ), $unique );
 	}
 
 	public function test_a_session_lost_while_applying_the_schema_makes_no_further_change(): void {
