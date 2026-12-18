@@ -13,7 +13,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 2C: queue, worker, retry, watchdog, history, rotation batches (approved in round 2, merged through PR #22 as `8a141d7`; ADR-0017 accepted with corrections, D25)
   - [x] 2D: WordPress transport, SSRF resolution checks, send gate (D23), production delivery wiring (approved in round 2, merged through PR #23 as `f901e79`; ADR-0018 accepted with corrections, D30)
 - [ ] Phase 3: React admin (plan: `docs/PHASE_3_PLAN.md`)
-  - [ ] 3A REST core (in review; ADR-0019 accepted with corrections, D35 B)
+  - [x] 3A REST core (complete 2026-12-18; PR #24; ADR-0019 accepted with corrections, D35 B)
   - [ ] 3B REST operations
   - [ ] 3C Editor UI
   - [ ] 3D Operations UI and browser tests
@@ -23,7 +23,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 3, checkpoint 3A: what exists (in review)
+## Phase 3, checkpoint 3A: what exists
 
 - `Rest\Routes` registers `webhook-craft/v1`: catalog, flows (list, create, detail, draft save and rename, publish, enable, disable, delete), revisions, samples and preview. Every route needs `webhook_craft_manage_flows`; routes answer 503 until the schema is current (ADR-0019).
 - Definitions and preview payloads cross the API as exact JSON text.
@@ -250,4 +250,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoint 3A (REST core) is in review; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoint 3A (REST core) is complete and 3B (REST operations) is next; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
