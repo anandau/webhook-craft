@@ -15,11 +15,12 @@ namespace WPVibes\WebhookCraft\Engine\Request;
  *
  * - HTTPS only, printable ASCII only (international names and paths must be encoded),
  *   at most 2048 bytes.
- * - A host is required; userinfo and fragments are rejected.
+ * - A host is required; userinfo and fragments are rejected. An explicit port must be 443 or
+ *   8080, the HTTPS ports WordPress's safe HTTP API accepts (decision D28).
  * - The host must be a DNS name or an IP literal. Names that only resolve locally
  *   (`localhost`, `*.localhost`, `*.local`, `*.internal`, `*.home.arpa`) and IP literals in
  *   loopback, private, link-local, reserved or multicast ranges are rejected. DNS answers
- *   are checked before sending (checkpoint 2C), not here.
+ *   are checked by the transport before sending (checkpoint 2D, ADR-0018), not here.
  * - The URL's own query may not repeat a key, and appended keys may neither repeat nor
  *   collide with it, so no key is ambiguous.
  *
@@ -28,6 +29,11 @@ namespace WPVibes\WebhookCraft\Engine\Request;
 final class UrlPolicy {
 
 	public const MAX_BYTES = 2048;
+
+	/**
+	 * Explicit ports a destination may use (D28). Without a port, HTTPS uses 443.
+	 */
+	public const ALLOWED_PORTS = array( 443, 8080 );
 
 	/**
 	 * Hosts that only make sense inside a network.
@@ -68,6 +74,10 @@ final class UrlPolicy {
 
 		if ( isset( $host_port[2] ) && ( (int) $host_port[2] < 1 || (int) $host_port[2] > 65535 ) ) {
 			return 'webhook_craft_invalid_url';
+		}
+
+		if ( isset( $host_port[2] ) && ! in_array( (int) $host_port[2], self::ALLOWED_PORTS, true ) ) {
+			return 'webhook_craft_url_port_not_allowed';
 		}
 
 		$host_violation = self::host_violation( strtolower( $host_port[1] ) );
@@ -174,11 +184,12 @@ final class UrlPolicy {
 	}
 
 	/**
-	 * Whether an IP literal is publicly routable.
+	 * Whether an IP address is publicly routable: the rule for IP literals here, and for every
+	 * address a destination name resolves to before sending.
 	 *
-	 * @param string $address IPv4 or IPv6 address.
+	 * @param string $address IPv4 or IPv6 address, without brackets.
 	 */
-	private static function public_ip( string $address ): bool {
+	public static function public_ip( string $address ): bool {
 		if ( false === filter_var( $address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
 			return false;
 		}

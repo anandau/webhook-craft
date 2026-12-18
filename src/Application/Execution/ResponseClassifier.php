@@ -23,7 +23,8 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
  *   business outcome.
  * - 3xx is `failed`: redirects are never followed. 408, 429 and 5xx may be retried; every
  *   other status is `failed`.
- * - A request proven not sent may always be retried.
+ * - A request proven not sent may always be retried. One refused by a send-time destination
+ *   check (a name resolving to a non-public address) is `blocked`.
  * - An unknown outcome is `unknown`, never resent, unless the flow opted into
  *   `at_least_once` or the receiver asserted idempotency.
  * - `safe_only`, the default, retries 408, 429 and 5xx only when the receiver asserted
@@ -77,6 +78,10 @@ final class ResponseClassifier {
 	public function classify( TransportResult $result, string $retry_mode, bool $receiver_idempotent, int $attempt_no, int $max_attempts, DateTimeImmutable $now ): AttemptOutcome {
 		$tolerant = self::AT_LEAST_ONCE === $retry_mode || $receiver_idempotent;
 		$more     = $attempt_no < $max_attempts;
+
+		if ( TransportResult::BLOCKED === $result->kind ) {
+			return new AttemptOutcome( DeliveryRecord::BLOCKED, AttemptOutcome::BLOCKED, null, $result->error_code ?? 'webhook_craft_destination_blocked', null, $result->duration_ms );
+		}
 
 		if ( TransportResult::NOT_SENT === $result->kind ) {
 			return $more

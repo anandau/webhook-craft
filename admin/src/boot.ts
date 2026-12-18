@@ -10,6 +10,18 @@ export type MasterKeyStatus = 'ready' | 'missing' | 'malformed' | 'unknown';
 
 export type DatabaseSchemaStatus = 'current' | 'pending' | 'newer' | 'unknown';
 
+export type OutboundDeliveryStatus =
+	| 'allowed'
+	| 'webhook_craft_not_production'
+	| 'webhook_craft_outbound_disabled'
+	| 'webhook_craft_origin_unrecorded'
+	| 'webhook_craft_origin_mismatch'
+	| 'webhook_craft_resume_required'
+	| 'webhook_craft_curl_unavailable'
+	| 'webhook_craft_proxy_configured'
+	| 'webhook_craft_schema_not_current'
+	| 'unknown';
+
 export interface SystemStatus {
 	pluginVersion: string;
 	phpVersion: string;
@@ -22,6 +34,7 @@ export interface SystemStatus {
 	sodium: boolean;
 	masterKey: MasterKeyStatus;
 	databaseSchema: DatabaseSchemaStatus;
+	outboundDelivery: OutboundDeliveryStatus;
 }
 
 const MASTER_KEY_STATUSES: readonly MasterKeyStatus[] = [
@@ -34,6 +47,18 @@ const DATABASE_SCHEMA_STATUSES: readonly DatabaseSchemaStatus[] = [
 	'current',
 	'pending',
 	'newer',
+];
+
+const OUTBOUND_DELIVERY_STATUSES: readonly OutboundDeliveryStatus[] = [
+	'allowed',
+	'webhook_craft_not_production',
+	'webhook_craft_outbound_disabled',
+	'webhook_craft_origin_unrecorded',
+	'webhook_craft_origin_mismatch',
+	'webhook_craft_resume_required',
+	'webhook_craft_curl_unavailable',
+	'webhook_craft_proxy_configured',
+	'webhook_craft_schema_not_current',
 ];
 
 function str( value: unknown ): string {
@@ -58,6 +83,10 @@ export function parseSystemStatus( raw: unknown ): SystemStatus {
 		( status ) => status === data.databaseSchema
 	);
 
+	const outboundDelivery = OUTBOUND_DELIVERY_STATUSES.find(
+		( status ) => status === data.outboundDelivery
+	);
+
 	return {
 		pluginVersion: str( data.pluginVersion ),
 		phpVersion: str( data.phpVersion ),
@@ -74,5 +103,6 @@ export function parseSystemStatus( raw: unknown ): SystemStatus {
 		sodium: bool( data.sodium ),
 		masterKey: masterKey ?? 'unknown',
 		databaseSchema: databaseSchema ?? 'unknown',
+		outboundDelivery: outboundDelivery ?? 'unknown',
 	};
 }
