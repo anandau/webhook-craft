@@ -1,17 +1,17 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-19 by Claude (checkpoint 3B1 merged)_
+_Last updated: 2026-12-19 by Claude (checkpoint 3B2 in review)_
 
 ## Now
 - **Milestone:** Phase 3 (issue #4); 3A and 3B1 complete; 3B2 next (D39).
-- **Active task:** checkpoint 3B2 (deliveries, cancel, replay, test sends), starting.
+- **Active task:** checkpoint 3B2 (deliveries, cancel, replay, test sends), branch `feature/phase-3b2-deliveries`, draft PR, round 0.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Implementer: build checkpoint 3B2.
+- Reviewer: Codex review of the 3B2 PR at the handover head. Product owner: D41.
 
 ## Open decisions
-- None.
+- D41: ADR-0021 and the 3B2 criteria.
 
 ## Recently done
 - 2026-12-19 Checkpoint 3B1 merged (PR #25, `1c9c931`) after the round-1 Codex review approved `8d86b34`; ADR-0020 accepted with corrections (D40 B); 155 integration tests green.

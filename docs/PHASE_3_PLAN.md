@@ -17,6 +17,7 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 | D38 | Delivery reveal | Deferred to Phase 5 with its audit record; 3B delivery detail stays redacted |
 | D39 | Split 3B | 3B1: credentials, settings and health. 3B2: deliveries, cancel, replay and test sends |
 | D40 | ADR-0020 and the 3B1 criteria | Accepted with corrections (B): every check of a settings change runs before anything is written; a completed change answers with success, with the waiting count best-effort |
+| D41 | ADR-0021 and the 3B2 criteria | Pending (decision request on the 3B2 pull request) |
 | D35 | ADR-0019 and the 3A criteria | Accepted with corrections (B): write responses from written values, stored previews bound to their lock version, paged revision history; the exact-JSON-text API and draft issues from the publish validator accepted explicitly |
 
 ## Checkpoints
@@ -53,3 +54,13 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 6. Lifting the pause, acknowledging the resume hold or recording the origin while deliveries wait needs `waiting: send` or `waiting: cancel`; without it the answer is 409 and nothing changes, not even a pause asked for in the same request. `cancel` cancels the waiting deliveries before the hold is lifted. A completed change answers with success even if the waiting count cannot be read afterwards.
 7. Health reports schema, keys, queue, gate and scheduler without URLs or values, and answers while the schema is not current.
 8. Unit suite (PHP 8.1 and 8.4), PHPCS, PHPStan, the JS checks and the integration suite in CI are green on the final head.
+
+## 3B2 acceptance criteria
+
+1. Delivery history and detail need `webhook_craft_view_logs`; cancel and replay need `webhook_craft_replay`; test sends need `webhook_craft_send_tests` and `webhook_craft_manage_flows`. Logged out is 401; missing any one of them is 403.
+2. History pages newest first and filters by flow, state and live or test. Neither list nor detail returns a body, header value, URL path, idempotency key or secret.
+3. Cancel closes only a queued or retrying delivery; one being sent is 409 `webhook_craft_delivery_in_flight`.
+4. A confirmed replay queues a linked delivery with the same frozen request and the chosen key mode. Tests, unfinished deliveries, erased requests, disabled flows, revoked credentials and disallowed destinations are refused. Concurrent replays of one delivery write one row.
+5. A confirmed test send queues the published revision once, as an `is_test` delivery with one attempt, for an enabled or disabled flow; an unpublished flow is 409. The worker sends it while the flow is disabled, not once it is deleted.
+6. The flow list shows the destination host and the last 7 days of live delivery counts, without test sends.
+7. No REST request sends anything. Unit suite (PHP 8.1 and 8.4), PHPCS, PHPStan, the JS checks and the integration suite in CI are green on the final head.
