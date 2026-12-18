@@ -1,19 +1,20 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-18 by Claude (checkpoint 2A round 2 handed over for review)_
+_Last updated: 2026-12-18 by Claude (checkpoint 2A round 3 handed over for review)_
 
 ## Now
 - **Milestone:** Phase 2: durable standalone delivery (issue #3), in checkpoints 2A, 2B and 2C (`docs/PHASE_2_PLAN.md`)
-- **Active task:** checkpoint 2A (storage and vault). PR #20 (draft), round 2 of 3; CI green; no CI-fix attempts used in this round.
+- **Active task:** checkpoint 2A (storage and vault). PR #20 (draft), round 3 of 3 (the last automatic round); CI green; no CI-fix attempts used in this round.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Reviewer: run `$ai-review 20` in Codex on the round-2 head. Round 3 is the last automatic correction round.
+- Reviewer: run `$ai-review 20` in Codex on the round-3 head. Any further findings need the product owner's direction (round limit reached).
 
 ## Open decisions
 - None. D11–D18 are recorded on PR #20 (D16 A and D18 A: release-zip exclusions; D17 B: ADR-0015 accepted with corrections).
 
 ## Recently done
+- 2026-12-18 PR #20 round 3: F11 remaining window closed (each schema change prepared on the lock-owning session, then executed); F14 D17 attribution corrected; 45 integration tests.
 - 2026-12-18 PR #20 round 2: Codex findings F10–F13 addressed (session-guarded publish writes, lock ownership on every migration step and the version write, column attribute and index prefix checks, publish result built from written values); D18 recorded; 44 integration tests.
 - 2026-12-18 PR #20 round 1: Codex findings F1–F9 addressed (disposable integration site, checked database results, session-locked and verified migrations, cursor-paged fenced rotation, checked publishing, revision ownership, idempotent revocation); D16 and D17 applied; 39 integration tests.
 - 2026-12-18 Checkpoint 2A implemented (PR #20): migrations, vault and key rotation, flow and credential repositories, flow lifecycle, integration suite (23 tests on WP 6.6/PHP 8.1 and latest/PHP 8.3).
