@@ -84,6 +84,24 @@ final class ActionSchedulerQueue implements SchedulerInterface {
 	}
 
 	/**
+	 * Cancels every pending action in the plugin's group, and only those: deliveries,
+	 * the watchdog and key rotation. Other plugins' actions, and the outbox, are untouched.
+	 */
+	public function cancel_all(): bool {
+		if ( ! self::ready() ) {
+			return false;
+		}
+
+		try {
+			as_unschedule_all_actions( '', array(), self::GROUP );
+
+			return true;
+		} catch ( Throwable ) {
+			return false;
+		}
+	}
+
+	/**
 	 * Whether Action Scheduler has initialised.
 	 */
 	private static function ready(): bool {

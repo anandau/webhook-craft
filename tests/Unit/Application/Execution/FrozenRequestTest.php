@@ -61,13 +61,38 @@ final class FrozenRequestTest extends TestCase {
 
 	public function test_a_request_frozen_before_2c_has_no_idempotency_header(): void {
 		$absent  = array(
-			'body_base64'   => null,
-			'content_type'  => null,
-			'credential_id' => null,
+			'body_base64'    => null,
+			'content_type'   => null,
+			'authentication' => 'none',
+			'credential_id'  => null,
 		);
 		$request = FrozenRequest::decode( self::stored( $absent, array( 'idempotency_header' ) ) );
 
 		self::assertSame( array( null, null, null, null ), array( $request->body, $request->content_type, $request->credential_id, $request->idempotency_header ) );
+	}
+
+	public function test_every_request_a_flow_can_plan_is_accepted(): void {
+		$accepted = array(
+			'GET without a body' => array(
+				'method'       => 'GET',
+				'body_base64'  => null,
+				'content_type' => null,
+			),
+			'text media type'    => array( 'content_type' => 'text/plain; charset=utf-8' ),
+			'form body'          => array( 'content_type' => 'application/x-www-form-urlencoded' ),
+			'no headers'         => array( 'headers' => array() ),
+			'shortest timeout'   => array( 'timeout_seconds' => 1 ),
+			'longest timeout'    => array( 'timeout_seconds' => 30 ),
+			'API key'            => array( 'authentication' => 'api_key_header' ),
+			'no idempotency'     => array( 'idempotency_header' => null ),
+			'empty body'         => array( 'body_base64' => '' ),
+			'tab in a value'     => array( 'headers' => array( array( 'X-Source', "a\tb" ) ) ),
+		);
+
+		foreach ( $accepted as $label => $overrides ) {
+			$request = FrozenRequest::decode( self::stored( $overrides ) );
+			self::assertSame( array( $overrides['method'] ?? 'POST', $overrides['timeout_seconds'] ?? 15, $overrides['authentication'] ?? 'bearer' ), array( $request->method, $request->timeout_seconds, $request->authentication ), $label );
+		}
 	}
 
 	public function test_anything_malformed_is_refused(): void {
@@ -84,6 +109,53 @@ final class FrozenRequestTest extends TestCase {
 			'no method'         => self::stored( array(), array( 'method' ) ),
 			'no url'            => self::stored( array(), array( 'url' ) ),
 			'header name list'  => self::stored( array( 'idempotency_header' => array( 'A' ) ) ),
+			'a JSON list'       => '[]',
+			'unknown member'    => self::stored( array( 'extra' => 1 ) ),
+			'no body member'    => self::stored( array(), array( 'body_base64' ) ),
+			'no content type'   => self::stored( array(), array( 'content_type' ) ),
+			'no credential'     => self::stored( array(), array( 'credential_id' ) ),
+			'no authentication' => self::stored( array(), array( 'authentication' ) ),
+			'no timeout'        => self::stored( array(), array( 'timeout_seconds' ) ),
+			'no version'        => self::stored( array(), array( 'v' ) ),
+			'method TRACE'      => self::stored( array( 'method' => 'TRACE' ) ),
+			'method lowercase'  => self::stored( array( 'method' => 'post' ) ),
+			'timeout zero'      => self::stored( array( 'timeout_seconds' => 0 ) ),
+			'timeout too long'  => self::stored( array( 'timeout_seconds' => 999 ) ),
+			'empty url'         => self::stored( array( 'url' => '' ) ),
+			'url too long'      => self::stored( array( 'url' => 'https://example.com/' . str_repeat( 'a', 8192 ) ) ),
+			'headers an object' => self::stored( array( 'headers' => array( 'X-Source' => 'shop' ) ) ),
+			'header of three'   => self::stored( array( 'headers' => array( array( 'X-Source', 'shop', 'more' ) ) ) ),
+			'header keyed'      => self::stored(
+				array(
+					'headers' => array(
+						array(
+							'name'  => 'X-Source',
+							'value' => 'shop',
+						),
+					),
+				)
+			),
+			'header CR LF'      => self::stored( array( 'headers' => array( array( 'X-Source', "shop\r\nX-Other: 1" ) ) ) ),
+			'header name space' => self::stored( array( 'headers' => array( array( 'X Source', 'shop' ) ) ) ),
+			'authorization'     => self::stored( array( 'headers' => array( array( 'Authorization', 'Bearer x' ) ) ) ),
+			'host'              => self::stored( array( 'headers' => array( array( 'Host', 'example.org' ) ) ) ),
+			'delivery id'       => self::stored( array( 'headers' => array( array( 'X-Webhook-Craft-Delivery-Id', 'x' ) ) ) ),
+			'idempotency twice' => self::stored( array( 'headers' => array( array( 'idempotency-key', 'x' ) ) ) ),
+			'duplicate header'  => self::stored( array( 'headers' => array( array( 'X-Source', 'a' ), array( 'x-source', 'b' ) ) ) ),
+			'content type hdr'  => self::stored( array( 'headers' => array( array( 'Content-Type', 'text/plain' ) ) ) ),
+			'too many headers'  => self::stored( array( 'headers' => array_map( static fn ( int $i ): array => array( 'X-H' . $i, 'v' ), range( 1, 65 ) ) ) ),
+			'empty idempotency' => self::stored( array( 'idempotency_header' => '' ) ),
+			'idempotency space' => self::stored( array( 'idempotency_header' => 'Idempotency Key' ) ),
+			'idempotency auth'  => self::stored( array( 'idempotency_header' => 'Authorization' ) ),
+			'body, no type'     => self::stored( array( 'content_type' => null ) ),
+			'type, no body'     => self::stored( array( 'body_base64' => null ) ),
+			'type with CR LF'   => self::stored( array( 'content_type' => "application/json\r\nX-A: 1" ) ),
+			'GET with a body'   => self::stored( array( 'method' => 'GET' ) ),
+			'none with id'      => self::stored( array( 'authentication' => 'none' ) ),
+			'bearer without id' => self::stored( array( 'credential_id' => null ) ),
+			'credential zero'   => self::stored( array( 'credential_id' => 0 ) ),
+			'unknown auth'      => self::stored( array( 'authentication' => 'digest' ) ),
+			'body too large'    => self::stored( array( 'body_base64' => sodium_bin2base64( str_repeat( 'a', 524289 ), SODIUM_BASE64_VARIANT_ORIGINAL ) ) ),
 		);
 
 		foreach ( $cases as $label => $json ) {

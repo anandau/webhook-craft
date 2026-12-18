@@ -20,9 +20,15 @@ use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyring;
  *
  * While both keys are configured and ready, a recurring job reseals one bounded batch per
  * run, resuming from the cursor stored in a non-autoloaded option. When a scan completes
- * with nothing left pending, the job removes itself and its cursor; the previous key can
- * then be retired. Without a ready previous key there is nothing it can decrypt, so it does
- * not run. Failures are recorded in health with a stable code, never thrown.
+ * with nothing left pending, the job records the key pair as done and removes itself and
+ * its cursor; the previous key can then be retired. A pair recorded as done is not scheduled
+ * again; a new key pair, or the same pair configured again after the previous key was
+ * removed, starts a new rotation. Without a ready previous key there is nothing it can
+ * decrypt, so it does not run.
+ *
+ * Failures are recorded in health with a stable code, never thrown and never with record
+ * content: a record that could not be resealed (it stays pending and is retried on the next
+ * scan), and a job that could not be scheduled or removed.
  */
 final class VaultResealJob {
 
@@ -33,6 +39,11 @@ final class VaultResealJob {
 	public const BATCH = 100;
 
 	public const CURSOR_OPTION = 'webhook_craft_reseal_cursor';
+
+	/**
+	 * The key pair whose rotation completed, as `current:previous` public key IDs.
+	 */
+	public const COMPLETE_OPTION = 'webhook_craft_reseal_complete';
 
 	/**
 	 * Constructor.
@@ -54,13 +65,20 @@ final class VaultResealJob {
 	 * Schedules the job while a rotation is in progress, and removes it otherwise.
 	 */
 	public function sync(): void {
-		if ( $this->rotating() ) {
-			$this->scheduler->ensure_recurring( self::HOOK, self::INTERVAL );
+		$pair = $this->pair();
+		if ( null === $pair && false !== get_option( self::COMPLETE_OPTION ) ) {
+			delete_option( self::COMPLETE_OPTION );
+		}
+
+		if ( null !== $pair && ! $this->completed( $pair ) ) {
+			if ( ! $this->scheduler->ensure_recurring( self::HOOK, self::INTERVAL ) ) {
+				$this->health->record( 'webhook_craft_schedule_failed' );
+			}
 
 			return;
 		}
 
-		$this->scheduler->cancel_recurring( self::HOOK );
+		$this->cancel();
 	}
 
 	/**
@@ -69,22 +87,29 @@ final class VaultResealJob {
 	 * @return array{resealed: int, failed: int, skipped: int, complete: bool}|null Null when no rotation is in progress.
 	 */
 	public function run(): ?array {
-		if ( ! $this->rotating() ) {
-			$this->scheduler->cancel_recurring( self::HOOK );
+		$pair = $this->pair();
+		if ( null === $pair || $this->completed( $pair ) ) {
+			$this->cancel();
 
 			return null;
 		}
 
 		try {
 			$batch = $this->rotation->reseal_batch( self::BATCH, self::cursor() );
+			if ( $batch['failed'] > 0 ) {
+				$this->health->record( 'webhook_craft_reseal_record_failed' );
+			}
 
 			if ( ! $batch['complete'] ) {
 				update_option( self::CURSOR_OPTION, $batch['cursor'], false );
 			} else {
+				// A finished scan starts again from the beginning: records that failed stay
+				// pending and are retried.
 				delete_option( self::CURSOR_OPTION );
 				$pending = $this->rotation->pending();
 				if ( null !== $pending && 0 === array_sum( $pending ) ) {
-					$this->scheduler->cancel_recurring( self::HOOK );
+					update_option( self::COMPLETE_OPTION, $pair, false );
+					$this->cancel();
 				}
 			}
 
@@ -103,10 +128,35 @@ final class VaultResealJob {
 	}
 
 	/**
-	 * Whether both keys are configured and ready.
+	 * The key pair being rotated, as `current:previous` public key IDs, or null when the
+	 * current and a distinct previous key are not both ready.
 	 */
-	private function rotating(): bool {
-		return $this->keyring->is_ready() && 'ready' === $this->keyring->previous_status();
+	private function pair(): ?string {
+		$current  = $this->keyring->current_id();
+		$previous = $this->keyring->previous_id();
+		if ( null === $current || null === $previous || $current === $previous ) {
+			return null;
+		}
+
+		return $current . ':' . $previous;
+	}
+
+	/**
+	 * Whether the rotation of a key pair already completed.
+	 *
+	 * @param string $pair Key pair.
+	 */
+	private function completed( string $pair ): bool {
+		return get_option( self::COMPLETE_OPTION ) === $pair;
+	}
+
+	/**
+	 * Removes the job, recording a failure.
+	 */
+	private function cancel(): void {
+		if ( ! $this->scheduler->cancel_recurring( self::HOOK ) ) {
+			$this->health->record( 'webhook_craft_unschedule_failed' );
+		}
 	}
 
 	/**

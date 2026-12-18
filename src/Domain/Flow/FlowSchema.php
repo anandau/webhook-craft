@@ -43,6 +43,13 @@ final class FlowSchema {
 	public const DEFAULT_TIMEOUT_SECONDS = 15;
 
 	/**
+	 * HTTP methods and authentication types a destination may use. Checked on publish and
+	 * again when a frozen request is read back before sending (ADR-0017).
+	 */
+	public const METHODS              = array( 'POST', 'PUT', 'PATCH', 'DELETE', 'GET' );
+	public const AUTHENTICATION_TYPES = array( 'none', 'bearer', 'basic', 'api_key_header' );
+
+	/**
 	 * Structural bounds shared by the JSON Schema and the PHP validator (ADR-0007, ADR-0012).
 	 */
 	public const MAX_OBJECT_ENTRIES          = 256;

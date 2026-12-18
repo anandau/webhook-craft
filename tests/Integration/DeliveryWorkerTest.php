@@ -156,11 +156,12 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 	 * @param FakeTransport $transport Transport.
 	 * @param int           $seconds   Seconds after the start.
 	 * @param bool          $open      Whether the send gate is open.
+	 * @param \wpdb|null    $database  Connection the queue writes on; the site's by default.
 	 */
-	private function worker( FakeTransport $transport, int $seconds = 0, bool $open = true ): DeliveryWorker {
+	private function worker( FakeTransport $transport, int $seconds = 0, bool $open = true, ?\wpdb $database = null ): DeliveryWorker {
 		return new DeliveryWorker(
 			$this->deliveries,
-			self::queue( $seconds ),
+			new DeliveryQueue( $database ?? self::wpdb(), self::at( $seconds ) ),
 			$this->flows,
 			$this->credentials,
 			$transport,
@@ -547,5 +548,213 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		self::assertStringNotContainsString( 'example.com', $shown );
 		self::assertStringNotContainsString( $delivery->idempotency_key, $shown );
 		self::assertSame( 'webhook_craft_invalid_delivery_state', self::code_of( static fn () => $history->deliveries( null, 'sent' ) ) );
+	}
+
+	/**
+	 * Empties the plugin's tables, so a test can queue another delivery from scratch.
+	 */
+	private static function reset(): void {
+		foreach ( Schema::tables_by_version() as $tables ) {
+			foreach ( $tables as $table ) {
+				self::wpdb()->query( (string) self::wpdb()->prepare( 'TRUNCATE TABLE %i', self::wpdb()->prefix . $table ) );
+			}
+		}
+	}
+
+	/**
+	 * Changes only the plaintext credential column of a delivery.
+	 *
+	 * @param int      $delivery_id   Delivery ID.
+	 * @param int|null $credential_id New value.
+	 */
+	private static function set_credential( int $delivery_id, ?int $credential_id ): void {
+		$table = self::wpdb()->prefix . Schema::DELIVERIES;
+		if ( null === $credential_id ) {
+			self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET credential_id = NULL WHERE id = %d', $table, $delivery_id ) );
+
+			return;
+		}
+
+		self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET credential_id = %d WHERE id = %d', $table, $credential_id, $delivery_id ) );
+	}
+
+	/**
+	 * Asserts a delivery was blocked unsent with a code, its one attempt recorded as blocked.
+	 *
+	 * @param FakeTransport $transport Transport.
+	 * @param int           $id        Delivery ID.
+	 * @param string        $code      Expected code.
+	 */
+	private function assert_blocked( FakeTransport $transport, int $id, string $code ): void {
+		self::assertSame( array(), $transport->requests, 'Nothing reaches the transport.' );
+		self::assertSame( array( DeliveryRecord::BLOCKED, $code ), array( $this->reread( $id )->status, $this->reread( $id )->last_error_code ) );
+		self::assertSame( array( array( 1, AttemptOutcome::BLOCKED, null, $code ) ), self::attempts( $id ) );
+	}
+
+	public function test_a_delivery_switched_to_another_active_credential_is_never_sent(): void {
+		list( , $delivery ) = $this->queued_with_credential();
+		$other              = $this->credentials->create( 'Other token', CredentialType::BEARER, array(), array( 'token' => 'synthetic-other' ), 1 );
+		self::set_credential( $delivery->id, $other->id );
+		$transport = new FakeTransport();
+
+		$this->worker( $transport )->run( $delivery->id );
+
+		$this->assert_blocked( $transport, $delivery->id, 'webhook_craft_credential_mismatch' );
+	}
+
+	public function test_a_delivery_whose_credential_column_was_cleared_is_never_sent(): void {
+		list( , $delivery ) = $this->queued_with_credential();
+		self::set_credential( $delivery->id, null );
+		$transport = new FakeTransport();
+
+		$this->worker( $transport )->run( $delivery->id );
+
+		$this->assert_blocked( $transport, $delivery->id, 'webhook_craft_credential_mismatch' );
+	}
+
+	public function test_a_request_frozen_without_authentication_never_gains_a_credential(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$credential         = $this->credentials->create( 'Planted', CredentialType::BEARER, array(), array( 'token' => 'synthetic-planted' ), 1 );
+		self::set_credential( $delivery->id, $credential->id );
+		$transport = new FakeTransport();
+
+		$this->worker( $transport )->run( $delivery->id );
+
+		$this->assert_blocked( $transport, $delivery->id, 'webhook_craft_credential_mismatch' );
+	}
+
+	public function test_a_malformed_frozen_request_is_blocked_unsent(): void {
+		$changes = array(
+			'method'             => 'TRACE',
+			'timeout_seconds'    => 0,
+			'headers'            => array( array( 'X-Index', "a\r\nHost: example.org" ) ),
+			'idempotency_header' => '',
+		);
+
+		foreach ( $changes as $member => $value ) {
+			self::reset();
+			list( , $delivery ) = $this->queued( self::flow() );
+			$request            = json_decode( $this->deliveries->request( $delivery ), true );
+			self::assertIsArray( $request );
+			$request[ $member ] = $value;
+			$cipher             = $this->vault->encrypt( (string) wp_json_encode( $request ), DeliveryRepository::request_context( $delivery->uuid ) );
+			self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET request_cipher = %s WHERE id = %d', self::wpdb()->prefix . Schema::DELIVERIES, $cipher, $delivery->id ) );
+			$transport = new FakeTransport();
+
+			$this->worker( $transport )->run( $delivery->id );
+
+			$this->assert_blocked( $transport, $delivery->id, 'webhook_craft_request_unreadable' );
+		}
+	}
+
+	public function test_a_failed_claim_step_sends_nothing_and_keeps_nothing(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+
+		$steps = array(
+			'/^START TRANSACTION/'           => 'webhook_craft_database_error',
+			"/lease_token = '[0-9a-f]{64}'/" => 'webhook_craft_database_error',
+			'/^SELECT attempt_count/'        => 'webhook_craft_database_error',
+			'/^INSERT INTO .*attempts/'      => 'webhook_craft_database_error',
+			'/^COMMIT/'                      => 'webhook_craft_commit_uncertain',
+		);
+
+		foreach ( $steps as $pattern => $code ) {
+			foreach ( array( 'fails', 'reconnects' ) as $how ) {
+				$connection = $this->connection( 'fails' === $how ? array( $pattern ) : array() );
+				if ( 'reconnects' === $how ) {
+					// The session is replaced just before the step, and wpdb replays it there.
+					$connection->before = array( $pattern => array( $connection, 'reconnect' ) );
+				}
+				$transport = new FakeTransport();
+
+				self::assertSame( $code, self::code_of( fn () => $this->worker( $transport, 0, true, $connection )->run( $delivery->id ) ), $pattern . ' ' . $how );
+				self::assertSame( array(), $transport->requests, $pattern . ' ' . $how . ': no send before a confirmed claim.' );
+				self::assertSame( array( DeliveryRecord::QUEUED, 0 ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->attempt_count ), $pattern . ' ' . $how );
+				self::assertNull( self::value( Schema::DELIVERIES, 'lease_token', $delivery->id ), $pattern . ' ' . $how );
+				self::assertSame( array(), self::attempts( $delivery->id ), $pattern . ' ' . $how . ': no attempt row is kept.' );
+			}
+		}
+
+		$transport = new FakeTransport();
+		$this->worker( $transport )->run( $delivery->id );
+		self::assertCount( 1, $transport->requests, 'The delivery is still sent once the database recovers.' );
+	}
+
+	public function test_a_lost_final_write_is_never_resent(): void {
+		$steps = array(
+			'/^START TRANSACTION/' => 'webhook_craft_database_error',
+			'/lease_token = NULL/' => 'webhook_craft_database_error',
+			'/SET finished_at/'    => 'webhook_craft_database_error',
+			'/^COMMIT/'            => 'webhook_craft_commit_uncertain',
+		);
+
+		foreach ( $steps as $pattern => $code ) {
+			foreach ( array( 'fails', 'reconnects' ) as $how ) {
+				self::reset();
+				list( , $delivery ) = $this->queued( self::flow() );
+				$connection         = $this->connection();
+				$transport          = new FakeTransport();
+				// The claim commits; the write after the send is the one that goes wrong.
+				$transport->during = static function () use ( $connection, $pattern, $how ): void {
+					if ( 'fails' === $how ) {
+						$connection->fail = array( $pattern );
+
+						return;
+					}
+					$connection->before = array( $pattern => array( $connection, 'reconnect' ) );
+				};
+
+				self::assertSame( $code, self::code_of( fn () => $this->worker( $transport, 0, true, $connection )->run( $delivery->id ) ), $pattern . ' ' . $how );
+				self::assertCount( 1, $transport->requests, $pattern . ' ' . $how );
+
+				// Nothing of the outcome was kept: the claim stands, its attempt open.
+				$sending = $this->reread( $delivery->id );
+				self::assertSame( array( DeliveryRecord::SENDING, 1 ), array( $sending->status, $sending->attempt_count ), $pattern . ' ' . $how );
+				self::assertNull( self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT finished_at FROM %i WHERE delivery_id = %d', self::wpdb()->prefix . Schema::ATTEMPTS, $delivery->id ) ), $pattern . ' ' . $how );
+
+				// No later run resends it; the watchdog records it as unknown.
+				$this->worker( $transport, 60 )->run( $delivery->id );
+				self::assertSame( 1, self::queue( 121 )->expire_leases( 50 ), $pattern . ' ' . $how );
+				$this->worker( $transport, 3600 )->run( $delivery->id );
+				self::assertCount( 1, $transport->requests, $pattern . ' ' . $how . ': no automatic duplicate.' );
+				self::assertSame( DeliveryRecord::UNKNOWN, $this->reread( $delivery->id )->status, $pattern . ' ' . $how );
+				self::assertSame( array( array( 1, AttemptOutcome::LEASE_EXPIRED, null, 'webhook_craft_lease_expired' ) ), self::attempts( $delivery->id ), $pattern . ' ' . $how );
+			}
+		}
+	}
+
+	public function test_a_flow_disabled_after_the_claim_cancels_the_attempt_unsent(): void {
+		list( $flow_id, $delivery ) = $this->queued( self::flow() );
+		$connection                 = $this->connection();
+		// The flow is disabled while the claim's transaction is open, after the worker's first check.
+		$connection->before = array(
+			'/^INSERT INTO .*attempts/' => function () use ( $flow_id ): void {
+				$record = $this->flows->find( $flow_id );
+				self::assertNotNull( $record );
+				$this->lifecycle()->disable( $flow_id, $record->lock_version, 1 );
+			},
+		);
+
+		$transport = new FakeTransport();
+		$this->worker( $transport, 0, true, $connection )->run( $delivery->id );
+
+		self::assertSame( array(), $transport->requests );
+		self::assertSame( array( DeliveryRecord::CANCELLED, 'webhook_craft_flow_disabled' ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->last_error_code ) );
+		self::assertSame( array( array( 1, AttemptOutcome::CANCELLED, null, 'webhook_craft_flow_disabled' ) ), self::attempts( $delivery->id ) );
+	}
+
+	public function test_a_credential_revoked_after_the_claim_blocks_the_attempt_unsent(): void {
+		list( $credential_id, $delivery ) = $this->queued_with_credential();
+		$connection                       = $this->connection();
+		$connection->before               = array(
+			'/^INSERT INTO .*attempts/' => function () use ( $credential_id ): void {
+				$this->credentials->revoke( $credential_id );
+			},
+		);
+
+		$transport = new FakeTransport();
+		$this->worker( $transport, 0, true, $connection )->run( $delivery->id );
+
+		$this->assert_blocked( $transport, $delivery->id, 'webhook_craft_credential_unavailable' );
 	}
 }

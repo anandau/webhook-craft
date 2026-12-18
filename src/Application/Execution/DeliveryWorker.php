@@ -31,15 +31,19 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
  * 2. It is claimed: one worker wins, with a lease token and a new attempt row, committed
  *    before any network call.
  * 3. Just before sending, the flow, the endpoint policy and the credential are checked
- *    again, and the credential's current secret is read.
+ *    again, and the credential's current secret is read. The request is decoded strictly
+ *    (`FrozenRequest::decode`), and the delivery's credential must be the one, of the type,
+ *    the encrypted request was frozen with: a plaintext column changed to another credential
+ *    or to none blocks the delivery unsent.
  * 4. The transport sends the frozen bytes with the delivery and event IDs, the idempotency
  *    key when the receiver asserted support, and the authentication header.
  * 5. The result is classified and written under the lease token; a retry is scheduled after
  *    its due time is stored.
  *
- * A failure before the transport is reached is a request proven not sent. Once the
- * transport was called, only its result counts. If the final write fails, the lease expires
- * and the watchdog marks the delivery `unknown`.
+ * A decrypted request that fails strict decoding is blocked: it could never have been
+ * planned. Any other failure before the transport is reached is a request proven not sent,
+ * retried while attempts remain. Once the transport was called, only its result counts. If
+ * the final write fails, the lease expires and the watchdog marks the delivery `unknown`.
  */
 final class DeliveryWorker {
 
@@ -115,19 +119,31 @@ final class DeliveryWorker {
 			return;
 		}
 
-		$stored = null;
+		$stored  = null;
+		$request = null;
+		$outcome = null;
 		try {
-			$stored  = FrozenRequest::decode( $this->deliveries->request( $delivery ) );
-			$blocked = $this->blocked( $delivery, $stored, $credential );
-			if ( null !== $blocked ) {
-				$this->finish( $claim, $blocked );
-
-				return;
+			$json = $this->deliveries->request( $delivery );
+			try {
+				$stored = FrozenRequest::decode( $json );
+			} catch ( \RuntimeException $e ) {
+				// Decrypted but malformed: it could never have been planned, so it is never sent.
+				// Unlike an unreadable cipher (a missing key), retrying cannot help.
+				$outcome = new AttemptOutcome( DeliveryRecord::BLOCKED, AttemptOutcome::BLOCKED, null, self::code( $e ) );
 			}
 
-			$request = $this->outbound( $delivery, $stored, $credential );
+			if ( null !== $stored ) {
+				$outcome = $this->blocked( $delivery, $stored, $credential );
+				if ( null === $outcome ) {
+					$request = $this->outbound( $delivery, $stored, $credential );
+				}
+			}
 		} catch ( Throwable $e ) {
-			$this->finish( $claim, $this->classifier->classify( TransportResult::not_sent( self::code( $e ), 0 ), $delivery->retry_mode, null !== $stored && null !== $stored->idempotency_header, $claim->attempt_no, $delivery->max_attempts, $this->clock->now() ) );
+			$outcome = $this->classifier->classify( TransportResult::not_sent( self::code( $e ), 0 ), $delivery->retry_mode, null !== $stored && null !== $stored->idempotency_header, $claim->attempt_no, $delivery->max_attempts, $this->clock->now() );
+		}
+
+		if ( null !== $outcome || null === $stored || null === $request ) {
+			$this->finish( $claim, $outcome ?? new AttemptOutcome( DeliveryRecord::BLOCKED, AttemptOutcome::BLOCKED, null, 'webhook_craft_send_preparation_failed' ) );
 
 			return;
 		}
@@ -145,7 +161,8 @@ final class DeliveryWorker {
 
 	/**
 	 * Why a claimed delivery must not be sent after all, or null: its flow was disabled, its
-	 * destination no longer passes the endpoint policy, or its credential was revoked.
+	 * credential is not the one its request was frozen with, its destination no longer passes
+	 * the endpoint policy, or its credential was revoked.
 	 *
 	 * @param DeliveryRecord        $delivery   Delivery.
 	 * @param StoredRequest         $stored     Its request.
@@ -155,6 +172,13 @@ final class DeliveryWorker {
 	private function blocked( DeliveryRecord $delivery, StoredRequest $stored, ?CredentialRecord $credential ): ?AttemptOutcome {
 		if ( ! $this->flow_enabled( $delivery ) ) {
 			return new AttemptOutcome( DeliveryRecord::CANCELLED, AttemptOutcome::CANCELLED, null, 'webhook_craft_flow_disabled' );
+		}
+
+		// The plaintext credential column must name the credential the encrypted request was
+		// frozen with, of the frozen type; a request frozen without authentication has none.
+		$type = null === $credential ? 'none' : $credential->type->value;
+		if ( $stored->credential_id !== $delivery->credential_id || $stored->authentication !== $type ) {
+			return new AttemptOutcome( DeliveryRecord::BLOCKED, AttemptOutcome::BLOCKED, null, 'webhook_craft_credential_mismatch' );
 		}
 
 		$violation = UrlPolicy::violation( $stored->url );
@@ -179,7 +203,8 @@ final class DeliveryWorker {
 	 * @param DeliveryRecord        $delivery   Delivery.
 	 * @param StoredRequest         $stored     Its request.
 	 * @param CredentialRecord|null $credential Its credential.
-	 * @throws Throwable When the secret cannot be read.
+	 * @throws \RuntimeException When an added header repeats another one, or the secret
+	 *                           cannot be read.
 	 */
 	private function outbound( DeliveryRecord $delivery, StoredRequest $stored, ?CredentialRecord $credential ): OutboundRequest {
 		$headers = $stored->headers;
@@ -195,6 +220,13 @@ final class DeliveryWorker {
 
 		if ( null !== $credential ) {
 			$headers[] = AuthenticationHeader::for( $credential, $this->credentials->secret( $credential ) );
+		}
+
+		// The stored headers passed the header policy; the headers added here must not repeat
+		// one of them, nor each other (an API-key header named like a stored header).
+		$names = array_map( static fn ( array $header ): string => strtolower( $header[0] ), $headers );
+		if ( count( $names ) !== count( array_unique( $names ) ) ) {
+			throw new \RuntimeException( 'webhook_craft_header_duplicate' );
 		}
 
 		return new OutboundRequest( $stored->method, $stored->url, $headers, $stored->body, $stored->timeout_seconds );

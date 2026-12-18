@@ -1,6 +1,6 @@
 # ADR-0017: Queue, worker, retry and watchdog (checkpoint 2C)
 
-- Status: **Proposed** (to be decided at the first 2C review, decision request D25). It records D22 (2C/2D split), D23 (send gate) and D24 (Action Scheduler as a Composer package).
+- Status: **Accepted with corrections** (product-owner decision D25: B, 2026-12-18, PR #22). It was proposed in the 2C pull request and records D22 (2C/2D split), D23 (send gate) and D24 (Action Scheduler as a Composer package). The corrections for Codex review findings F1–F6 (review of `860aa7a`) are folded into sections 2, 4 and 8: the delivery's credential is bound to the encrypted request (F1); decoding checks the request policy again (F2); deactivation cancels the plugin's own actions (F3); rotation failures are recorded in health (F4); the queue transactions are tested under database failure (F5); and a completed rotation stays stopped (F6).
 - Date: 2026-12-18
 - Relates to: ARCHITECTURE.md §10, §11, §11.2 steps 3–6, §11.3 and §17.2; ADR-0004 (outbox and retry), ADR-0015 (storage and vault), ADR-0016 (frozen request and outbox); `docs/PHASE_2_PLAN.md` checkpoints 2C and 2D.
 
@@ -53,6 +53,7 @@ Sending to a real endpoint needs more than a worker. It needs a WordPress transp
   - uses only the stable `as_*` functions: single, recurring, next, has and unschedule-all;
   - never uses the `unique` option, whose meaning changed in 4.0;
   - schedules only after `action_scheduler_init`. Before that, or on any error, scheduling returns false and nothing throws.
+- **Deactivation** cancels every pending action in group `webhook_craft`, and only those, so none runs while the plugin is inactive even if another plugin keeps Action Scheduler running. Data, including waiting deliveries, is kept; after reactivation the watchdog schedules due deliveries again. A failure is recorded in health as `webhook_craft_unschedule_failed`.
 - **Jobs carry no data.** A delivery job's only argument is the numeric delivery ID. It never carries a payload, URL, credential or personal data. All jobs are in group `webhook_craft`.
 - **Hooks.** `webhook_craft_deliver` (one attempt), `webhook_craft_watchdog` (every 300 s) and `webhook_craft_vault_reseal` (every 300 s while rotating).
 - **Scheduling is a hint.** The outbox row is the source of truth.
@@ -88,12 +89,19 @@ For one delivery ID:
 
 1. **Checks before the claim.** The delivery must be `queued` or `retry_wait`, and the send gate must allow sending (D23). If the gate is closed, the delivery stays as it is and no attempt is recorded. The flow must be enabled and not deleted, otherwise `cancelled`. The credential must be active, otherwise `blocked`.
 2. **Claim.** If the claim is lost, or the delivery is not yet due, the worker returns.
-3. **Read and recheck.** The worker decrypts and decodes the frozen request. Decoding is strict: a malformed request is refused, never guessed at. It then checks again that:
+3. **Read and recheck.** The worker decrypts and decodes the frozen request. Decoding is strict, and checks the request policy again:
+   - every member is present, nullable ones included, with no others; only `idempotency_header` may be missing, in requests frozen in 2B;
+   - the method, authentication type and timeout (1–30 s) are ones a flow may use, and a credential ID is present exactly when authentication is not `none`;
+   - the headers are a list of exact name and value pairs that pass the header policy, with the idempotency header reserved and no `Content-Type` among them; the idempotency header name passes the name policy;
+   - a body and its content type are both present or both absent, never for GET, and the body is at most 512 KiB.
+
+   A request that decrypts but fails decoding is `blocked` with `webhook_craft_request_unreadable`: it could never have been planned, so retrying cannot help. The worker then checks again that:
    - the flow is enabled;
+   - the delivery's credential column names the credential the encrypted request was frozen with, of the frozen authentication type, and none when it was frozen without authentication. Otherwise the delivery is `blocked` with `webhook_craft_credential_mismatch`: a plaintext column changed to another credential, or cleared, never chooses which secret is sent;
    - the stored URL passes the static endpoint policy;
    - the credential is active.
 
-   The credential's current secret is read only now, so a rotated secret applies to queued retries. A failure here is a request proven not sent.
+   The credential's current secret is read only now, so a rotated secret applies to queued retries. Any other failure here, such as an unreadable cipher, is a request proven not sent.
 4. **Build the request.** The frozen method, URL, body bytes and timeout are sent with these headers:
    - the stored headers, then the content type;
    - `X-Webhook-Craft-Delivery-Id` and `X-Webhook-Craft-Event-Id`;
@@ -103,8 +111,10 @@ For one delivery ID:
      - Basic over `username:password` for a basic credential;
      - the configured header for an API-key credential.
 
-   Retries send identical bytes, even after the flow is edited or republished.
+   No added header may repeat another header's name; if it does, the request is not sent. Retries send identical bytes, even after the flow is edited or republished.
 5. **Send and record.** The worker calls the transport, classifies the result and writes it under the lease. For `retry_wait`, it then schedules the next attempt at the stored due time. Once the transport was called, only its result counts. If the final write fails, the lease expires and the watchdog marks the delivery `unknown`.
+
+Integration tests cover each step of the claim and the final write failing, or running on a replaced database session: a failed claim sends nothing and keeps nothing, and a lost final write leaves the claim in place until the watchdog records `unknown`, with no automatic resend. They also cover a flow disabled and a credential revoked between the claim and the send.
 
 The dispatcher now freezes the receiver-idempotency header name with the request. Requests frozen in 2B have no such member and read as no header.
 
@@ -143,12 +153,15 @@ A failure is recorded in health and never thrown.
 
 ### 8. Background re-encryption (D13)
 
-- **When it runs.** Only while both the current and the previous key are configured and ready.
+- **When it runs.** Only while both the current and a distinct previous key are configured and ready, and that key pair's rotation has not completed.
   - On admin and cron requests, after `action_scheduler_init`, the plugin makes sure the recurring job exists.
   - Without a ready previous key, the job removes itself.
 - **What each run does.** It reseals one batch of up to 100 records per column, resuming from a cursor kept in a non-autoloaded option.
-- **When it stops.** When a scan completes with nothing pending, the job removes itself and its cursor. The previous key can then be retired.
-- **Failures.** They are recorded in health with a stable code.
+- **When it stops.** When a scan completes with nothing pending, the job records the key pair as done (option `webhook_craft_reseal_complete`, holding the two public key IDs) and removes itself and its cursor. The previous key can then be retired. A pair recorded as done is not scheduled again. A new key pair starts a new rotation, and so does the same pair configured again after the previous key was removed.
+- **Failures.** They are recorded in health with a stable code and no record content:
+  - `webhook_craft_reseal_record_failed` when a batch had records it could not reseal. They stay pending, the rotation is not marked done, and the next scan retries them;
+  - `webhook_craft_schedule_failed` and `webhook_craft_unschedule_failed` when the job could not be scheduled or removed;
+  - the error's own code when a batch fails.
 
 ## Consequences
 

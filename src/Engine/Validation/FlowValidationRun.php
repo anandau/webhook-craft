@@ -49,9 +49,7 @@ final class FlowValidationRun {
 
 	private const MISSING_POLICIES      = array( 'error', 'null', 'omit', 'default' );
 	private const FLOW_MISSING_POLICIES = array( 'error', 'null' );
-	private const METHODS               = array( 'POST', 'PUT', 'PATCH', 'DELETE', 'GET' );
 	private const BODY_FORMATS          = array( 'json', 'form', 'text', 'none' );
-	private const AUTHENTICATION_TYPES  = array( 'none', 'bearer', 'basic', 'api_key_header' );
 	private const RETRY_MODES           = array( 'safe_only', 'at_least_once' );
 	private const CONDITION_MODES       = array( 'all', 'any' );
 
@@ -901,7 +899,7 @@ final class FlowValidationRun {
 			}
 		}
 
-		$method = isset( $members['method'] ) ? $this->enum_value( $members['method'], $path->with( 'method' ), self::METHODS ) : null;
+		$method = isset( $members['method'] ) ? $this->enum_value( $members['method'], $path->with( 'method' ), FlowSchema::METHODS ) : null;
 		$body   = isset( $members['body_format'] ) ? $this->enum_value( $members['body_format'], $path->with( 'body_format' ), self::BODY_FORMATS ) : null;
 
 		if ( 'GET' === $method && null !== $body && 'none' !== $body ) {
@@ -1019,7 +1017,7 @@ final class FlowValidationRun {
 			return;
 		}
 
-		$type = $this->enum_value( $type_value, $path->with( 'type' ), self::AUTHENTICATION_TYPES );
+		$type = $this->enum_value( $type_value, $path->with( 'type' ), FlowSchema::AUTHENTICATION_TYPES );
 		if ( null === $type ) {
 			return;
 		}

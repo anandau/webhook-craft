@@ -9,7 +9,10 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Application\Execution;
 
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
+use WPVibes\WebhookCraft\Engine\Request\HeaderPolicy;
 use WPVibes\WebhookCraft\Engine\Request\RequestPlan;
+use WPVibes\WebhookCraft\Engine\Request\RequestPlanner;
 
 /**
  * The stored form of a planned request (ADR-0016): a JSON document, encrypted by the
@@ -61,45 +64,118 @@ final class FrozenRequest {
 	}
 
 	/**
-	 * Decodes a stored request.
+	 * Members every version 1 request has. `idempotency_header` is the only optional one.
+	 */
+	private const MEMBERS = array( 'v', 'method', 'url', 'headers', 'content_type', 'body_base64', 'timeout_seconds', 'authentication', 'credential_id' );
+
+	/**
+	 * Decodes a stored request and checks it against the request policy again, so a request
+	 * that could never have been planned is not sent (ADR-0017 §4).
+	 *
+	 * - Every member is present, nullable ones included, and there are no others; only
+	 *   `idempotency_header` may be missing, in requests frozen in checkpoint 2B.
+	 * - The method, authentication type and timeout are ones a flow may use; a credential is
+	 *   referenced exactly when authentication is not `none`.
+	 * - Headers are a list of name and value pairs that pass the header policy, with the
+	 *   idempotency header reserved and no `Content-Type` among them; the idempotency header
+	 *   name passes the name policy.
+	 * - A body and its content type are both present or both absent, never for GET, and the
+	 *   body is within the size limit.
+	 *
+	 * The URL is checked by the worker, which blocks a delivery whose destination no longer
+	 * passes the endpoint policy.
 	 *
 	 * @param string $json Decrypted request.
 	 * @throws \RuntimeException When it is not a well-formed version 1 request.
 	 */
 	public static function decode( string $json ): StoredRequest {
 		$data = json_decode( $json, true, 8 );
-		if ( ! is_array( $data ) || self::VERSION !== ( $data['v'] ?? null ) ) {
-			throw new \RuntimeException( 'webhook_craft_request_unreadable' );
+		if ( ! is_array( $data ) || array_is_list( $data ) ) {
+			self::reject();
 		}
 
-		$headers = array();
-		foreach ( is_array( $data['headers'] ?? null ) ? $data['headers'] : array( null ) as $header ) {
-			if ( ! is_array( $header ) || ! isset( $header[0], $header[1] ) || ! is_string( $header[0] ) || ! is_string( $header[1] ) ) {
-				throw new \RuntimeException( 'webhook_craft_request_unreadable' );
-			}
-			$headers[] = array( $header[0], $header[1] );
+		$keys = array_keys( $data );
+		if ( array() !== array_diff( self::MEMBERS, $keys ) || array() !== array_diff( $keys, self::MEMBERS, array( 'idempotency_header' ) ) || self::VERSION !== $data['v'] ) {
+			self::reject();
+		}
+
+		$method         = $data['method'];
+		$url            = $data['url'];
+		$timeout        = $data['timeout_seconds'];
+		$authentication = $data['authentication'];
+		$credential     = $data['credential_id'];
+		$content_type   = $data['content_type'];
+		$encoded_body   = $data['body_base64'];
+		$idempotency    = $data['idempotency_header'] ?? null;
+
+		if (
+			! is_string( $method ) || ! in_array( $method, FlowSchema::METHODS, true )
+			|| ! is_string( $url ) || '' === $url || strlen( $url ) > RequestPlanner::MAX_URL_BYTES
+			|| ! is_int( $timeout ) || $timeout < FlowSchema::MIN_TIMEOUT_SECONDS || $timeout > FlowSchema::MAX_TIMEOUT_SECONDS
+			|| ! is_string( $authentication ) || ! in_array( $authentication, FlowSchema::AUTHENTICATION_TYPES, true )
+			|| ( 'none' === $authentication ? null !== $credential : ! is_int( $credential ) || $credential < 1 )
+			|| ( null !== $idempotency && ( ! is_string( $idempotency ) || null !== HeaderPolicy::name_violation( $idempotency ) ) )
+			|| ( null !== $content_type && ( ! is_string( $content_type ) || null !== HeaderPolicy::violation( array( array( 'Content-Type', $content_type ) ), 'text' ) ) )
+			|| ( null !== $encoded_body && ! is_string( $encoded_body ) )
+			|| ( null === $content_type ) !== ( null === $encoded_body )
+			|| ( 'GET' === $method && null !== $encoded_body )
+		) {
+			self::reject();
 		}
 
 		$body = null;
-		if ( is_string( $data['body_base64'] ?? null ) ) {
+		if ( is_string( $encoded_body ) ) {
 			try {
-				$body = sodium_base642bin( $data['body_base64'], SODIUM_BASE64_VARIANT_ORIGINAL );
+				$body = sodium_base642bin( $encoded_body, SODIUM_BASE64_VARIANT_ORIGINAL );
 			} catch ( \SodiumException ) {
-				throw new \RuntimeException( 'webhook_craft_request_unreadable' );
+				self::reject();
+			}
+
+			if ( strlen( $body ) > FlowSchema::MAX_BODY_BYTES ) {
+				self::reject();
 			}
 		}
 
-		$credential  = $data['credential_id'] ?? null;
-		$idempotency = $data['idempotency_header'] ?? null;
-		if (
-			! is_string( $data['method'] ?? null ) || ! is_string( $data['url'] ?? null ) || ! is_int( $data['timeout_seconds'] ?? null )
-			|| ! is_string( $data['authentication'] ?? null ) || ( null !== $credential && ! is_int( $credential ) )
-			|| ( null !== $idempotency && ! is_string( $idempotency ) ) || ( null !== ( $data['content_type'] ?? null ) && ! is_string( $data['content_type'] ) )
-			|| ( null !== ( $data['body_base64'] ?? null ) && null === $body )
-		) {
-			throw new \RuntimeException( 'webhook_craft_request_unreadable' );
+		return new StoredRequest( $method, $url, self::headers( $data['headers'], $idempotency ), $content_type, $body, $timeout, $authentication, $credential, $idempotency );
+	}
+
+	/**
+	 * The static headers: a list of at most the header limit of exact name and value pairs
+	 * that pass the header policy.
+	 *
+	 * @param mixed       $headers     Stored headers.
+	 * @param string|null $idempotency Receiver-idempotency header, reserved.
+	 * @return list<array{string,string}>
+	 * @throws \RuntimeException When they do not.
+	 */
+	private static function headers( mixed $headers, ?string $idempotency ): array {
+		if ( ! is_array( $headers ) || ! array_is_list( $headers ) || count( $headers ) > FlowSchema::MAX_HEADERS ) {
+			self::reject();
 		}
 
-		return new StoredRequest( $data['method'], $data['url'], $headers, $data['content_type'] ?? null, $body, $data['timeout_seconds'], $data['authentication'], $credential, $idempotency );
+		$pairs = array();
+		foreach ( $headers as $header ) {
+			if ( ! is_array( $header ) || ! array_is_list( $header ) || 2 !== count( $header ) || ! is_string( $header[0] ) || ! is_string( $header[1] ) ) {
+				self::reject();
+			}
+			$pairs[] = array( $header[0], $header[1] );
+		}
+
+		// A JSON body format allows no Content-Type among the static headers: the planner
+		// moved it to the request's content type.
+		if ( null !== HeaderPolicy::violation( $pairs, 'json', null === $idempotency ? array() : array( $idempotency ) ) ) {
+			self::reject();
+		}
+
+		return $pairs;
+	}
+
+	/**
+	 * Rejects a stored request.
+	 *
+	 * @throws \RuntimeException Always.
+	 */
+	private static function reject(): never {
+		throw new \RuntimeException( 'webhook_craft_request_unreadable' );
 	}
 }

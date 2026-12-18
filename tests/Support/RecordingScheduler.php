@@ -72,8 +72,10 @@ final class RecordingScheduler implements SchedulerInterface {
 	 * @param string $hook Hook.
 	 */
 	public function cancel_recurring( string $hook ): bool {
-		unset( $this->recurring[ $hook ] );
+		if ( $this->works ) {
+			unset( $this->recurring[ $hook ] );
+		}
 
-		return true;
+		return $this->works;
 	}
 }

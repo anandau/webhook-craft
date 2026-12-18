@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace WPVibes\WebhookCraft\Bootstrap;
 
 use WPVibes\WebhookCraft\Admin\Capabilities;
+use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
+use WPVibes\WebhookCraft\Infrastructure\Queue\ActionSchedulerQueue;
 
 /**
  * Plugin lifecycle (ARCHITECTURE.md §15).
@@ -17,8 +19,9 @@ use WPVibes\WebhookCraft\Admin\Capabilities;
  * Activation grants the custom capabilities to administrators on the current site and
  * applies the schema migrations. A failed migration does not block activation: the health
  * screen reports it, and persistence and delivery stay off until the schema is current.
- * There are no scheduled actions, sample flows or sends yet. Network activation is refused
- * until per-site migration and queue tests exist (§2).
+ * Deactivation cancels the plugin's own scheduled actions. There are no sample flows or
+ * sends yet. Network activation is refused until per-site migration and queue tests exist
+ * (§2).
  */
 final class Lifecycle {
 
@@ -41,10 +44,14 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Deactivation handler. Preserves all data, including granted capabilities. Later phases
-	 * unschedule only the plugin's own actions here.
+	 * Deactivation handler. Cancels the plugin's own pending background actions (group
+	 * `webhook_craft`), so none runs while the plugin is inactive, even when another plugin
+	 * keeps Action Scheduler running. Preserves all data, including granted capabilities and
+	 * waiting deliveries, whose attempts the watchdog schedules again after reactivation.
 	 */
 	public static function deactivate(): void {
-		// Nothing to stop yet: Phase 0 schedules no work.
+		if ( ! ( new ActionSchedulerQueue() )->cancel_all() ) {
+			( new DispatchHealth() )->record( 'webhook_craft_unschedule_failed' );
+		}
 	}
 }

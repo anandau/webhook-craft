@@ -46,6 +46,13 @@ final class MasterKeyring {
 	private ?string $current_id = null;
 
 	/**
+	 * Previous key ID, when the previous key is ready.
+	 *
+	 * @var string|null
+	 */
+	private ?string $previous_id = null;
+
+	/**
 	 * Status of the current key.
 	 *
 	 * @var string
@@ -74,7 +81,7 @@ final class MasterKeyring {
 		}
 
 		if ( MasterKeyReadiness::READY === $this->previous_status && null !== $previous ) {
-			$this->add( $previous );
+			$this->previous_id = $this->add( $previous );
 		}
 	}
 
@@ -111,6 +118,13 @@ final class MasterKeyring {
 	 */
 	public function current_id(): ?string {
 		return $this->current_id;
+	}
+
+	/**
+	 * ID of the previous key, or null when it is not ready. Public, like every key ID.
+	 */
+	public function previous_id(): ?string {
+		return $this->previous_id;
 	}
 
 	/**
