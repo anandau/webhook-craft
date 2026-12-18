@@ -22,6 +22,7 @@ use WPVibes\WebhookCraft\Domain\Event\EntityReference;
 use WPVibes\WebhookCraft\Domain\Event\EventEnvelope;
 use WPVibes\WebhookCraft\Domain\Event\SampleReference;
 use WPVibes\WebhookCraft\Domain\Registry\TriggerDefinition;
+use WPVibes\WebhookCraft\Integrations\WordPress\Samples\PostSamples;
 
 /**
  * `wp.post.published` (ARCHITECTURE.md §6.1, example B).
@@ -148,12 +149,36 @@ final class PostPublished implements TriggerInterface, EventFilterInterface {
 	}
 
 	/**
-	 * A sample event for a published post, for previews.
+	 * A sample event for previews: a synthetic post, or an existing published post. A synthetic
+	 * sample's post fields come from `PostSamples`, through a catalog built for it.
 	 *
-	 * @param SampleReference $reference A post record.
-	 * @throws InvalidArgumentException When the reference is not an existing published post.
+	 * @param SampleReference $reference A synthetic sample or a post record.
+	 * @throws InvalidArgumentException When the sample is unknown, or the record is not an
+	 *                                  existing published post.
 	 */
 	public function sample( SampleReference $reference ): EventEnvelope {
+		if ( null !== $reference->fixture_id ) {
+			$fields = PostSamples::fields( $reference->fixture_id );
+			if ( null === $fields ) {
+				throw new InvalidArgumentException( 'webhook_craft_sample_unavailable' );
+			}
+
+			return new EventEnvelope(
+				wp_generate_uuid4(),
+				self::ID,
+				$this->clock->now()->setTimezone( new DateTimeZone( 'UTC' ) ),
+				array( new EntityReference( 'post', PostSamples::POST_ID ) ),
+				array(
+					'old_status' => DataValue::string( 'draft' ),
+					'new_status' => DataValue::string( 'publish' ),
+					'post_type'  => $fields['post.type'],
+				),
+				null,
+				null,
+				true
+			);
+		}
+
 		$post = null === $reference->record || 'post' !== $reference->record->type ? null : get_post( $reference->record->id );
 		if ( ! $post instanceof WP_Post || 'publish' !== $post->post_status ) {
 			throw new InvalidArgumentException( 'webhook_craft_sample_unavailable' );

@@ -45,7 +45,7 @@ final class EngineCatalog {
 	 */
 	public function __construct(
 		private readonly Registry $triggers,
-		Registry $providers,
+		private readonly Registry $providers,
 		private readonly Registry $transformers,
 		private readonly Registry $operators
 	) {
@@ -67,6 +67,21 @@ final class EngineCatalog {
 		}
 
 		$this->fields = new FieldCatalog( $providers );
+	}
+
+	/**
+	 * Every definition, for clients that build flows (ARCHITECTURE.md §13 `GET /catalog`,
+	 * §21.1). Each list is sorted by stable ID.
+	 *
+	 * @return array{triggers: list<array<string, mixed>>, providers: list<array<string, mixed>>, transformers: list<array<string, mixed>>, operators: list<array<string, mixed>>}
+	 */
+	public function to_array(): array {
+		return array(
+			'triggers'     => $this->triggers->catalog(),
+			'providers'    => $this->providers->catalog(),
+			'transformers' => $this->transformers->catalog(),
+			'operators'    => $this->operators->catalog(),
+		);
 	}
 
 	/**
