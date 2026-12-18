@@ -21,19 +21,22 @@ namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
  * - Each migration is applied once, in order, and recorded in `webhook_craft_db_version`
  *   only after it succeeds. A migration's statements are dbDelta-compatible, so re-running an
  *   interrupted step is safe.
- * - Checkpoint 2A adds the flow, revision and credential tables. The delivery and attempt
- *   tables are added by later migrations with the code that uses them.
+ * - Version 1 (checkpoint 2A) adds the flow, revision and credential tables; version 2
+ *   (checkpoint 2B) the delivery table. The attempt table comes with the worker (2C).
+ * - No migration yet changes a table after creating it, so expected() is checked for every
+ *   table from the version that creates it. A migration that alters a table must change that.
  */
 final class Schema {
 
 	public const FLOWS       = 'webhook_craft_flows';
 	public const REVISIONS   = 'webhook_craft_flow_revisions';
+	public const DELIVERIES  = 'webhook_craft_deliveries';
 	public const CREDENTIALS = 'webhook_craft_credentials';
 
 	/**
 	 * The schema version this code needs.
 	 */
-	public const VERSION = 1;
+	public const VERSION = 2;
 
 	/**
 	 * Tables that must exist once each version is applied.
@@ -43,6 +46,7 @@ final class Schema {
 	public static function tables_by_version(): array {
 		return array(
 			1 => array( self::FLOWS, self::REVISIONS, self::CREDENTIALS ),
+			2 => array( self::DELIVERIES ),
 		);
 	}
 
@@ -123,6 +127,51 @@ final class Schema {
 					'uuid'    => self::index( true, 'uuid' ),
 				),
 			),
+			self::DELIVERIES  => array(
+				'columns' => array(
+					'id'                 => $id,
+					'uuid'               => $uuid,
+					'flow_id'            => $bigint,
+					'revision_id'        => $bigint,
+					'event_uuid'         => $uuid,
+					'trigger_id'         => self::column( 'varchar', 100 ),
+					'source_type'        => self::column( 'varchar', 32, 'null' ),
+					'source_id'          => self::column( 'bigint', null, 'unsigned', 'null' ),
+					'data_subject_ref'   => self::column( 'char', 64, 'null' ),
+					'is_test'            => self::column( 'tinyint', null, 'unsigned' ),
+					'dedupe_hash'        => self::column( 'char', 64 ),
+					'parent_delivery_id' => self::column( 'bigint', null, 'unsigned', 'null' ),
+					'replay_mode'        => self::column( 'varchar', 16, 'null' ),
+					'status'             => self::column( 'varchar', 32 ),
+					'request_cipher'     => self::column( 'longtext', null, 'null' ),
+					'credential_id'      => self::column( 'bigint', null, 'unsigned', 'null' ),
+					'idempotency_key'    => self::column( 'char', 64 ),
+					'retry_mode'         => self::column( 'varchar', 16 ),
+					'attempt_count'      => self::column( 'smallint', null, 'unsigned' ),
+					'max_attempts'       => self::column( 'tinyint', null, 'unsigned' ),
+					'next_attempt_at'    => self::column( 'datetime', null, 'null' ),
+					'lease_token'        => self::column( 'char', 64, 'null' ),
+					'lease_until'        => self::column( 'datetime', null, 'null' ),
+					'last_http_status'   => self::column( 'smallint', null, 'unsigned', 'null' ),
+					'last_error_code'    => self::column( 'varchar', 100, 'null' ),
+					'created_at'         => $datetime,
+					'updated_at'         => $datetime,
+					'terminal_at'        => self::column( 'datetime', null, 'null' ),
+					'expires_at'         => self::column( 'datetime', null, 'null' ),
+				),
+				'binary'  => array( 'request_cipher' ),
+				'indexes' => array(
+					'PRIMARY'      => self::index( true, 'id' ),
+					'uuid'         => self::index( true, 'uuid' ),
+					'dedupe_hash'  => self::index( true, 'dedupe_hash' ),
+					'status_next'  => self::index( false, 'status', 'next_attempt_at' ),
+					'status_lease' => self::index( false, 'status', 'lease_until' ),
+					'flow_created' => self::index( false, 'flow_id', 'created_at', 'id' ),
+					'terminal'     => self::index( false, 'terminal_at', 'id' ),
+					'source'       => self::index( false, 'source_type', 'source_id' ),
+					'data_subject' => self::index( false, 'data_subject_ref' ),
+				),
+			),
 		);
 	}
 
@@ -167,6 +216,53 @@ final class Schema {
 	 * @return list<string>
 	 */
 	public static function migration( int $version, string $prefix, string $charset_collate ): array {
+		if ( 2 === $version ) {
+			$deliveries = $prefix . self::DELIVERIES;
+
+			return array(
+				"CREATE TABLE {$deliveries} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  uuid char(36) NOT NULL,
+  flow_id bigint(20) unsigned NOT NULL,
+  revision_id bigint(20) unsigned NOT NULL,
+  event_uuid char(36) NOT NULL,
+  trigger_id varchar(100) NOT NULL,
+  source_type varchar(32) DEFAULT NULL,
+  source_id bigint(20) unsigned DEFAULT NULL,
+  data_subject_ref char(64) DEFAULT NULL,
+  is_test tinyint(1) unsigned NOT NULL DEFAULT 0,
+  dedupe_hash char(64) NOT NULL,
+  parent_delivery_id bigint(20) unsigned DEFAULT NULL,
+  replay_mode varchar(16) DEFAULT NULL,
+  status varchar(32) NOT NULL,
+  request_cipher longtext CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  credential_id bigint(20) unsigned DEFAULT NULL,
+  idempotency_key char(64) NOT NULL,
+  retry_mode varchar(16) NOT NULL,
+  attempt_count smallint(5) unsigned NOT NULL DEFAULT 0,
+  max_attempts tinyint(3) unsigned NOT NULL,
+  next_attempt_at datetime DEFAULT NULL,
+  lease_token char(64) DEFAULT NULL,
+  lease_until datetime DEFAULT NULL,
+  last_http_status smallint(5) unsigned DEFAULT NULL,
+  last_error_code varchar(100) DEFAULT NULL,
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  terminal_at datetime DEFAULT NULL,
+  expires_at datetime DEFAULT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY uuid (uuid),
+  UNIQUE KEY dedupe_hash (dedupe_hash),
+  KEY status_next (status,next_attempt_at),
+  KEY status_lease (status,lease_until),
+  KEY flow_created (flow_id,created_at,id),
+  KEY terminal (terminal_at,id),
+  KEY source (source_type,source_id),
+  KEY data_subject (data_subject_ref)
+) ENGINE=InnoDB {$charset_collate};",
+			);
+		}
+
 		if ( 1 !== $version ) {
 			return array();
 		}

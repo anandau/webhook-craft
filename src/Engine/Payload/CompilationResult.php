@@ -27,12 +27,15 @@ final class CompilationResult {
 	 *
 	 * @param bool           $matched     Whether the conditions matched.
 	 * @param DataValue|null $payload     Payload when matched.
-	 * @param Sensitivity    $sensitivity Highest sensitivity of the payload's data.
+	 * @param Sensitivity    $sensitivity Highest sensitivity of the payload's and query's data.
+	 * @param array          $query       Query parameters: key and value, in order.
+	 * @phpstan-param list<array{string, DataValue}> $query
 	 */
 	private function __construct(
 		public readonly bool $matched,
 		private readonly ?DataValue $payload,
-		public readonly Sensitivity $sensitivity
+		public readonly Sensitivity $sensitivity,
+		private readonly array $query = array()
 	) {
 	}
 
@@ -47,10 +50,21 @@ final class CompilationResult {
 	 * Conditions matched and the payload was compiled.
 	 *
 	 * @param DataValue   $payload     Payload; never missing.
-	 * @param Sensitivity $sensitivity Highest sensitivity of its data.
+	 * @param Sensitivity $sensitivity Highest sensitivity of its data and of the query's.
+	 * @param array       $query       Query parameters: key and evaluated value, in order.
+	 * @phpstan-param list<array{string, DataValue}> $query
 	 */
-	public static function matched( DataValue $payload, Sensitivity $sensitivity ): self {
-		return new self( true, $payload, $sensitivity );
+	public static function matched( DataValue $payload, Sensitivity $sensitivity, array $query = array() ): self {
+		return new self( true, $payload, $sensitivity, $query );
+	}
+
+	/**
+	 * The evaluated query parameters; empty when the conditions did not match.
+	 *
+	 * @return list<array{string, DataValue}>
+	 */
+	public function query(): array {
+		return $this->query;
 	}
 
 	/**

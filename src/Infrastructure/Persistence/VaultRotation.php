@@ -147,6 +147,7 @@ final class VaultRotation {
 			match ( $name ) {
 				'flow_drafts'          => $wpdb->get_row( $wpdb->prepare( 'SELECT uuid, draft_cipher AS cipher FROM %i WHERE id = %d', $wpdb->prefix . Schema::FLOWS, $record_id ), ARRAY_A ),
 				'revision_definitions' => $wpdb->get_row( $wpdb->prepare( 'SELECT f.uuid, r.revision_no, r.definition_cipher AS cipher FROM %i r INNER JOIN %i f ON f.id = r.flow_id WHERE r.id = %d', $wpdb->prefix . Schema::REVISIONS, $wpdb->prefix . Schema::FLOWS, $record_id ), ARRAY_A ),
+				'delivery_requests'    => $wpdb->get_row( $wpdb->prepare( 'SELECT uuid, request_cipher AS cipher FROM %i WHERE id = %d', $wpdb->prefix . Schema::DELIVERIES, $record_id ), ARRAY_A ),
 				default                => $wpdb->get_row( $wpdb->prepare( 'SELECT uuid, secret_cipher AS cipher FROM %i WHERE id = %d', $wpdb->prefix . Schema::CREDENTIALS, $record_id ), ARRAY_A ),
 			}
 		);
@@ -159,6 +160,7 @@ final class VaultRotation {
 		$context = match ( $name ) {
 			'flow_drafts'          => 'flow:' . $row['uuid'] . ':draft',
 			'revision_definitions' => FlowRepository::revision_context( (string) $row['uuid'], (int) $row['revision_no'] ),
+			'delivery_requests'    => DeliveryRepository::request_context( (string) $row['uuid'] ),
 			default                => CredentialRepository::context( (string) $row['uuid'] ),
 		};
 
@@ -173,6 +175,7 @@ final class VaultRotation {
 			match ( $name ) {
 				'flow_drafts'          => $wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET draft_cipher = %s WHERE id = %d AND draft_cipher = %s', $wpdb->prefix . Schema::FLOWS, $resealed, $record_id, $row['cipher'] ) ),
 				'revision_definitions' => $wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET definition_cipher = %s WHERE id = %d AND definition_cipher = %s', $wpdb->prefix . Schema::REVISIONS, $resealed, $record_id, $row['cipher'] ) ),
+				'delivery_requests'    => $wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET request_cipher = %s WHERE id = %d AND request_cipher = %s', $wpdb->prefix . Schema::DELIVERIES, $resealed, $record_id, $row['cipher'] ) ),
 				default                => $wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET secret_cipher = %s, key_version = %s WHERE id = %d AND secret_cipher = %s', $wpdb->prefix . Schema::CREDENTIALS, $resealed, (string) $this->vault->current_key_id(), $record_id, $row['cipher'] ) ),
 			}
 		);
@@ -190,6 +193,7 @@ final class VaultRotation {
 			'flow_drafts'          => array( Schema::FLOWS, 'draft_cipher' ),
 			'revision_definitions' => array( Schema::REVISIONS, 'definition_cipher' ),
 			'credential_secrets'   => array( Schema::CREDENTIALS, 'secret_cipher' ),
+			'delivery_requests'    => array( Schema::DELIVERIES, 'request_cipher' ),
 		);
 	}
 }

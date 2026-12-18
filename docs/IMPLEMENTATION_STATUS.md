@@ -1,6 +1,6 @@
 # Implementation status
 
-Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B is complete: the round-2 Codex review approved `ca3b64a`, and PR #16 was squash-merged as `4526269` on 17 December 2026**; Codex findings F1–F10 were addressed and product-owner decisions D4–D6 applied; `phone.normalize` moved to Phase 4 by product-owner decision. **Checkpoint 1C is complete: the round-2 Codex review approved `dcc68c3`, and PR #18 was squash-merged as `8ee14c8` on 17 December 2026**; Codex findings F1–F8 were addressed and product-owner decisions D7 and D8 settle missing condition operands and the trace, D9 accepts ADR-0014 with the Codex corrections, and D10 raises the WP-CLI memory limit in the latest activation job. **Phase 1 is complete.** Phase 2 (issue #3) is in progress in three checkpoints (`docs/PHASE_2_PLAN.md`); **checkpoint 2A (storage and vault) is in review**. Nothing is deployed.
+Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-0001 to ADR-0009). **Phase 1 checkpoint 1A is complete: the round-3 Codex review approved `09aa81c`, and PR #11 was squash-merged as `58b8beb` on 17 December 2026.** Codex findings F2–F16 were addressed and product-owner decisions D1–D3 applied. The post-merge finding (flow-wide missing-value policy in type inference) was fixed in PR #14. **Checkpoint 1B is complete: the round-2 Codex review approved `ca3b64a`, and PR #16 was squash-merged as `4526269` on 17 December 2026**; Codex findings F1–F10 were addressed and product-owner decisions D4–D6 applied; `phone.normalize` moved to Phase 4 by product-owner decision. **Checkpoint 1C is complete: the round-2 Codex review approved `dcc68c3`, and PR #18 was squash-merged as `8ee14c8` on 17 December 2026**; Codex findings F1–F8 were addressed and product-owner decisions D7 and D8 settle missing condition operands and the trace, D9 accepts ADR-0014 with the Codex corrections, and D10 raises the WP-CLI memory limit in the latest activation job. **Phase 1 is complete.** Phase 2 (issue #3) is in progress in three checkpoints (`docs/PHASE_2_PLAN.md`). **Checkpoint 2A (storage and vault) is complete: the round-3 Codex review approved `a6480c9`, and PR #20 was squash-merged as `e396fca` on 18 December 2026.** **Checkpoint 2B (capture and request plan) is in review** (PR #21, round 1); ADR-0016 and the 2B criteria are accepted with the round-0 corrections (D21 B). Nothing is deployed, and no delivery is sent before 2C.
 
 - [x] Phase 0: Foundation (complete; accepted 2026-12-16; PR #10; closes issue #1)
 - [x] Phase 1: Core engine (complete 2026-12-17; plan: `docs/PHASE_1_PLAN.md`)
@@ -8,8 +8,8 @@ Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 1B: transformers, templates, conditions (approved in round 2, merged through PR #16 as `4526269`; ADR-0013 accepted)
   - [x] 1C: payload compilation, iteration, trace, end-to-end fixture (approved in round 2, merged through PR #18 as `8ee14c8`; ADR-0014 accepted with corrections, D9)
 - [ ] Phase 2: Durable standalone vertical slice (plan: `docs/PHASE_2_PLAN.md`)
-  - [ ] 2A: storage, vault, key rotation, flow and credential repositories (in review, round 3; ADR-0015 accepted with corrections, D17)
-  - [ ] 2B: capture and request plan
+  - [x] 2A: storage, vault, key rotation, flow and credential repositories (approved in round 3, merged through PR #20 as `e396fca`; ADR-0015 accepted with corrections, D17)
+  - [ ] 2B: capture and request plan (in review, round 1; ADR-0016 accepted with corrections, D21)
   - [ ] 2C: delivery
 - [ ] Phase 3: React admin
 - [ ] Phase 4: WooCommerce pilot
@@ -17,6 +17,16 @@ Status (17 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
+
+## Phase 2, checkpoint 2B: what exists
+
+| Area | Delivered |
+|---|---|
+| Trigger and providers | `Integrations\WordPress\Triggers\PostPublished` (`wp.post.published` on `transition_post_status`: non-publish to publish only, revisions, autosaves and attachments excluded, `post_types` option defaulting to `post`, D19) and the `event`, `site` and `post` providers, reading raw stored fields. `Bootstrap\BuiltinCatalog` holds the shipped catalog. |
+| Dispatch | `Application\Execution\EventDispatcher`: every enabled flow for the trigger, in bounded pages (`FlowRepository::active_for_trigger`), per-flow filter, compile, credential check, plan and outbox write, each flow isolated; no HTTP. `DispatchHealth` records failures with a stable code. `Bootstrap\DeferredSink` builds it on first use, only when the schema is current. |
+| Request planning | `Engine\Request`: `UrlPolicy` (static endpoint rules), `HeaderPolicy` (names, values, reserved headers), `BodySerializer` (JSON, form, text bytes, each at most 512 KiB encoded) and `RequestPlanner`; compiled query values. The same policy runs at publish (`FlowLifecycle`). `Application\Execution\FrozenRequest` encodes the frozen request without secrets. |
+| Outbox | Schema version 2 adds `webhook_craft_deliveries` (ARCHITECTURE.md §11). `DeliveryRepository` writes one row per flow and event identity (`INSERT … ON DUPLICATE KEY UPDATE`, first write wins), encrypts the request bound to its delivery, and records terminal `preparation_failed` rows. Key rotation reseals delivery requests. |
+| Tests | Unit tests for the URL, header, body and planner rules. Integration tests for the trigger semantics, the providers, the outbox (dedupe, a concurrent writer, failures, encryption), end-to-end dispatch with HTTP refused, and the version 1 to 2 upgrade. |
 
 ## Phase 2, checkpoint 2A: what exists
 

@@ -268,8 +268,8 @@ final class Migrator {
 	/**
 	 * Whether every table that exists from this version on has its expected structure.
 	 *
-	 * Only the current version's structure is known, so intermediate steps check that their
-	 * tables exist and use InnoDB, and the last step checks everything.
+	 * No migration changes a table after creating it (see Schema), so each step checks every
+	 * table that exists by then in full: InnoDB and its final expected structure.
 	 *
 	 * @param int $version Migration version just applied.
 	 * @throws PersistenceException When a query fails.
@@ -287,7 +287,7 @@ final class Migrator {
 					return false;
 				}
 
-				if ( Schema::VERSION === $version && ( ! isset( $expected[ $table ] ) || ! $this->matches( $this->wpdb->prefix . $table, $expected[ $table ] ) ) ) {
+				if ( ! isset( $expected[ $table ] ) || ! $this->matches( $this->wpdb->prefix . $table, $expected[ $table ] ) ) {
 					return false;
 				}
 			}

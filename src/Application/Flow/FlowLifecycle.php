@@ -15,6 +15,7 @@ use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
 use WPVibes\WebhookCraft\Engine\Json\JsonDecodeException;
 use WPVibes\WebhookCraft\Engine\Json\JsonSerializer;
 use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
+use WPVibes\WebhookCraft\Engine\Request\RequestPlanner;
 use WPVibes\WebhookCraft\Engine\Validation\FlowValidator;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRecord;
@@ -153,13 +154,24 @@ final class FlowLifecycle {
 
 		$authentication = $definition->object_get( 'destination' )->object_get( 'authentication' );
 		$type           = self::text( $authentication->object_get( 'type' ) );
-		if ( 'none' === $type ) {
-			return;
+		$reserved       = array();
+
+		if ( 'none' !== $type ) {
+			$credential = $this->credentials->find_by_uuid( self::text( $authentication->object_get( 'credential' ) ) );
+			if ( null === $credential || ! $credential->is_active() || $credential->type->value !== $type ) {
+				FlowPublishException::raise_one( 'webhook_craft_credential_unavailable', '/destination/authentication/credential' );
+			}
+
+			if ( isset( $credential->public_config['header'] ) ) {
+				$reserved[] = $credential->public_config['header'];
+			}
 		}
 
-		$credential = $this->credentials->find_by_uuid( self::text( $authentication->object_get( 'credential' ) ) );
-		if ( null === $credential || ! $credential->is_active() || $credential->type->value !== $type ) {
-			FlowPublishException::raise_one( 'webhook_craft_credential_unavailable', '/destination/authentication/credential' );
+		// The endpoint and header policies, which the structural validator leaves to the
+		// application (schema/flow-definition.v1.schema.json describes them as semantic).
+		$violation = RequestPlanner::policy_violation( $definition, $reserved );
+		if ( null !== $violation ) {
+			FlowPublishException::raise_one( $violation[0], $violation[1] );
 		}
 	}
 

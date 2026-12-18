@@ -11,6 +11,8 @@ namespace WPVibes\WebhookCraft\Tests\Integration;
 
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliverySource;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\VaultRotation;
@@ -35,6 +37,8 @@ final class VaultRotationTest extends IntegrationTestCase {
 		$flows->save_draft( $flow->id, '{"draft":true}', 0, 1 );
 		$revision   = $flows->publish( $flow->id, 'wp.post.published', 1, '{"definition":1}', 1, 1 );
 		$credential = $credentials->create( 'Token', CredentialType::BEARER, array(), array( 'token' => 'rotate-me' ), 1 );
+		$deliveries = new DeliveryRepository( self::wpdb(), $old, new FixedClock() );
+		$delivery   = $deliveries->enqueue( new DeliverySource( $revision, wp_generate_uuid4(), 'wp.post.published', 'post', 1, hash( 'sha256', 'rotate' ) ), '{"request":1}', null, 'safe_only', 5 )[0];
 
 		$rotating = self::vault( $new_key, $old_key );
 		$rotation = new VaultRotation( self::wpdb(), $rotating );
@@ -43,13 +47,15 @@ final class VaultRotationTest extends IntegrationTestCase {
 				'flow_drafts'          => 1,
 				'revision_definitions' => 1,
 				'credential_secrets'   => 1,
+				'delivery_requests'    => 1,
 			),
 			$rotation->pending()
 		);
 
 		$batch = $rotation->reseal_batch( 100 );
-		self::assertSame( array( 3, 0, 0, true ), array( $batch['resealed'], $batch['failed'], $batch['skipped'], $batch['complete'] ) );
-		self::assertSame( array( 0, 0, 0 ), array_values( (array) $rotation->pending() ) );
+		self::assertSame( array( 4, 0, 0, true ), array( $batch['resealed'], $batch['failed'], $batch['skipped'], $batch['complete'] ) );
+		self::assertSame( array( 0, 0, 0, 0 ), array_values( (array) $rotation->pending() ) );
+		self::assertSame( '{"request":1}', ( new DeliveryRepository( self::wpdb(), self::vault( $new_key ), new FixedClock() ) )->request( $delivery ) );
 		self::assertSame( array( (string) $rotating->current_key_id() ), self::column( Schema::CREDENTIALS, 'key_version' ) );
 
 		$after_flows       = new FlowRepository( self::wpdb(), self::vault( $new_key ), new FixedClock() );

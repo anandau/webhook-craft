@@ -229,6 +229,20 @@ final class MigratorTest extends IntegrationTestCase {
 		$successor->query( (string) $successor->prepare( 'SELECT RELEASE_LOCK(%s)', self::lock_name() ) );
 	}
 
+	public function test_a_version_1_site_is_upgraded_to_the_delivery_table(): void {
+		self::wpdb()->query( (string) self::wpdb()->prepare( 'DROP TABLE IF EXISTS %i', self::wpdb()->prefix . Schema::DELIVERIES ) );
+		update_option( Migrator::VERSION_OPTION, '1', true );
+
+		$migrator = new Migrator( self::wpdb() );
+		self::assertSame( Migrator::PENDING, $migrator->status() );
+		self::assertSame( Migrator::MIGRATED, $migrator->migrate() );
+		self::assertSame( 2, $migrator->installed_version() );
+		self::assertTrue( self::table_exists( Schema::DELIVERIES ) );
+		$unique = self::unique_indexes( Schema::DELIVERIES );
+		sort( $unique );
+		self::assertSame( array( 'PRIMARY', 'dedupe_hash', 'uuid' ), $unique );
+	}
+
 	public function test_a_session_lost_while_applying_the_schema_makes_no_further_change(): void {
 		$revisions = preg_quote( Schema::REVISIONS, '/' );
 

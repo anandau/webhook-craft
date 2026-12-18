@@ -12,6 +12,7 @@ namespace WPVibes\WebhookCraft\Engine\Payload;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\Path;
 use WPVibes\WebhookCraft\Domain\Data\ResolutionContext;
+use WPVibes\WebhookCraft\Domain\Data\Sensitivity;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
 use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
 use WPVibes\WebhookCraft\Engine\Data\FieldResolver;
@@ -31,6 +32,7 @@ use WPVibes\WebhookCraft\Engine\Validation\FlowValidator;
  *   fields are never resolved.
  * - Root fields are resolved through one resolver, memoized per event, so several flows
  *   compiled for the same event share their reads.
+ * - Query values are compiled after the payload, in order (the request planner encodes them).
  * - Errors are EvaluationExceptions: a stable code and a JSON Pointer, never values. No
  *   partial payload is returned.
  */
@@ -91,9 +93,24 @@ final class FlowCompiler {
 			return CompilationResult::not_matched();
 		}
 
-		$payload = $nodes->payload( $definition->object_get( 'payload' ), $root->with( 'payload' ) );
+		$payload     = $nodes->payload( $definition->object_get( 'payload' ), $root->with( 'payload' ) );
+		$sensitivity = $payload->sensitivity;
 
-		return CompilationResult::matched( $payload->value, $payload->sensitivity );
+		// Query values are nodes in the root scope, compiled with the same resolver and budget.
+		$query      = array();
+		$parameters = $definition->object_get( 'destination' )->object_get( 'query' );
+		foreach ( $parameters->is_missing() ? array() : $parameters->list_items() as $index => $parameter ) {
+			$path  = $root->with( 'destination' )->with( 'query' )->with( $index )->with( 'value' );
+			$value = $nodes->payload( $parameter->object_get( 'value' ), $path );
+			$key   = $parameter->object_get( 'key' )->raw();
+
+			$query[] = array( is_string( $key ) ? $key : '', $value->value );
+			if ( Sensitivity::PERSONAL === $value->sensitivity ) {
+				$sensitivity = Sensitivity::PERSONAL;
+			}
+		}
+
+		return CompilationResult::matched( $payload->value, $sensitivity, $query );
 	}
 
 	/**

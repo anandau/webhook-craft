@@ -16,6 +16,9 @@ Normative sources: ARCHITECTURE.md §3, §6.1, §10–§12, §15, §16 B and §1
 | D18 | Release zip | The disposable integration environment's configuration (`.wp-env.integration.json`) is also excluded from the release zip |
 | D17 | ADR-0015 | Accepted with the corrections of the 2A review (F1–F9): a disposable integration site, checked database results, session-locked and verified migrations, cursor-paged and fenced rotation, checked publishing, revision ownership, idempotent revocation |
 | D15 | Lint | `WordPress.DB.DirectDatabaseQuery` excluded only for `src/Infrastructure/Persistence/*` and `tests/Integration/*`; every query still uses `$wpdb->prepare()` with `%i` table placeholders, and the PreparedSQL sniffs stay on |
+| D19 | Post types | `wp.post.published` defaults to posts; other types per flow; attachments, revisions and autosaves always excluded |
+| D20 | 2B proposal | Detailed 2B criteria and ADR-0016 proposed in the 2B pull request and decided at its first review |
+| D21 | ADR-0016 | Accepted with the 2B review corrections (F1–F4): every enabled flow dispatched in bounded pages, bounded encoded bodies, the receiver-idempotency header checked, query-key collisions rejected at publish |
 
 Later 2A review rounds (F10–F14) are implementation corrections within D17's scope, not new decisions: publishing guarded on its database session, migration steps and the version write guarded on lock ownership (each schema change runs only on a session that holds the lock), full column and index checks, and the publish result built from written values.
 
@@ -38,7 +41,17 @@ Later 2A review rounds (F10–F14) are implementation corrections within D17's s
 - The integration suite runs only on its disposable site and refuses the development site; failure paths are covered by injected database failures and a second connection.
 - PHPCS, PHPStan level 8, the unit suite, the JS checks, the new integration jobs and the existing activation matrix pass.
 
-**2B** and **2C** criteria are those of ARCHITECTURE.md §17.2 for their scope (event semantics, dedupe, concurrency, crash windows, retry, SSRF, encryption and redaction). They are detailed in this plan before each checkpoint starts.
+**2B** (proposed in PR #21 per D20; accepted with the round-0 review corrections by D21, with ADR-0016)
+- `wp.post.published` fires once for each transition from a status other than `publish` into `publish`, including a republish after a draft, which is a new event. An update of a published post, a draft, a revision, an autosave and an attachment never fire. Post types default to `post` and are set per flow (D19); a flow that does not accept the type writes nothing.
+- Post, site and event providers read the stored post in the same request, using raw fields, so no filter or shortcode runs. A deleted post resolves to missing.
+- The trigger subscribes only when the schema is current. Dispatch reads only enabled, published, undeleted flows for the trigger, compiles each one in isolation, and never sends HTTP or throws into the WordPress action. Every enabled flow is reached, read in bounded pages, so flows that reject an event never hide a later one. A failure to read the flows, or to write a row, is recorded in dispatch health with a stable code and no content.
+- Publishing and planning both apply the static destination policy: https only, no user information or fragment, no local names or non-public IP literals, no repeated query keys. They also apply the header policy: token names, no duplicates, no control characters, reserved names refused, including the idempotency and API-key headers; the receiver-idempotency header itself follows the same rules. Query keys may not repeat or collide with the URL's own keys, checked at publish. Query values are compiled and percent-encoded. JSON, form and text bodies are exact bytes, with fixed content types, and at most 512 KiB once encoded.
+- The frozen request (method, URL, headers, content type, base64 body, timeout, authentication type and credential ID, never the secret) is encrypted and bound to its delivery. No plaintext URL is stored, and key rotation reseals it.
+- Migration 2 creates the deliveries table of ARCHITECTURE.md §11, and an existing version 1 site upgrades. Each flow and event identity writes one row, under a unique dedupe hash. Concurrent writers leave one row, and the first write wins. Two flows on one event are independent.
+- A flow that cannot be prepared (missing data under `error`, a policy violation, an oversized body, a revoked or wrongly typed credential, an unreadable definition) gets a terminal `preparation_failed` row with its code and no request. The other flows still queue.
+- PHPCS, PHPStan level 8, the unit suite, the JS checks, the integration jobs and the activation matrix pass.
+
+**2C** criteria are those of ARCHITECTURE.md §17.2 for its scope (concurrency, crash windows, retry, SSRF, encryption and redaction). They are detailed in this plan before the checkpoint starts.
 
 ## Runtime dependencies
 
