@@ -133,15 +133,32 @@ final class PreviewController {
 			return $decoded instanceof WP_Error ? $decoded : $decoded[1];
 		}
 
+		// A stored flow is previewed at the version the caller read (ARCHITECTURE.md §13): its
+		// definition is read between two reads of the same lock version, so a change made
+		// meanwhile is a conflict, never another editor's definition.
+		$lock = $request->get_param( 'lock_version' );
+		if ( ! is_int( $lock ) || $lock < 0 ) {
+			return RestResponse::error( 'webhook_craft_lock_version_required', 400 );
+		}
+
 		$id   = $request->get_param( 'flow_id' );
 		$flow = is_int( $id ) && $id > 0 ? $this->services->flows->find( $id ) : null;
 		if ( null === $flow ) {
 			return RestResponse::error( 'webhook_craft_flow_not_found', 404 );
 		}
 
+		if ( $flow->lock_version !== $lock ) {
+			return RestResponse::error( 'webhook_craft_flow_conflict', 409 );
+		}
+
 		$text = $flow->has_draft ? $this->services->flows->draft( $flow ) : null;
 		if ( null === $text && null !== $flow->active_revision_id ) {
 			$text = $this->services->flows->definition( $this->services->flows->active_revision( $flow ) );
+		}
+
+		$after = $this->services->flows->find( $flow->id );
+		if ( null === $after || $after->lock_version !== $lock ) {
+			return RestResponse::error( 'webhook_craft_flow_conflict', 409 );
 		}
 
 		if ( null === $text ) {

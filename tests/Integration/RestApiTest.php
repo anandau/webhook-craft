@@ -13,11 +13,14 @@ use WP_REST_Request;
 use WP_REST_Response;
 use WPVibes\WebhookCraft\Admin\Capabilities;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 use WPVibes\WebhookCraft\Integrations\WordPress\Samples\PostSamples;
+use WPVibes\WebhookCraft\Rest\RestServices;
 use WPVibes\WebhookCraft\Rest\Routes;
+use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
 
 /**
@@ -36,6 +39,14 @@ final class RestApiTest extends IntegrationTestCase {
 	 * @var Vault|null
 	 */
 	private static ?Vault $test_vault = null;
+
+	/**
+	 * Services that replace the test routes' own for one test (another vault, or a database
+	 * that injects failures).
+	 *
+	 * @var RestServices|null
+	 */
+	private static ?RestServices $services = null;
 
 	/**
 	 * Requests WordPress HTTP was asked to make.
@@ -61,7 +72,7 @@ final class RestApiTest extends IntegrationTestCase {
 		// The server keeps its routes for the whole run; WordPress allows registering after
 		// `rest_api_init` has fired once.
 		if ( ! isset( rest_get_server()->get_routes()[ '/' . self::TEST_NAMESPACE . '/flows' ] ) ) {
-			( new Routes( static fn () => Plugin::rest_services( $vault ), self::TEST_NAMESPACE ) )->routes();
+			( new Routes( static fn () => self::$services ?? Plugin::rest_services( $vault ), self::TEST_NAMESPACE ) )->routes();
 		}
 
 		add_filter( 'pre_http_request', array( $this, 'no_http' ) );
@@ -71,6 +82,7 @@ final class RestApiTest extends IntegrationTestCase {
 	}
 
 	protected function tearDown(): void {
+		self::$services = null;
 		remove_filter( 'pre_http_request', array( $this, 'no_http' ) );
 		wp_set_current_user( 0 );
 		self::assertSame( 0, $this->http_calls, 'No request is ever sent.' );
@@ -303,8 +315,11 @@ final class RestApiTest extends IntegrationTestCase {
 	}
 
 	public function test_a_new_flow_is_a_disabled_flow_without_a_draft(): void {
-		$flow = self::create();
+		$created = self::create();
+		$flow    = self::data( self::call( 'GET', '/flows/' . $created['id'] ) );
 
+		self::assertSame( array( false, false, null, 0 ), array( $created['enabled'], $created['has_draft'], $created['active_revision'], $created['lock_version'] ) );
+		self::assertArrayNotHasKey( 'definition', $created, 'A write answers with the summary.' );
 		self::assertSame( array( false, false, null, null, 'none', array() ), array( $flow['enabled'], $flow['has_draft'], $flow['active_revision'], $flow['definition'], $flow['definition_source'], $flow['issues'] ) );
 		self::assertSame( 400, self::call( 'POST', '/flows', array( 'name' => '' ) )->get_status() );
 	}
@@ -313,11 +328,13 @@ final class RestApiTest extends IntegrationTestCase {
 		$flow  = self::create();
 		$draft = '{"schema_version":1,"trigger":{"id":"wp.post.published","options":{}},"payload":{"kind":"literal","value":{"price":"12.50","count":9007199254740991,"tags":[],"meta":{},"none":null}}}';
 
-		$saved = self::save( $flow, $draft );
+		$written = self::save( $flow, $draft );
+		self::assertSame( array( true, $flow['lock_version'] + 1 ), array( $written['has_draft'], $written['lock_version'] ) );
+		self::assertNotSame( array(), $written['issues'], 'Incomplete, but saved.' );
+		self::assertContains( '/destination', array_column( $written['issues'], 'pointer' ) );
 
-		self::assertSame( array( true, 'draft', $flow['lock_version'] + 1 ), array( $saved['has_draft'], $saved['definition_source'], $saved['lock_version'] ) );
-		self::assertNotSame( array(), $saved['issues'], 'Incomplete, but saved.' );
-		self::assertContains( '/destination', array_column( $saved['issues'], 'pointer' ) );
+		$saved = self::data( self::call( 'GET', '/flows/' . $flow['id'] ) );
+		self::assertSame( array( 'draft', $written['issues'] ), array( $saved['definition_source'], $saved['issues'] ) );
 		self::assertStringContainsString( '"price":"12.50"', (string) $saved['definition'], 'A decimal string stays a string.' );
 		self::assertStringContainsString( '"count":9007199254740991', (string) $saved['definition'], 'The largest safe integer is kept exactly.' );
 		self::assertStringContainsString( '"options":{}', (string) $saved['definition'], 'An empty object stays an object.' );
@@ -463,8 +480,9 @@ final class RestApiTest extends IntegrationTestCase {
 				'POST',
 				'/preview',
 				array(
-					'flow_id' => $flow['id'],
-					'sample'  => array( 'synthetic' => PostSamples::BASIC ),
+					'flow_id'      => $flow['id'],
+					'lock_version' => $flow['lock_version'],
+					'sample'       => array( 'synthetic' => PostSamples::BASIC ),
 				)
 			)
 		);
@@ -482,6 +500,121 @@ final class RestApiTest extends IntegrationTestCase {
 
 		$unknown = self::data( self::preview( self::definition(), array( 'synthetic' => 'synthetic.post.unknown' ) ) );
 		self::assertSame( 'webhook_craft_sample_unavailable', $unknown['errors'][0]['code'] );
+	}
+
+	/**
+	 * A preview of a stored flow.
+	 *
+	 * @param int      $flow_id Flow ID.
+	 * @param int|null $lock    Lock version; null sends none.
+	 */
+	private static function stored_preview( int $flow_id, ?int $lock ): WP_REST_Response {
+		$params = array(
+			'flow_id' => $flow_id,
+			'sample'  => array( 'synthetic' => PostSamples::BASIC ),
+		);
+		if ( null !== $lock ) {
+			$params['lock_version'] = $lock;
+		}
+
+		return self::call( 'POST', '/preview', $params );
+	}
+
+	public function test_a_stored_preview_is_bound_to_the_version_the_caller_read(): void {
+		$flow = self::save( self::create(), self::definition() );
+
+		$missing = self::stored_preview( $flow['id'], null );
+		self::assertSame( array( 400, 'webhook_craft_lock_version_required' ), array( $missing->get_status(), self::code( $missing ) ) );
+
+		$stale = self::stored_preview( $flow['id'], $flow['lock_version'] - 1 );
+		self::assertSame( array( 409, 'webhook_craft_flow_conflict' ), array( $stale->get_status(), self::code( $stale ) ) );
+
+		self::assertSame( 200, self::stored_preview( $flow['id'], $flow['lock_version'] )->get_status() );
+
+		// Another editor saves while the draft is being read: a conflict, never their draft.
+		$connection         = $this->connection();
+		$connection->before = array(
+			'/^SELECT draft_cipher/' => static function () use ( $flow ): void {
+				self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET lock_version = lock_version + 1 WHERE id = %d', self::wpdb()->prefix . Schema::FLOWS, $flow['id'] ) );
+			},
+		);
+		self::$services     = Plugin::rest_services( self::$test_vault, $connection );
+
+		$raced = self::stored_preview( $flow['id'], $flow['lock_version'] );
+		self::assertSame( array( 409, 'webhook_craft_flow_conflict' ), array( $raced->get_status(), self::code( $raced ) ) );
+	}
+
+	public function test_a_committed_publish_succeeds_although_later_reads_fail(): void {
+		$flow = self::save( self::create(), self::definition() );
+
+		// Once the publish commits, every read of the plugin's flow tables fails.
+		$connection         = $this->connection();
+		$connection->before = array(
+			'/^COMMIT/' => static function () use ( $connection ): void {
+				$connection->fail[] = '/' . preg_quote( self::wpdb()->prefix . Schema::FLOWS, '/' ) . '|' . preg_quote( self::wpdb()->prefix . Schema::REVISIONS, '/' ) . '/';
+			},
+		);
+		self::$services     = Plugin::rest_services( self::$test_vault, $connection );
+
+		$response  = self::call( 'POST', '/flows/' . $flow['id'] . '/publish', array( 'lock_version' => $flow['lock_version'] ) );
+		$published = self::data( $response );
+
+		self::assertSame( 200, $response->get_status(), self::code( $response ) );
+		self::assertSame( array( $flow['lock_version'] + 1, 1, false ), array( $published['lock_version'], $published['active_revision']['revision_no'], $published['enabled'] ) );
+
+		self::$services = null;
+		$stored         = self::data( self::call( 'GET', '/flows/' . $flow['id'] ) );
+		self::assertSame( array( $published['lock_version'], $published['active_revision']['id'] ), array( $stored['lock_version'], $stored['active_revision']['id'] ), 'The response matches what was written.' );
+	}
+
+	public function test_disabling_needs_no_readable_definition(): void {
+		$flow      = self::save( self::create(), self::definition() );
+		$published = self::data( self::call( 'POST', '/flows/' . $flow['id'] . '/publish', array( 'lock_version' => $flow['lock_version'] ) ) );
+		$enabled   = self::data( self::call( 'POST', '/flows/' . $flow['id'] . '/enable', array( 'lock_version' => $published['lock_version'] ) ) );
+		self::assertTrue( $enabled['enabled'] );
+
+		// A different key can read no draft or revision of this flow.
+		self::$services = Plugin::rest_services( self::vault() );
+
+		$response = self::call( 'POST', '/flows/' . $flow['id'] . '/disable', array( 'lock_version' => $enabled['lock_version'] ) );
+		self::assertSame( 200, $response->get_status(), self::code( $response ) );
+		self::assertSame( array( false, $enabled['lock_version'] + 1 ), array( self::data( $response )['enabled'], self::data( $response )['lock_version'] ) );
+		self::assertSame( 503, self::call( 'GET', '/flows/' . $flow['id'] )->get_status(), 'Reading the definition still needs the key.' );
+
+		self::$services = null;
+		self::assertFalse( self::data( self::call( 'GET', '/flows/' . $flow['id'] ) )['enabled'] );
+	}
+
+	public function test_revision_history_pages_past_one_hundred(): void {
+		$flow = self::create();
+		$repo = new FlowRepository( self::wpdb(), self::$test_vault ?? self::vault(), new FixedClock() );
+		for ( $lock = 0; $lock < 101; $lock++ ) {
+			$repo->publish( (int) $flow['id'], 'wp.post.published', 1, '{"n":' . $lock . '}', $lock, $this->admin );
+		}
+
+		$first = self::call(
+			'GET',
+			'/flows/' . $flow['id'] . '/revisions',
+			array(
+				'per_page' => 100,
+				'page'     => 1,
+			)
+		);
+		$last  = self::data(
+			self::call(
+				'GET',
+				'/flows/' . $flow['id'] . '/revisions',
+				array(
+					'per_page' => 100,
+					'page'     => 2,
+				)
+			)
+		);
+
+		self::assertSame( array( 101, 2, 100, 101 ), array( self::data( $first )['total'], self::data( $first )['total_pages'], count( self::data( $first )['items'] ), self::data( $first )['items'][0]['revision_no'] ) );
+		self::assertSame( array( '101', '2' ), array( $first->get_headers()['X-WP-Total'], $first->get_headers()['X-WP-TotalPages'] ) );
+		self::assertSame( array( 1 ), array_column( $last['items'], 'revision_no' ), 'The first revision is still reachable.' );
+		self::assertSame( 400, self::call( 'GET', '/flows/' . $flow['id'] . '/revisions', array( 'per_page' => 101 ) )->get_status() );
 	}
 
 	public function test_a_record_preview_needs_read_access_and_reveal_needs_the_capability(): void {

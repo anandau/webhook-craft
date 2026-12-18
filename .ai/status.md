@@ -4,16 +4,17 @@ _Last updated: 2026-12-18 by Claude (checkpoint 3A in review)_
 
 ## Now
 - **Milestone:** Phase 3 (issue #4), checkpoint 3A REST core (D31).
-- **Active task:** PR #24 (`feature/phase-3a-rest-core`), draft, round 0.
+- **Active task:** PR #24 (`feature/phase-3a-rest-core`), draft, round 1.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Reviewer: Codex review of PR #24 at the handover head. Product owner: D35.
+- Reviewer: Codex review of PR #24 round 1 at the handover head.
 
 ## Open decisions
-- D35: ADR-0019 and the 3A criteria (`docs/PHASE_3_PLAN.md`).
+- None.
 
 ## Recently done
+- 2026-12-18 D35: B (ADR-0019 accepted with corrections). Round 1 fixes F1–F3 of the round-0 review.
 - 2026-12-18 Phase 3 decisions D31–D34 given (four checkpoints; Playwright; bundle DataViews after an evaluation ADR; WordPress floor stays 6.6). Checkpoint 3A PR #24 opened.
 - 2026-12-18 Checkpoint 2D merged (PR #23, `f901e79`) after the round-2 Codex review approved `723ceb1`; ADR-0018 accepted with corrections (D30 B); 126 integration tests green. Phase 2 complete. Live-endpoint pinning test still needed before any live traffic.
 - 2026-12-18 Checkpoint 2C merged (PR #22, `8a141d7`) after the round-2 Codex review approved `2b7eff1`; ADR-0017 accepted with corrections (D25 B); 100 integration tests green.

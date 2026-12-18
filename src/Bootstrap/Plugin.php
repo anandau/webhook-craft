@@ -231,21 +231,25 @@ final class Plugin {
 	/**
 	 * The services behind the REST API.
 	 *
-	 * @param Vault|null $vault Vault; the configured master key's by default. The integration
-	 *                          suite passes one over a synthetic key.
+	 * @param Vault|null $vault    Vault; the configured master key's by default. The
+	 *                             integration suite passes one over a synthetic key.
+	 * @param \wpdb|null $database Database; the site's by default. The integration suite
+	 *                             passes one that injects failures.
 	 */
-	public static function rest_services( ?Vault $vault = null ): RestServices {
+	public static function rest_services( ?Vault $vault = null, ?\wpdb $database = null ): RestServices {
 		global $wpdb;
 
+		$database ??= $wpdb;
+		$vault    ??= new Vault( MasterKeyring::from_environment() );
+
 		$clock   = new SystemClock();
-		$vault ??= new Vault( MasterKeyring::from_environment() );
 		$trigger = new PostPublished( $clock );
 		$catalog = BuiltinCatalog::create( $trigger );
-		$flows   = new FlowRepository( $wpdb, $vault, $clock );
+		$flows   = new FlowRepository( $database, $vault, $clock );
 
 		return new RestServices(
 			$flows,
-			new FlowLifecycle( $flows, new CredentialRepository( $wpdb, $vault, $clock ), $catalog, $vault ),
+			new FlowLifecycle( $flows, new CredentialRepository( $database, $vault, $clock ), $catalog, $vault ),
 			$catalog,
 			new PreviewFlow(
 				// A synthetic sample gets a catalog whose post provider answers from the sample.

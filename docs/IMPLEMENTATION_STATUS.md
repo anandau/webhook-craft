@@ -13,7 +13,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 2C: queue, worker, retry, watchdog, history, rotation batches (approved in round 2, merged through PR #22 as `8a141d7`; ADR-0017 accepted with corrections, D25)
   - [x] 2D: WordPress transport, SSRF resolution checks, send gate (D23), production delivery wiring (approved in round 2, merged through PR #23 as `f901e79`; ADR-0018 accepted with corrections, D30)
 - [ ] Phase 3: React admin (plan: `docs/PHASE_3_PLAN.md`)
-  - [ ] 3A REST core (in review; ADR-0019 proposed)
+  - [ ] 3A REST core (in review; ADR-0019 accepted with corrections, D35 B)
   - [ ] 3B REST operations
   - [ ] 3C Editor UI
   - [ ] 3D Operations UI and browser tests
@@ -28,7 +28,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - `Rest\Routes` registers `webhook-craft/v1`: catalog, flows (list, create, detail, draft save and rename, publish, enable, disable, delete), revisions, samples and preview. Every route needs `webhook_craft_manage_flows`; routes answer 503 until the schema is current (ADR-0019).
 - Definitions and preview payloads cross the API as exact JSON text.
 - `Application\Preview\PreviewFlow` validates, builds the sample, compiles with a trace and plans the request, without sending or storing. Synthetic samples (`Integrations\WordPress\Samples\PostSamples`) come from a `FixtureProvider`; real posts need `read_post`, and personal values need reveal and `webhook_craft_view_sensitive`.
-- `FlowRepository` gained a filtered page query, rename and revision listing; draft saves can rename in the same guarded update.
+- `FlowRepository` gained a filtered page query, rename and paged revisions; draft saves can rename in the same guarded update. Writes return records built from the written values, after checking the caller's lock version.
 
 ## Phase 2, checkpoint 2D: what exists
 

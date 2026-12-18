@@ -71,6 +71,19 @@ final class Routes {
 				'required' => true,
 			),
 		);
+		$paging = array(
+			'page'     => array(
+				'type'    => 'integer',
+				'minimum' => 1,
+				'default' => 1,
+			),
+			'per_page' => array(
+				'type'    => 'integer',
+				'minimum' => 1,
+				'maximum' => FlowRepository::MAX_PAGE_SIZE,
+				'default' => 20,
+			),
+		);
 		$lock   = array(
 			'lock_version' => array(
 				'type'     => 'integer',
@@ -97,32 +110,24 @@ final class Routes {
 					'methods'             => WP_REST_Server::READABLE,
 					'permission_callback' => $manage,
 					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new FlowsController( $services ) )->index( $request ) ),
-					'args'                => array(
-						'page'     => array(
-							'type'    => 'integer',
-							'minimum' => 1,
-							'default' => 1,
-						),
-						'per_page' => array(
-							'type'    => 'integer',
-							'minimum' => 1,
-							'maximum' => FlowRepository::MAX_PAGE_SIZE,
-							'default' => 20,
-						),
-						'search'   => array(
-							'type'      => 'string',
-							'maxLength' => 191,
-						),
-						'enabled'  => array( 'type' => 'boolean' ),
-						'trigger'  => array(
-							'type'      => 'string',
-							'maxLength' => 100,
-						),
-						'orderby'  => array(
-							'type'    => 'string',
-							'enum'    => array( 'updated', 'name' ),
-							'default' => 'updated',
-						),
+					'args'                => array_merge(
+						$paging,
+						array(
+							'search'  => array(
+								'type'      => 'string',
+								'maxLength' => 191,
+							),
+							'enabled' => array( 'type' => 'boolean' ),
+							'trigger' => array(
+								'type'      => 'string',
+								'maxLength' => 100,
+							),
+							'orderby' => array(
+								'type'    => 'string',
+								'enum'    => array( 'updated', 'name' ),
+								'default' => 'updated',
+							),
+						)
 					),
 				),
 				array(
@@ -210,7 +215,7 @@ final class Routes {
 				'methods'             => WP_REST_Server::READABLE,
 				'permission_callback' => $manage,
 				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new FlowsController( $services ) )->revisions( $request ) ),
-				'args'                => $id,
+				'args'                => array_merge( $id, $paging ),
 			)
 		);
 
@@ -247,15 +252,19 @@ final class Routes {
 				'permission_callback' => $manage,
 				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new PreviewController( $services ) )->preview( $request ) ),
 				'args'                => array(
-					'definition' => array(
+					'definition'   => array(
 						'type'      => 'string',
 						'maxLength' => FlowSchema::MAX_CONFIG_BYTES,
 					),
-					'flow_id'    => array(
+					'flow_id'      => array(
 						'type'    => 'integer',
 						'minimum' => 1,
 					),
-					'sample'     => array(
+					'lock_version' => array(
+						'type'    => 'integer',
+						'minimum' => 0,
+					),
+					'sample'       => array(
 						'type'                 => 'object',
 						'required'             => true,
 						'additionalProperties' => false,
@@ -274,7 +283,7 @@ final class Routes {
 							),
 						),
 					),
-					'reveal'     => array(
+					'reveal'       => array(
 						'type'    => 'boolean',
 						'default' => false,
 					),

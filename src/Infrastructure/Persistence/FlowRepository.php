@@ -69,12 +69,14 @@ final class FlowRepository {
 	public function create( string $name, int $user_id ): FlowRecord {
 		$wpdb = $this->wpdb;
 		$now  = $this->now();
+		$uuid = wp_generate_uuid4();
+		$name = RecordName::normalize( $name );
 
 		$inserted = $wpdb->insert(
 			$this->table( Schema::FLOWS ),
 			array(
-				'uuid'       => wp_generate_uuid4(),
-				'name'       => RecordName::normalize( $name ),
+				'uuid'       => $uuid,
+				'name'       => $name,
 				'enabled'    => 0,
 				'created_by' => $user_id,
 				'updated_by' => $user_id,
@@ -84,11 +86,13 @@ final class FlowRepository {
 			array( '%s', '%s', '%d', '%d', '%d', '%s', '%s' )
 		);
 
-		if ( 1 !== Database::rows( $wpdb, $inserted ) ) {
+		if ( 1 !== Database::rows( $wpdb, $inserted ) || $wpdb->insert_id < 1 ) {
 			throw new PersistenceException( 'webhook_craft_database_error' );
 		}
 
-		return $this->require( (int) $wpdb->insert_id );
+		// Built from the written values: a read after the insert could fail although the flow
+		// exists (ADR-0019).
+		return new FlowRecord( (int) $wpdb->insert_id, $uuid, $name, false, null, false, 0, $now, $now, null );
 	}
 
 	/**
@@ -228,6 +232,10 @@ final class FlowRepository {
 	 * @throws PersistenceException When the name is invalid, or the flow is missing or changed.
 	 */
 	public function rename( int $id, string $name, int $expected_lock, int $user_id ): FlowRecord {
+		$flow = $this->current( $id, $expected_lock );
+		$name = RecordName::normalize( $name );
+		$now  = $this->now();
+
 		$wpdb = $this->wpdb;
 		self::assert_guarded(
 			$wpdb,
@@ -235,36 +243,44 @@ final class FlowRepository {
 				(string) $wpdb->prepare(
 					'UPDATE %i SET name = %s, lock_version = lock_version + 1, updated_by = %d, updated_at = %s WHERE id = %d AND lock_version = %d AND deleted_at IS NULL',
 					$this->table( Schema::FLOWS ),
-					RecordName::normalize( $name ),
+					$name,
 					$user_id,
-					$this->now(),
-					$this->require( $id )->id,
+					$now,
+					$flow->id,
 					$expected_lock
 				)
 			)
 		);
 
-		return $this->require( $id );
+		return self::written( $flow, $now, name: $name );
 	}
 
 	/**
-	 * A flow's revisions, newest first, at most `MAX_PAGE_SIZE`.
+	 * One page of a flow's revisions, newest first, and how many it has.
 	 *
-	 * @param FlowRecord $flow Flow.
-	 * @return list<RevisionRecord>
-	 * @throws PersistenceException When the read fails.
+	 * @param FlowRecord $flow     Flow.
+	 * @param int        $page     Page, from 1.
+	 * @param int        $per_page Revisions per page, 1 to `MAX_PAGE_SIZE`.
+	 * @return array{0: list<RevisionRecord>, 1: int}
+	 * @throws PersistenceException When the arguments are out of range or a read fails.
 	 */
-	public function revisions( FlowRecord $flow ): array {
-		$wpdb = $this->wpdb;
-		$rows = Database::read(
+	public function revisions( FlowRecord $flow, int $page, int $per_page ): array {
+		if ( $page < 1 || $per_page < 1 || $per_page > self::MAX_PAGE_SIZE ) {
+			throw new PersistenceException( 'webhook_craft_invalid_page' );
+		}
+
+		$wpdb      = $this->wpdb;
+		$revisions = $this->table( Schema::REVISIONS );
+		$total     = Database::count( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE flow_id = %d', $revisions, $flow->id ) ) );
+		$rows      = Database::read(
 			$wpdb,
 			$wpdb->get_results(
 				$wpdb->prepare(
-					'SELECT r.id, r.flow_id, f.uuid AS flow_uuid, r.revision_no, r.trigger_id, r.schema_version, r.created_at FROM %i r INNER JOIN %i f ON f.id = r.flow_id WHERE r.flow_id = %d ORDER BY r.revision_no DESC LIMIT %d',
-					$this->table( Schema::REVISIONS ),
-					$this->table( Schema::FLOWS ),
+					'SELECT id, revision_no, trigger_id, schema_version, created_at FROM %i WHERE flow_id = %d ORDER BY revision_no DESC LIMIT %d OFFSET %d',
+					$revisions,
 					$flow->id,
-					self::MAX_PAGE_SIZE
+					$per_page,
+					( $page - 1 ) * $per_page
 				),
 				ARRAY_A
 			)
@@ -273,12 +289,12 @@ final class FlowRepository {
 			throw new PersistenceException( 'webhook_craft_database_error' );
 		}
 
-		$revisions = array();
+		$records = array();
 		foreach ( $rows as $row ) {
-			$revisions[] = new RevisionRecord(
+			$records[] = new RevisionRecord(
 				(int) $row['id'],
-				(int) $row['flow_id'],
-				(string) $row['flow_uuid'],
+				$flow->id,
+				$flow->uuid,
 				(int) $row['revision_no'],
 				(string) $row['trigger_id'],
 				(int) $row['schema_version'],
@@ -286,7 +302,7 @@ final class FlowRepository {
 			);
 		}
 
-		return $revisions;
+		return array( $records, $total );
 	}
 
 	/**
@@ -300,7 +316,9 @@ final class FlowRepository {
 	 * @throws PersistenceException When the name is invalid, or the flow is missing or changed.
 	 */
 	public function save_draft( int $id, string $draft_json, int $expected_lock, int $user_id, ?string $name = null ): FlowRecord {
-		$flow = $this->require( $id );
+		$flow = $this->current( $id, $expected_lock );
+		$name = null === $name ? $flow->name : RecordName::normalize( $name );
+		$now  = $this->now();
 
 		$wpdb = $this->wpdb;
 		self::assert_guarded(
@@ -309,17 +327,17 @@ final class FlowRepository {
 				(string) $wpdb->prepare(
 					'UPDATE %i SET name = %s, draft_cipher = %s, lock_version = lock_version + 1, updated_by = %d, updated_at = %s WHERE id = %d AND lock_version = %d AND deleted_at IS NULL',
 					$this->table( Schema::FLOWS ),
-					null === $name ? $flow->name : RecordName::normalize( $name ),
+					$name,
 					$this->vault->encrypt( $draft_json, self::draft_context( $flow ) ),
 					$user_id,
-					$this->now(),
+					$now,
 					$flow->id,
 					$expected_lock
 				)
 			)
 		);
 
-		return $this->require( $id );
+		return self::written( $flow, $now, name: $name, has_draft: true );
 	}
 
 	/**
@@ -609,6 +627,9 @@ final class FlowRepository {
 	 * @throws PersistenceException When the flow is missing or changed.
 	 */
 	public function set_enabled( int $id, bool $enabled, int $expected_lock, int $user_id ): FlowRecord {
+		$flow = $this->current( $id, $expected_lock );
+		$now  = $this->now();
+
 		$wpdb = $this->wpdb;
 		self::assert_guarded(
 			$wpdb,
@@ -618,14 +639,14 @@ final class FlowRepository {
 					$this->table( Schema::FLOWS ),
 					$enabled ? 1 : 0,
 					$user_id,
-					$this->now(),
-					$this->require( $id )->id,
+					$now,
+					$flow->id,
 					$expected_lock
 				)
 			)
 		);
 
-		return $this->require( $id );
+		return self::written( $flow, $now, enabled: $enabled );
 	}
 
 	/**
@@ -671,6 +692,71 @@ final class FlowRepository {
 	 */
 	public static function revision_context( string $flow_uuid, int $revision_no ): string {
 		return 'flow:' . $flow_uuid . ':revision:' . $revision_no;
+	}
+
+	/**
+	 * The flow as a write expects it: it exists and still has the caller's lock version.
+	 * Every change bumps the lock version, so a guarded write that then succeeds changed
+	 * exactly this record.
+	 *
+	 * @param int $id            Flow ID.
+	 * @param int $expected_lock Lock version the caller read.
+	 * @throws PersistenceException When the flow is missing or has changed.
+	 */
+	private function current( int $id, int $expected_lock ): FlowRecord {
+		$flow = $this->require( $id );
+		if ( $flow->lock_version !== $expected_lock ) {
+			throw new PersistenceException( 'webhook_craft_flow_conflict' );
+		}
+
+		return $flow;
+	}
+
+	/**
+	 * A flow after a guarded write, built from the values written rather than read back: a
+	 * read after the write could fail although the write is done (ADR-0015 §4, ADR-0019).
+	 *
+	 * @param FlowRecord  $before    The flow the write expected (see `current()`).
+	 * @param string      $now       Time written.
+	 * @param string|null $name      Name written; null keeps it.
+	 * @param bool|null   $enabled   Enabled state written; null keeps it.
+	 * @param bool|null   $has_draft Whether a draft was written; null keeps it.
+	 */
+	private static function written( FlowRecord $before, string $now, ?string $name = null, ?bool $enabled = null, ?bool $has_draft = null ): FlowRecord {
+		return new FlowRecord(
+			$before->id,
+			$before->uuid,
+			$name ?? $before->name,
+			$enabled ?? $before->enabled,
+			$before->active_revision_id,
+			$has_draft ?? $before->has_draft,
+			$before->lock_version + 1,
+			$before->created_at,
+			$now,
+			null
+		);
+	}
+
+	/**
+	 * A flow after a publish, built from the values written.
+	 *
+	 * @param FlowRecord     $before   The flow the publish expected: its lock version is the one
+	 *                                 the publish was given.
+	 * @param RevisionRecord $revision The new revision.
+	 */
+	public static function published( FlowRecord $before, RevisionRecord $revision ): FlowRecord {
+		return new FlowRecord(
+			$before->id,
+			$before->uuid,
+			$before->name,
+			$before->enabled,
+			$revision->id,
+			$before->has_draft,
+			$before->lock_version + 1,
+			$before->created_at,
+			$revision->created_at,
+			null
+		);
 	}
 
 	/**

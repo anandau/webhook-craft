@@ -13,6 +13,8 @@ use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRecord;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\PersistenceException;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\RevisionRecord;
 
 /**
@@ -63,16 +65,30 @@ final class FlowsController {
 			$items[] = self::summary( $flow, $revision );
 		}
 
+		return self::paged( $items, $total, $page, $per_page );
+	}
+
+	/**
+	 * A page of items with its totals, in the body and in the WordPress headers.
+	 *
+	 * @param list<array<string, mixed>> $items    Items.
+	 * @param int                        $total    Matching items in all pages.
+	 * @param int                        $page     Page.
+	 * @param int                        $per_page Items per page.
+	 */
+	private static function paged( array $items, int $total, int $page, int $per_page ): WP_REST_Response {
+		$pages    = max( 1, (int) ceil( $total / $per_page ) );
 		$response = new WP_REST_Response(
 			array(
-				'items'    => $items,
-				'total'    => $total,
-				'page'     => $page,
-				'per_page' => $per_page,
+				'items'       => $items,
+				'total'       => $total,
+				'total_pages' => $pages,
+				'page'        => $page,
+				'per_page'    => $per_page,
 			)
 		);
 		$response->header( 'X-WP-Total', (string) $total );
-		$response->header( 'X-WP-TotalPages', (string) max( 1, (int) ceil( $total / $per_page ) ) );
+		$response->header( 'X-WP-TotalPages', (string) $pages );
 
 		return $response;
 	}
@@ -89,10 +105,7 @@ final class FlowsController {
 			return RestResponse::error( 'webhook_craft_name_invalid', 400 );
 		}
 
-		$flow     = $this->services->flows->create( $name, get_current_user_id() );
-		$response = new WP_REST_Response( $this->detail( $flow ), 201 );
-
-		return $response;
+		return new WP_REST_Response( self::summary( $this->services->flows->create( $name, get_current_user_id() ), null ), 201 );
 	}
 
 	/**
@@ -108,7 +121,9 @@ final class FlowsController {
 	}
 
 	/**
-	 * `PATCH /flows/{id}`: renames, saves the draft, or both in one change.
+	 * `PATCH /flows/{id}`: renames, saves the draft, or both in one change. Answers with the
+	 * summary built from the values written and, for a draft, its issues; the definition is
+	 * read with `GET` (ADR-0019).
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -134,7 +149,9 @@ final class FlowsController {
 				return RestResponse::error( 'webhook_craft_nothing_to_update', 400 );
 			}
 
-			return new WP_REST_Response( $this->detail( $this->services->flows->rename( $flow->id, $name, $lock, get_current_user_id() ) ) );
+			$revision = $this->revision_before( $flow, $lock );
+
+			return new WP_REST_Response( self::summary( $this->services->flows->rename( $flow->id, $name, $lock, get_current_user_id() ), $revision ) );
 		}
 
 		$definition = RestResponse::definition( $request, 'definition' );
@@ -142,7 +159,11 @@ final class FlowsController {
 			return $definition;
 		}
 
-		return new WP_REST_Response( $this->detail( $this->services->lifecycle->save_draft( $flow->id, $definition[0], $lock, get_current_user_id(), $name ) ) );
+		$revision = $this->revision_before( $flow, $lock );
+		$issues   = $this->services->lifecycle->issues( $definition[0] );
+		$saved    = $this->services->lifecycle->save_draft( $flow->id, $definition[0], $lock, get_current_user_id(), $name );
+
+		return new WP_REST_Response( array_merge( self::summary( $saved, $revision ), array( 'issues' => $issues ) ) );
 	}
 
 	/**
@@ -162,14 +183,20 @@ final class FlowsController {
 			return $lock;
 		}
 
+		if ( $flow->lock_version !== $lock ) {
+			return RestResponse::error( 'webhook_craft_flow_conflict', 409 );
+		}
+
 		$draft = $this->services->flows->draft( $flow );
 		if ( null === $draft ) {
 			return RestResponse::error( 'webhook_craft_no_draft', 409 );
 		}
 
-		$this->services->lifecycle->publish( $flow->id, $draft, $lock, get_current_user_id() );
+		// The response is built from what was written: once the publish is committed, no
+		// further read can turn it into a failure (ADR-0015 §4, ADR-0019).
+		$revision = $this->services->lifecycle->publish( $flow->id, $draft, $lock, get_current_user_id() );
 
-		return $this->reread( $flow->id );
+		return new WP_REST_Response( self::summary( FlowRepository::published( $flow, $revision ), $revision ) );
 	}
 
 	/**
@@ -189,7 +216,9 @@ final class FlowsController {
 			return $lock;
 		}
 
-		return new WP_REST_Response( $this->detail( $this->services->lifecycle->enable( $flow->id, $lock, get_current_user_id() ) ) );
+		$revision = $this->revision_before( $flow, $lock );
+
+		return new WP_REST_Response( self::summary( $this->services->lifecycle->enable( $flow->id, $lock, get_current_user_id() ), $revision ) );
 	}
 
 	/**
@@ -210,7 +239,9 @@ final class FlowsController {
 			return $lock;
 		}
 
-		return new WP_REST_Response( $this->detail( $this->services->lifecycle->disable( $flow->id, $lock, get_current_user_id() ) ) );
+		$revision = $this->revision_before( $flow, $lock );
+
+		return new WP_REST_Response( self::summary( $this->services->lifecycle->disable( $flow->id, $lock, get_current_user_id() ), $revision ) );
 	}
 
 	/**
@@ -242,7 +273,7 @@ final class FlowsController {
 	}
 
 	/**
-	 * `GET /flows/{id}/revisions`: newest first, at most 100.
+	 * `GET /flows/{id}/revisions`: one page, newest first.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -253,13 +284,16 @@ final class FlowsController {
 			return $flow;
 		}
 
-		return new WP_REST_Response(
-			array(
-				'items' => array_map(
-					static fn ( RevisionRecord $revision ): array => self::revision( $revision, $flow ),
-					$this->services->flows->revisions( $flow )
-				),
-			)
+		$page     = self::integer( $request->get_param( 'page' ), 1 );
+		$per_page = self::integer( $request->get_param( 'per_page' ), 20 );
+
+		list( $revisions, $total ) = $this->services->flows->revisions( $flow, $page, $per_page );
+
+		return self::paged(
+			array_map( static fn ( RevisionRecord $revision ): array => self::revision( $revision, $flow ), $revisions ),
+			$total,
+			$page,
+			$per_page
 		);
 	}
 
@@ -277,14 +311,21 @@ final class FlowsController {
 	}
 
 	/**
-	 * The flow's detail, read again.
+	 * The active revision, read before a write that keeps it. A write that succeeds with the
+	 * caller's lock version changed nothing else, and revisions never change, so the response
+	 * needs no read after the write.
 	 *
-	 * @param int $id Flow ID.
+	 * @param FlowRecord $flow Flow, as read for this request.
+	 * @param int        $lock Lock version the caller read.
+	 * @throws PersistenceException When the flow has changed since the caller read it, or the
+	 *                              read fails (nothing is written then).
 	 */
-	private function reread( int $id ): WP_REST_Response|WP_Error {
-		$flow = $this->services->flows->find( $id );
+	private function revision_before( FlowRecord $flow, int $lock ): ?RevisionRecord {
+		if ( $flow->lock_version !== $lock ) {
+			throw new PersistenceException( 'webhook_craft_flow_conflict' );
+		}
 
-		return null === $flow ? RestResponse::error( 'webhook_craft_flow_not_found', 404 ) : new WP_REST_Response( $this->detail( $flow ) );
+		return null === $flow->active_revision_id ? null : $this->services->flows->active_revision( $flow );
 	}
 
 	/**
