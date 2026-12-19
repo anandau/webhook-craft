@@ -1,4 +1,4 @@
-import { parseSystemStatus } from '../src/boot';
+import { parseBoot, parseSystemStatus } from '../src/boot';
 
 describe( 'parseSystemStatus', () => {
 	it( 'falls back safely for malformed boot data', () => {
@@ -76,5 +76,42 @@ describe( 'parseSystemStatus', () => {
 			parseSystemStatus( { woocommerceVersion: '9.0.0' } )
 				.woocommerceVersion
 		).toBe( '9.0.0' );
+	} );
+} );
+
+describe( 'parseBoot', () => {
+	const origin = 'https://shop.test';
+
+	it( 'keeps same-origin URLs, a well-formed nonce and strict capabilities', () => {
+		const boot = parseBoot(
+			{
+				restRoot: 'https://shop.test/wp-json/webhook-craft/v1/',
+				adminUrl: '/wp-admin/admin.php?page=webhook-craft',
+				nonce: '0a1b2c3d4e',
+				capabilities: { manageFlows: true, manageSettings: 'yes' },
+			},
+			origin
+		);
+		expect( boot.restRoot ).toBe(
+			'https://shop.test/wp-json/webhook-craft/v1/'
+		);
+		expect( boot.adminUrl ).toBe(
+			'https://shop.test/wp-admin/admin.php?page=webhook-craft'
+		);
+		expect( boot.nonce ).toBe( '0a1b2c3d4e' );
+		expect( boot.capabilities.manageFlows ).toBe( true );
+		expect( boot.capabilities.manageSettings ).toBe( false );
+	} );
+
+	it( 'drops another origin and a malformed nonce, so the nonce is never sent elsewhere', () => {
+		const boot = parseBoot(
+			{ restRoot: 'https://evil.test/wp-json/', nonce: '<script>' },
+			origin
+		);
+		expect( boot.restRoot ).toBe( '' );
+		expect( boot.nonce ).toBe( '' );
+		expect( parseBoot( null, origin ).capabilities.manageFlows ).toBe(
+			false
+		);
 	} );
 } );

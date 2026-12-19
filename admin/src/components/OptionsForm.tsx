@@ -1,0 +1,227 @@
+/**
+ * WordPress dependencies
+ */
+import {
+	CheckboxControl,
+	FormTokenField,
+	SelectControl,
+	TextControl,
+} from '@wordpress/components';
+import { __ } from '@wordpress/i18n';
+
+/**
+ * Internal dependencies
+ */
+import type { OptionsSchema } from '../api/flows';
+import { JsonObject } from '../json/strict';
+import type { JsonValue } from '../json/strict';
+import { JsonTextField } from './JsonTextField';
+import { WholeNumberField } from './WholeNumberField';
+
+type Schema = Record< string, unknown >;
+
+function schema( value: unknown ): Schema {
+	return typeof value === 'object' &&
+		value !== null &&
+		! Array.isArray( value )
+		? ( value as Schema )
+		: {};
+}
+
+/**
+ * Whether a property is one this form renders as a control: text, integer, true/false, a
+ * choice from a list, or a list of texts.
+ *
+ * @param property Property schema.
+ */
+function supported( property: Schema ): boolean {
+	if ( Array.isArray( property.enum ) ) {
+		return property.enum.every( ( entry ) => typeof entry === 'string' );
+	}
+
+	switch ( property.type ) {
+		case 'string':
+		case 'integer':
+		case 'boolean':
+			return true;
+		case 'array':
+			return schema( property.items ).type === 'string';
+		default:
+			return false;
+	}
+}
+
+interface Props {
+	optionsSchema: OptionsSchema;
+	value: JsonObject;
+	onChange: ( value: JsonObject ) => void;
+}
+
+/**
+ * Trigger options as form controls, from the trigger's options schema. An option left empty
+ * is removed, so the trigger's default applies. When the schema has a shape this form does
+ * not render, the options are edited as JSON text instead. The server validates either way.
+ *
+ * @param props               Props.
+ * @param props.optionsSchema
+ * @param props.value
+ * @param props.onChange
+ */
+export function OptionsForm( { optionsSchema, value, onChange }: Props ) {
+	const properties = Object.entries( schema( optionsSchema.properties ) ).map(
+		( [ name, property ] ) => [ name, schema( property ) ] as const
+	);
+
+	if ( properties.length === 0 ) {
+		return <p>{ __( 'This trigger has no options.', 'webhook-craft' ) }</p>;
+	}
+
+	if ( ! properties.every( ( [ , property ] ) => supported( property ) ) ) {
+		return (
+			<JsonTextField
+				draftKey="trigger/options"
+				label={ __( 'Trigger options (JSON)', 'webhook-craft' ) }
+				value={ value }
+				rows={ 8 }
+				accept={ ( next ) =>
+					next instanceof JsonObject
+						? null
+						: __(
+								'The options must be an object, such as {}.',
+								'webhook-craft'
+							)
+				}
+				onChange={ ( next ) => {
+					if ( next instanceof JsonObject ) {
+						onChange( next );
+					}
+				} }
+			/>
+		);
+	}
+
+	const set = ( name: string, next: JsonValue | undefined ) =>
+		onChange(
+			next === undefined
+				? value.without( name )
+				: value.with( name, next )
+		);
+
+	return (
+		<div className="webhook-craft-options">
+			{ properties.map( ( [ name, property ] ) => {
+				const label =
+					typeof property.title === 'string' ? property.title : name;
+				const help =
+					typeof property.description === 'string'
+						? property.description
+						: undefined;
+				const current = value.get( name );
+
+				if ( Array.isArray( property.enum ) ) {
+					return (
+						<SelectControl
+							key={ name }
+							__next40pxDefaultSize
+							__nextHasNoMarginBottom
+							label={ label }
+							help={ help }
+							value={ typeof current === 'string' ? current : '' }
+							options={ [
+								{
+									value: '',
+									label: __( 'Default', 'webhook-craft' ),
+								},
+								...( property.enum as string[] ).map(
+									( entry ) => ( {
+										value: entry,
+										label: entry,
+									} )
+								),
+							] }
+							onChange={ ( next: string ) =>
+								set( name, next === '' ? undefined : next )
+							}
+						/>
+					);
+				}
+
+				switch ( property.type ) {
+					case 'boolean':
+						return (
+							<CheckboxControl
+								key={ name }
+								__nextHasNoMarginBottom
+								label={ label }
+								help={ help }
+								checked={ current === true }
+								onChange={ ( next: boolean ) =>
+									set( name, next )
+								}
+							/>
+						);
+					case 'integer':
+						return (
+							<WholeNumberField
+								key={ name }
+								draftKey={ `trigger/options/${ name }` }
+								label={ label }
+								help={ help }
+								optional
+								value={
+									typeof current === 'number' ? current : null
+								}
+								onChange={ ( next ) =>
+									set( name, next ?? undefined )
+								}
+							/>
+						);
+					case 'array':
+						return (
+							<FormTokenField
+								key={ name }
+								__next40pxDefaultSize
+								__nextHasNoMarginBottom
+								label={ label }
+								value={
+									Array.isArray( current )
+										? current.filter(
+												( item ): item is string =>
+													typeof item === 'string'
+											)
+										: []
+								}
+								onChange={ ( tokens ) => {
+									const items = tokens.map( ( token ) =>
+										typeof token === 'string'
+											? token
+											: token.value
+									);
+									set(
+										name,
+										items.length === 0 ? undefined : items
+									);
+								} }
+							/>
+						);
+					default:
+						return (
+							<TextControl
+								key={ name }
+								__next40pxDefaultSize
+								__nextHasNoMarginBottom
+								label={ label }
+								help={ help }
+								value={
+									typeof current === 'string' ? current : ''
+								}
+								onChange={ ( next: string ) =>
+									set( name, next === '' ? undefined : next )
+								}
+							/>
+						);
+				}
+			} ) }
+		</div>
+	);
+}

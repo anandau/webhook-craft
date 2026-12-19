@@ -106,3 +106,78 @@ export function parseSystemStatus( raw: unknown ): SystemStatus {
 		outboundDelivery: outboundDelivery ?? 'unknown',
 	};
 }
+
+/**
+ * What the admin application needs besides the status snapshot: where the REST API is, the
+ * nonce that WordPress's cookie authentication needs (never an authorization on its own),
+ * and which plugin capabilities the current user holds. The server checks every request
+ * again; capabilities here only decide what the screens offer.
+ */
+export interface Capabilities {
+	manageFlows: boolean;
+	manageCredentials: boolean;
+	viewLogs: boolean;
+	sendTests: boolean;
+	replay: boolean;
+	manageSettings: boolean;
+	viewSensitive: boolean;
+}
+
+export interface Boot {
+	status: SystemStatus;
+	restRoot: string;
+	nonce: string;
+	adminUrl: string;
+	capabilities: Capabilities;
+}
+
+function record( raw: unknown ): Record< string, unknown > {
+	return typeof raw === 'object' && raw !== null && ! Array.isArray( raw )
+		? ( raw as Record< string, unknown > )
+		: {};
+}
+
+/**
+ * Same-origin URLs only: anything else is dropped, so a tampered boot value cannot send the
+ * nonce elsewhere.
+ *
+ * @param value  Raw value.
+ * @param origin The page's origin.
+ */
+function sameOrigin( value: unknown, origin: string ): string {
+	if ( typeof value !== 'string' || value === '' ) {
+		return '';
+	}
+
+	try {
+		const url = new URL( value, origin );
+		return url.origin === origin ? url.toString() : '';
+	} catch {
+		return '';
+	}
+}
+
+export function parseBoot( raw: unknown, origin: string ): Boot {
+	const data = record( raw );
+	const can = record( data.capabilities );
+
+	return {
+		status: parseSystemStatus( raw ),
+		restRoot: sameOrigin( data.restRoot, origin ),
+		nonce:
+			typeof data.nonce === 'string' &&
+			/^[0-9a-f]{1,32}$/i.test( data.nonce )
+				? data.nonce
+				: '',
+		adminUrl: sameOrigin( data.adminUrl, origin ),
+		capabilities: {
+			manageFlows: bool( can.manageFlows ),
+			manageCredentials: bool( can.manageCredentials ),
+			viewLogs: bool( can.viewLogs ),
+			sendTests: bool( can.sendTests ),
+			replay: bool( can.replay ),
+			manageSettings: bool( can.manageSettings ),
+			viewSensitive: bool( can.viewSensitive ),
+		},
+	};
+}

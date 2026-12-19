@@ -18,6 +18,8 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 | D39 | Split 3B | 3B1: credentials, settings and health. 3B2: deliveries, cancel, replay and test sends |
 | D40 | ADR-0020 and the 3B1 criteria | Accepted with corrections (B): every check of a settings change runs before anything is written; a completed change answers with success, with the waiting count best-effort |
 | D41 | ADR-0021 and the 3B2 criteria | Accepted with corrections (B, option 1): a committed replay or test send answers with success; a replay names the replay count seen, so one view writes one replay; flow-list counts read only the page's flows |
+| D42 | ADR-0022: DataViews 22.3.1 through `@wordpress/dataviews/wp` | Accepted (A): pinned, bundled through `/wp`, styles bundled, error-boundary fallback to a `wp-components` table |
+| D43 | Split 3C | 3C1: admin shell, flows list, editor frame with trigger, destination and delivery tabs, preview, exact JSON (payload and conditions as checked JSON text). 3C2: visual builders for conditions and the payload tree with transform chains |
 | D35 | ADR-0019 and the 3A criteria | Accepted with corrections (B): write responses from written values, stored previews bound to their lock version, paged revision history; the exact-JSON-text API and draft issues from the publish validator accepted explicitly |
 
 ## Checkpoints
@@ -27,7 +29,8 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 | **3A** REST core | Catalog; flows list, create, detail, draft save and rename, publish, enable, disable, delete; revisions; preview samples; preview (ADR-0019) | Deliveries, credentials, settings, health routes; any UI |
 | **3B1** REST operations: credentials, settings, health (D39) | Credentials (create, rotate, revoke; write-only secrets; enabled-flow reference counts); settings (global pause, resume acknowledgement, origin re-record, each release a send-or-cancel review, D36); health (ADR-0020) | Deliveries; UI |
 | **3B2** REST operations: deliveries (D39) | Delivery list and detail (safe history), cancel and replay; test sends (D37); destination host and delivery counts in the flow list | Reveal (Phase 5, D38); UI |
-| **3C** Editor UI | Admin shell and routing; flows list (DataViews, D33); five-tab editor (trigger, conditions, payload tree with transform chains, destination, delivery); preview drawer; lossless JSON handling of definitions | Operations screens |
+| **3C1** Editor frame (D43) | Admin shell and routing; flows list (DataViews, D33, D42); editor with save, publish, enable and disable; trigger, destination and delivery tabs; conditions and payload as checked JSON text; preview drawer; lossless JSON handling of definitions | Visual builders; operations screens |
+| **3C2** Visual builders (D43) | Conditions builder; payload tree with transform chains | Operations screens |
 | **3D** Operations UI | Delivery history and detail, replay and cancel; credentials; settings and health with the resume acknowledgement; Playwright end-to-end tests in CI (D32) | Phase 4 WooCommerce work |
 
 ## 3A acceptance criteria
@@ -64,3 +67,13 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 5. A confirmed test send queues the published revision once, as an `is_test` delivery with one attempt, for an enabled or disabled flow; an unpublished flow is 409. The worker sends it while the flow is disabled, not once it is deleted.
 6. The flow list shows the destination host and the last 7 days of live delivery counts, without test sends, reading only the page's flows.
 7. No REST request sends anything. Unit suite (PHP 8.1 and 8.4), PHPCS, PHPStan, the JS checks and the integration suite in CI are green on the final head.
+
+## 3C1 acceptance criteria
+
+1. The Webhook Craft screen opens for users with `webhook_craft_manage_flows` or `webhook_craft_manage_settings`, and only on that screen are its script and styles loaded. The boot data holds the REST root, a REST nonce and the user's plugin capabilities; the status snapshot only for users who manage settings. The client accepts a REST root of the page's own origin only.
+2. The flows list uses DataViews with server paging, search, the enabled and trigger filters, and name or updated order; it shows state, trigger, destination host and the last 7 days of live deliveries, and offers edit, enable or disable, and delete with confirmation. An empty site explains what a flow is. If DataViews fails to render, a plain table shows the same flows and paging.
+3. Definitions are read and saved exactly: member order (including keys that look like numbers), `{}` versus `[]`, null versus missing, and safe integers are kept; fractions, exponents, `-0`, unsafe integers, duplicate keys and `__proto__`, `constructor` or `prototype` keys are rejected with a code and position. Saving changes only what was edited.
+4. The editor saves drafts (with the lock version read), publishes the saved draft only when it has no issues and no unsaved changes, and enables or disables a published flow. Server issues show on their tab; a stale lock version is reported without losing the unsaved changes.
+5. The trigger tab edits the trigger and its options from the trigger's options schema; the destination tab edits the address, method, body format, timeout, authentication with a credential chosen by name (or by ID without the credentials capability), headers and query; the delivery tab edits attempts, retry mode, the missing-value policy and the receiver idempotency header. Conditions and payload are JSON text, checked as typed; text that is not accepted blocks saving.
+6. Preview runs the saved flow at its lock version, or the unsaved text, against a synthetic or permitted record sample. It shows the masked request, header names and the payload text exactly as the server wrote it (decimals unchanged). It never sends or saves.
+7. JS lint, typecheck, unit tests and build; PHP unit suites (8.1 and 8.4), PHPCS, PHPStan and the integration suite in CI are green on the final head.
