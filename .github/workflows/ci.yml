@@ -336,11 +336,64 @@ jobs:
       - if: always()
         run: npx wp-env stop || true
 
+  e2e:
+    # Decisions D32, D46, D48 to D50 (ADR-0023): Playwright browser tests of the admin, with an
+    # axe accessibility scan of every screen, on the oldest and the latest supported WordPress.
+    # The site of .wp-env.e2e.json never sends: it is not a production site, so the send gate
+    # holds every delivery, WordPress blocks outbound HTTP, and deliveries are seeded (D50).
+    name: Browser tests on WP ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    needs: [ js, php ]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: '6.6 / PHP 8.1'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+          - label: 'latest / PHP 8.3'
+            core: null
+            php: '8.3'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22'
+          cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          tools: composer:v2
+          coverage: none
+      - run: npm ci
+      - run: npm run build
+      - run: composer install --no-dev --no-interaction --no-progress --prefer-dist
+      - run: npx playwright install --with-deps chromium
+      - name: Select WordPress and PHP versions, with a master key made for this run only
+        run: |
+          # A throwaway key: 32 random bytes, masked in the log, never stored or reused.
+          key=$(openssl rand -base64 32)
+          echo "::add-mask::${key}"
+          printf '{"core": %s, "phpVersion": "%s", "config": {"WEBHOOK_CRAFT_MASTER_KEY": "%s"}}' \
+            '${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}' '${{ matrix.php }}' "$key" > .wp-env.e2e.override.json
+      - run: npx wp-env --config=.wp-env.e2e.json start
+      - run: npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-${{ strategy.job-index }}
+          path: artifacts/e2e/results
+          retention-days: 7
+      - if: always()
+        run: |
+          npx wp-env --config=.wp-env.e2e.json destroy --force || npx wp-env --config=.wp-env.e2e.json stop || true
+          rm -f .wp-env.e2e.override.json
+
   tested-tree:
     # Decision D44: records the git tree a fully successful pull request run tested, for job gate.
     name: Record the tested tree
     if: github.event_name == 'pull_request'
-    needs: [ js, php, integration, activation ]
+    needs: [ js, php, integration, activation, e2e ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

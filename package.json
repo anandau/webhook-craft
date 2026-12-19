@@ -11,12 +11,13 @@
 	"scripts": {
 		"build": "wp-scripts build admin/src/index.tsx --output-path=assets/build",
 		"start": "wp-scripts start admin/src/index.tsx --output-path=assets/build",
-		"lint:js": "wp-scripts lint-js admin/src admin/tests",
-		"typecheck": "tsc --noEmit",
+		"lint:js": "wp-scripts lint-js admin/src admin/tests tests/E2E",
+		"typecheck": "tsc --noEmit && tsc --noEmit -p tests/E2E",
 		"test:js": "wp-scripts test-unit-jest --config jest.config.js",
 		"check": "npm run lint:js && npm run typecheck && npm run test:js && npm run build",
 		"env:start": "wp-env start",
-		"env:stop": "wp-env stop"
+		"env:stop": "wp-env stop",
+		"test:e2e": "playwright test --config tests/E2E/playwright.config.ts"
 	},
 	"dependencies": {
 		"@wordpress/components": "45.2.1",
@@ -26,11 +27,14 @@
 		"@wordpress/i18n": "7.4.1"
 	},
 	"devDependencies": {
+		"@axe-core/playwright": "4.14.1",
 		"@babel/core": "7.29.20",
+		"@playwright/test": "1.66.0",
 		"@types/jest": "30.0.0",
 		"@types/react": "18.3.28",
 		"@types/react-dom": "18.3.7",
 		"@wordpress/babel-preset-default": "8.55.0",
+		"@wordpress/e2e-test-utils-playwright": "3.5.0",
 		"@wordpress/env": "12.4.0",
 		"@wordpress/eslint-plugin": "30.0.0",
 		"@wordpress/jest-preset-default": "14.2.0",
