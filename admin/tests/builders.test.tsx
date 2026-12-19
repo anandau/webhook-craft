@@ -334,6 +334,7 @@ describe( 'payload builder', () => {
 			'text.truncate',
 			'type.integer',
 			'value.map',
+			'text.replace',
 		] );
 		await choose( add(), 'text.truncate' );
 		await type( field( container, 'length' ), '5' );
@@ -515,6 +516,55 @@ describe( 'payload builder', () => {
 		expect( output( container ) ).toBe(
 			initial.slice( 0, -2 ) + ',{"kind":"field","ref":"post.title"}]}'
 		);
+		unmount();
+	} );
+	it( 'keeps null when the type of a fixed value is set to null', async () => {
+		const { container, unmount } = await render(
+			<Harness
+				member="payload"
+				initial='{"kind":"literal","value":"x"}'
+			/>
+		);
+		await choose( select( container, 'Payload: value: type' ), 'null' );
+		expect( output( container ) ).toBe( '{"kind":"literal","value":null}' );
+		expect( select( container, 'Payload: value: type' )?.value ).toBe(
+			'null'
+		);
+		expect( container.textContent ).toContain( 'Produces null' );
+
+		// A default value can be null too, distinct from a missing value.
+		await choose(
+			select( container, 'When the value is missing' ),
+			'default'
+		);
+		await choose( select( container, 'Default value: type' ), 'null' );
+		expect( output( container ) ).toBe(
+			'{"kind":"literal","value":null,"on_missing":"default","default_value":null}'
+		);
+		expect( select( container, 'Default value: type' )?.value ).toBe(
+			'null'
+		);
+		unmount();
+	} );
+
+	it( 'keeps an empty replacement, which a required option allows', async () => {
+		const { container, unmount } = await render(
+			<Harness
+				member="payload"
+				initial='{"kind":"field","ref":"post.title"}'
+			/>
+		);
+		await choose(
+			select( container, 'Add a transformer' ),
+			'text.replace'
+		);
+		await type( field( container, 'search' ), '-' );
+		await type( field( container, 'replace' ), 'x' );
+		await type( field( container, 'replace' ), '' );
+		expect( output( container ) ).toBe(
+			'{"kind":"field","ref":"post.title","transforms":[{"id":"text.replace","options":{"search":"-","replace":""}}]}'
+		);
+		expect( field( container, 'replace' )?.value ).toBe( '' );
 		unmount();
 	} );
 } );

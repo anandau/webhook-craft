@@ -185,7 +185,7 @@ describe( 'builder scope', () => {
 		);
 		expect(
 			ids( transformersFor( catalog, of( 'unknown' ) ) ).length
-		).toBe( 5 );
+		).toBe( 6 );
 
 		expect( ids( operatorsFor( catalog, of( 'post.id' ) ) ) ).toEqual( [
 			'equals',

@@ -195,6 +195,27 @@ export const builderCatalog = {
 			version: 1,
 			returns_missing: false,
 		},
+		{
+			// The engine's text.replace options schema (TextReplace.php).
+			id: 'text.replace',
+			label: 'Replace text',
+			description: 'Replaces every occurrence of a literal text.',
+			category: 'text',
+			accepted_types: [ 'string' ],
+			output_types: [ 'string' ],
+			options_schema: {
+				type: 'object',
+				properties: {
+					search: { type: 'string', minLength: 1, maxLength: 1000 },
+					replace: { type: 'string', maxLength: 1000 },
+				},
+				required: [ 'search', 'replace' ],
+			},
+			accepts_missing: false,
+			examples: [],
+			version: 1,
+			returns_missing: false,
+		},
 	],
 	operators: [
 		{

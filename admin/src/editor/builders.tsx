@@ -410,6 +410,26 @@ function literalMode( value: JsonValue ): LiteralMode {
 	return value === null ? 'null' : 'json';
 }
 
+/**
+ * The value a fixed value starts with when its type is chosen. Null stays null.
+ *
+ * @param mode Chosen type.
+ */
+function starterLiteral( mode: string ): JsonValue {
+	switch ( mode ) {
+		case 'number':
+			return 0;
+		case 'boolean':
+			return false;
+		case 'null':
+			return null;
+		case 'json':
+			return new JsonObject();
+		default:
+			return '';
+	}
+}
+
 interface LiteralInputProps {
 	label: string;
 	path: string;
@@ -463,14 +483,7 @@ function LiteralInput( { label, path, value, onChange }: LiteralInputProps ) {
 				] }
 				onChange={ ( next: string ) => {
 					drafts?.clear( path );
-					const starters: Record< string, JsonValue > = {
-						text: '',
-						number: 0,
-						boolean: false,
-						null: null,
-						json: new JsonObject(),
-					};
-					onChange( starters[ next ] ?? '' );
+					onChange( starterLiteral( next ) );
 				} }
 			/>
 			{ mode === 'text' && (

@@ -62,8 +62,9 @@ interface Props {
 }
 
 /**
- * Trigger options as form controls, from the trigger's options schema. An option left empty
- * is removed, so the trigger's default applies. When the schema has a shape this form does
+ * Options as form controls, from an options schema (a trigger's or a transformer's). An
+ * optional option left empty is removed, so its default applies; a required text option
+ * keeps empty text, which can be a valid value (such as replacing with nothing). When the schema has a shape this form does
  * not render, the options are edited as JSON text instead. The server validates either way.
  *
  * @param props               Props.
@@ -114,6 +115,11 @@ export function OptionsForm( {
 		);
 	}
 
+	const required = Array.isArray( optionsSchema.required )
+		? optionsSchema.required.filter(
+				( entry ): entry is string => typeof entry === 'string'
+			)
+		: [];
 	const set = ( name: string, next: JsonValue | undefined ) =>
 		onChange(
 			next === undefined
@@ -230,7 +236,15 @@ export function OptionsForm( {
 									typeof current === 'string' ? current : ''
 								}
 								onChange={ ( next: string ) =>
-									set( name, next === '' ? undefined : next )
+									// Empty text removes an optional option, so its default
+									// applies; a required option keeps the empty text.
+									set(
+										name,
+										next === '' &&
+											! required.includes( name )
+											? undefined
+											: next
+									)
 								}
 							/>
 						);

@@ -17,13 +17,22 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 3B1 REST operations: credentials, settings, health (complete 2026-12-19; PR #25; ADR-0020 accepted with corrections, D40 B)
   - [x] 3B2 REST operations: deliveries, replay, test sends (complete 2026-12-19; PR #26; ADR-0021 accepted with corrections, D41 B option 1)
   - [x] 3C1 Editor frame: admin shell, flows list, editor tabs, preview (PR #27, `46cef5b`; ADR-0022 accepted, D42 A; split D43)
-  - [ ] 3C2 Visual builders for conditions and payload
+  - [ ] 3C2 Visual builders for conditions and payload (in review: PR #29)
   - [ ] 3D Operations UI and browser tests
 - [ ] Phase 4: WooCommerce pilot
 - [ ] Phase 5: Hardening
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
+
+## Phase 3, checkpoint 3C2: what exists (in review, PR #29)
+
+- The Conditions and Payload tabs open in visual builders (`admin/src/editor/builders.tsx`), with the exact JSON text one switch away. Switching is refused while the side being left holds text that is not accepted.
+- Conditions: none (every event sends) or nested ALL/ANY groups. A rule compares a field, fixed value or text, with only the comparisons whose left types fit (`admin/src/editor/scope.ts`). Comparisons without a right side drop it.
+- Payload: fixed values (text, whole number, true/false, null, JSON), fields, text with fields, objects, lists, per-item maps and filtered lists. Each node has a transformer chain (only transformers that accept the current type, options from their schema, the type each step turns into) and a missing-value policy.
+- The field picker is grouped by provider and searchable by label or field ID. It shows type, nullability and sensitivity, and inside maps and filters it adds `item`, `item.<field>` and `index`.
+- Rows move with buttons; drafts move or go with their rows. A part the builder does not understand stays as JSON text, exactly as written.
+- Open: the preview does not yet show each transformer's intermediate value or the failing step on the builder rows (`docs/UI_UX.md`, payload). The preview panel shows the server's result and trace as in 3C1. Planned with 3D, unless the product owner places it elsewhere.
 
 ## Phase 3, checkpoint 3C1: what exists
 
@@ -272,4 +281,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoints 3A (REST core), 3B1 (credentials, settings, health) and 3B2 (deliveries, replay, test sends) are complete, and 3C (editor UI) is next, starting with the DataViews evaluation ADR (D33); see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends) and 3C1 (editor frame) are complete, 3C2 (visual builders) is in review, and 3D (operations UI and browser tests) follows; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
