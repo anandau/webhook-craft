@@ -348,6 +348,131 @@ describe( 'flow editor', () => {
 		unmount();
 	} );
 
+	it( 'confirms a test after publishing with the destination now published', async () => {
+		const revision = ( id: number ) => ( {
+			id,
+			revision_no: id,
+			trigger_id: 'wp.post.published',
+		} );
+		let current: unknown = detail( {
+			active_revision: revision( 1 ),
+			destination_host: 'hooks.example.com',
+		} );
+		const client = fakeClient( {
+			'GET flows/7': () => current,
+			'GET samples': {
+				items: [
+					{
+						kind: 'synthetic',
+						id: 'synthetic.post.basic',
+						label: 'Sample post',
+					},
+				],
+			},
+			// Like the server, an action answers with the summary only: no destination host.
+			'POST flows/7/publish': () => {
+				current = detail( {
+					active_revision: revision( 2 ),
+					destination_host: 'new.example.net',
+					lock_version: 2,
+				} );
+				return flowSummary( {
+					active_revision: revision( 2 ),
+					lock_version: 2,
+				} );
+			},
+		} );
+		const { container, unmount } = await render(
+			<FlowEditor
+				client={ client }
+				catalog={ await catalogFixture() }
+				capabilities={ capabilities }
+				id={ 7 }
+			/>
+		);
+		await flush();
+
+		await click( button( container, 'Publish' ) );
+		await click( button( container, 'Preview' ) );
+		await flush();
+		await click( button( container, 'Send test…' ) );
+		expect( document.body.textContent ).toContain(
+			'This sends a real request to new.example.net, built by published revision 2'
+		);
+		expect(
+			button( document.body, 'Send test' )?.getAttribute(
+				'aria-disabled'
+			)
+		).not.toBe( 'true' );
+		await click( button( document.body, 'Cancel' ) );
+		unmount();
+	} );
+
+	it( 'drops a preview once a field holds an edit, accepted or not, and ignores a late answer', async () => {
+		const answer = {
+			valid: true,
+			matched: false,
+			payload_json: null,
+			request: null,
+			redacted: false,
+			trace: [
+				{
+					pointer: '/conditions',
+					step: 'conditions.evaluated',
+					attributes: { matched: false },
+				},
+			],
+			trace_truncated: false,
+			warnings: [],
+			errors: [],
+		};
+		let held = deferred< unknown >();
+		const client = fakeClient( {
+			'GET flows/7': detail(),
+			'GET samples': {
+				items: [
+					{
+						kind: 'synthetic',
+						id: 'synthetic.post.basic',
+						label: 'Sample post',
+					},
+				],
+			},
+			'POST preview': () => held.promise,
+		} );
+		const { container, unmount } = await render(
+			<FlowEditor
+				client={ client }
+				catalog={ await catalogFixture() }
+				capabilities={ capabilities }
+				id={ 7 }
+			/>
+		);
+		await flush();
+		await click( button( container, 'Preview' ) );
+		await flush();
+		await click( button( container, 'Destination' ) );
+
+		await click( button( container, 'Run preview' ) );
+		held.resolve( answer );
+		await flush();
+		expect( container.textContent ).toContain( 'Evaluation steps (1)' );
+
+		// Text that is not accepted changes nothing in the definition, yet the result goes.
+		await type( field( container, 'Timeout (seconds)' ), '-0' );
+		expect( container.textContent ).not.toContain( 'Evaluation steps' );
+
+		// An answer to a preview started before an edit is not shown after it.
+		await type( field( container, 'Timeout (seconds)' ), '20' );
+		held = deferred< unknown >();
+		await click( button( container, 'Run preview' ) );
+		await type( field( container, 'Timeout (seconds)' ), '-1.5' );
+		held.resolve( answer );
+		await flush();
+		expect( container.textContent ).not.toContain( 'Evaluation steps' );
+		unmount();
+	} );
+
 	it( 'keeps a typed name across enable and across a pending save', async () => {
 		const published = {
 			active_revision: {

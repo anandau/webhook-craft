@@ -259,6 +259,49 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		self::assertSame( 0, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::DELIVERIES ) ) );
 	}
 
+	public function test_a_test_send_refuses_a_revision_other_than_the_one_confirmed(): void {
+		$services  = Plugin::rest_services( self::$test_vault );
+		$flow_id   = self::flow( false );
+		$confirmed = $services->flows->find( $flow_id );
+		self::assertNotNull( $confirmed );
+		self::assertNotNull( $confirmed->active_revision_id );
+
+		// Another tab publishes after the administrator saw the confirmation.
+		$published = $services->lifecycle->publish( $flow_id, PilotCatalog::fixture( 'tests/Fixtures/flows/post-published.v1.json' ), $confirmed->lock_version, 1 );
+		self::assertNotSame( $confirmed->active_revision_id, $published->id );
+
+		self::assertSame(
+			array( 409, 'webhook_craft_revision_changed' ),
+			self::failure(
+				self::call(
+					'POST',
+					'/test-deliveries',
+					array(
+						'flow_id'     => $flow_id,
+						'revision_id' => $confirmed->active_revision_id,
+						'confirm'     => true,
+					)
+				)
+			)
+		);
+		self::assertSame( 0, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE flow_id = %d', self::wpdb()->prefix . Schema::DELIVERIES, $flow_id ) ), 'Nothing is queued for a revision that was not confirmed.' );
+
+		$response = self::call(
+			'POST',
+			'/test-deliveries',
+			array(
+				'flow_id'     => $flow_id,
+				'revision_id' => $published->id,
+				'confirm'     => true,
+			)
+		);
+		self::assertSame( 202, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$outbox = new DeliveryRepository( self::wpdb(), self::$test_vault ?? self::vault(), new FixedClock() );
+		$test   = $outbox->find( (int) self::data( $response )['id'] );
+		self::assertNotNull( $test );
+		self::assertSame( $published->id, $test->revision_id );
+	}
+
 	public function test_a_test_send_queues_the_published_revision_once(): void {
 		$flow_id = self::flow( false );
 

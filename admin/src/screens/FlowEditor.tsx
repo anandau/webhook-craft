@@ -146,6 +146,15 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 		[ drafts ]
 	);
 	const blocked = invalidTabs.size > 0;
+	// Every field text, accepted or not: a preview result no longer describes the screen
+	// once one changes.
+	const draftSignature = useMemo(
+		() =>
+			JSON.stringify(
+				Array.from( drafts, ( [ key, draft ] ) => [ key, draft.text ] )
+			),
+		[ drafts ]
+	);
 	// Text that is not accepted is an unsaved change too: it is on screen but in no definition.
 	const unsaved = dirty || blocked;
 	const guard = useLeaveGuard( unsaved );
@@ -704,6 +713,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 						}
 						unsaved={ dirty && root !== null ? text : null }
 						blocked={ blocked }
+						edits={ draftSignature }
 						canSendTests={
 							capabilities.sendTests && capabilities.manageFlows
 						}

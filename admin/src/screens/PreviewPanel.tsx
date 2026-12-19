@@ -16,8 +16,13 @@ import { __, sprintf } from '@wordpress/i18n';
  */
 import type { Client } from '../api/client';
 import { sendTest } from '../api/deliveries';
-import { listSamples, preview } from '../api/flows';
-import type { FlowDetail, PreviewResult, Sample } from '../api/flows';
+import { getFlow, listSamples, preview } from '../api/flows';
+import type {
+	FlowDetail,
+	PreviewResult,
+	RevisionSummary,
+	Sample,
+} from '../api/flows';
 import { IssueList } from '../components/IssueList';
 import { stepLabel } from '../editor/trace';
 import { navigate } from '../router';
@@ -32,6 +37,8 @@ interface Props {
 	unsaved: string | null;
 	/** Whether a field holds text that is not accepted, so neither version is what is on screen. */
 	blocked?: boolean;
+	/** Changes with every field edit, accepted or not, so an older result is dropped. */
+	edits?: string;
 	/** Whether the user may queue test sends (send tests and manage flows). */
 	canSendTests?: boolean;
 	/** Whether the user may open delivery history. */
@@ -56,6 +63,7 @@ function sampleKey( sample: Sample ): string {
  * @param props.triggerId
  * @param props.unsaved
  * @param props.blocked
+ * @param props.edits
  * @param props.canSendTests
  * @param props.canViewLogs
  * @param props.onResult
@@ -67,6 +75,7 @@ export function PreviewPanel( {
 	triggerId,
 	unsaved,
 	blocked = false,
+	edits = '',
 	canSendTests = false,
 	canViewLogs = false,
 	onResult,
@@ -77,7 +86,10 @@ export function PreviewPanel( {
 	const [ result, setResult ] = useState< PreviewResult | null >( null );
 	const [ error, setError ] = useState< string | null >( null );
 	const [ running, setRunning ] = useState( false );
-	const [ testing, setTesting ] = useState( false );
+	// The published revision and destination read when the confirmation opens.
+	const [ testing, setTesting ] = useState< TestTarget | 'loading' | null >(
+		null
+	);
 	const [ queued, setQueued ] = useState< number | null >( null );
 	const [ testError, setTestError ] = useState< string | null >( null );
 	// Answers to an earlier run, or for an earlier definition, are ignored.
@@ -110,7 +122,7 @@ export function PreviewPanel( {
 	useEffect( () => {
 		run.current++;
 		setResult( null );
-	}, [ unsaved, flow.lockVersion, chosen ] );
+	}, [ unsaved, flow.lockVersion, chosen, blocked, edits ] );
 
 	useEffect( () => {
 		onResult?.( result );
@@ -120,6 +132,33 @@ export function PreviewPanel( {
 	useEffect( () => () => onResult?.( null ), [ onResult ] );
 
 	const sample = samples?.find( ( item ) => sampleKey( item ) === chosen );
+
+	// Reads what would be sent now, so the confirmation names the revision and destination
+	// that are published at this moment, not those loaded with the editor.
+	const openTest = async () => {
+		setTesting( 'loading' );
+		setTestError( null );
+		try {
+			const current = await getFlow( client, flow.id );
+			if ( current.activeRevision === null ) {
+				setTesting( null );
+				setTestError(
+					__(
+						'The flow is no longer published. Nothing was sent.',
+						'webhook-craft'
+					)
+				);
+				return;
+			}
+			setTesting( {
+				revision: current.activeRevision,
+				host: current.destinationHost,
+			} );
+		} catch ( failure ) {
+			setTesting( null );
+			setTestError( failureMessage( failure ) );
+		}
+	};
 
 	const start = async () => {
 		if ( sample === undefined ) {
@@ -269,9 +308,12 @@ export function PreviewPanel( {
 					) }
 					<Button
 						variant="secondary"
-						onClick={ () => setTesting( true ) }
+						onClick={ openTest }
+						isBusy={ testing === 'loading' }
 						disabled={
-							flow.activeRevision === null || sample === undefined
+							flow.activeRevision === null ||
+							sample === undefined ||
+							testing !== null
 						}
 						accessibleWhenDisabled
 					>
@@ -279,21 +321,22 @@ export function PreviewPanel( {
 					</Button>
 				</div>
 			) }
-			{ testing &&
-				sample !== undefined &&
-				flow.activeRevision !== null && (
+			{ testing !== null &&
+				testing !== 'loading' &&
+				sample !== undefined && (
 					<TestConfirm
-						flow={ flow }
+						target={ testing }
 						sample={ sample }
-						onClose={ () => setTesting( false ) }
+						onClose={ () => setTesting( null ) }
 						onConfirm={ async () => {
-							setTesting( false );
+							setTesting( null );
 							setTestError( null );
 							setQueued( null );
 							try {
 								const answer = await sendTest(
 									client,
 									flow.id,
+									testing.revision.id,
 									sample
 								);
 								setQueued( answer.id );
@@ -436,22 +479,30 @@ function Outcome( { result }: { result: PreviewResult } ) {
 	);
 }
 
+interface TestTarget {
+	revision: RevisionSummary;
+	/** Host of the published destination; null when the server could not name it. */
+	host: string | null;
+}
+
 /**
- * Confirms a test send: it is a real request to the published destination (D37).
+ * Confirms a test send: it is a real request to the published destination (D37). It names
+ * the revision and host read when it opened, and the send names that revision, so a
+ * publication in the meantime is refused rather than sent.
  *
  * @param props           Props.
- * @param props.flow      Flow.
+ * @param props.target    Published revision and destination host.
  * @param props.sample    Chosen sample.
  * @param props.onClose   Closes without sending.
  * @param props.onConfirm Queues the test.
  */
 function TestConfirm( {
-	flow,
+	target,
 	sample,
 	onClose,
 	onConfirm,
 }: {
-	flow: FlowDetail;
+	target: TestTarget;
 	sample: Sample;
 	onClose: () => void;
 	onConfirm: () => void;
@@ -461,18 +512,27 @@ function TestConfirm( {
 			title={ __( 'Send a test request?', 'webhook-craft' ) }
 			onRequestClose={ onClose }
 		>
-			<p>
-				{ sprintf(
-					/* translators: 1: destination host, 2: sample name. */
-					__(
-						'This sends a real request to %1$s, built from the sample "%2$s". The receiver may act on it.',
+			{ target.host === null ? (
+				<Notice status="error" isDismissible={ false }>
+					{ __(
+						'The published destination could not be read, so the test cannot be confirmed. Close this and try again.',
 						'webhook-craft'
-					),
-					flow.destinationHost ??
-						__( 'the published destination', 'webhook-craft' ),
-					sample.label
-				) }
-			</p>
+					) }
+				</Notice>
+			) : (
+				<p>
+					{ sprintf(
+						/* translators: 1: destination host, 2: revision number, 3: sample name. */
+						__(
+							'This sends a real request to %1$s, built by published revision %2$d from the sample "%3$s". The receiver may act on it.',
+							'webhook-craft'
+						),
+						target.host,
+						target.revision.revisionNo,
+						sample.label
+					) }
+				</p>
+			) }
 			{ sample.kind === 'record' && (
 				<Notice status="warning" isDismissible={ false }>
 					{ __(
@@ -491,7 +551,12 @@ function TestConfirm( {
 				<Button variant="secondary" onClick={ onClose }>
 					{ __( 'Cancel', 'webhook-craft' ) }
 				</Button>
-				<Button variant="primary" onClick={ onConfirm }>
+				<Button
+					variant="primary"
+					onClick={ onConfirm }
+					disabled={ target.host === null }
+					accessibleWhenDisabled
+				>
 					{ __( 'Send test', 'webhook-craft' ) }
 				</Button>
 			</div>

@@ -129,6 +129,11 @@ function known( code: string ): string | null {
 				'This delivery has been replayed the maximum number of times.',
 				'webhook-craft'
 			);
+		case 'webhook_craft_revision_changed':
+			return __(
+				'Another revision was published since you confirmed. Nothing was sent. Check the new details and confirm again.',
+				'webhook-craft'
+			);
 		case 'webhook_craft_replay_conflict':
 			return __(
 				'This delivery was replayed since you opened it. Reload to see the latest replays before replaying again.',

@@ -277,19 +277,23 @@ export async function replayDelivery(
 /**
  * Queues a test send of a flow's published revision with a synthetic sample (D37).
  *
- * @param client Client.
- * @param flowId Flow ID.
- * @param sample A synthetic sample ID, or a post the user may read; the server's default
- *               synthetic sample when omitted.
+ * @param client     Client.
+ * @param flowId     Flow ID.
+ * @param revisionId
+ * @param sample     A synthetic sample ID, or a post the user may read; the server's default
+ *                   synthetic sample when omitted.
  */
 export async function sendTest(
 	client: Client,
 	flowId: number,
+	revisionId: number,
 	sample?: Sample
 ): Promise< Queued > {
+	// The server refuses another published revision than the one confirmed.
 	const body: Record< string, unknown > = {
 		confirm: true,
 		flow_id: flowId,
+		revision_id: revisionId,
 	};
 	if ( sample !== undefined ) {
 		body.sample = sampleReference( sample );

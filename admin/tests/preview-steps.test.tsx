@@ -1,3 +1,4 @@
+import { ApiError } from '../src/api/client';
 import { getCatalog, parseFlowDetail, parsePreview } from '../src/api/flows';
 import type { Catalog } from '../src/api/flows';
 import { ConditionsBuilder, PayloadBuilder } from '../src/editor/builders';
@@ -217,7 +218,7 @@ const samples = {
 	],
 };
 
-const published = parseFlowDetail( {
+const publishedRaw = {
 	...flowSummary( {
 		active_revision: {
 			id: 30,
@@ -230,7 +231,8 @@ const published = parseFlowDetail( {
 	definition_source: 'draft',
 	issues: [],
 	destination_host: 'hooks.example.com',
-} );
+};
+const published = parseFlowDetail( publishedRaw );
 
 describe( 'preview panel steps and test sends', () => {
 	it( 'lists the evaluation steps and tells the editor, then clears the marks on close', async () => {
@@ -283,6 +285,7 @@ describe( 'preview panel steps and test sends', () => {
 	it( 'sends a test of the published revision only after a confirmation naming the destination', async () => {
 		const client = fakeClient( {
 			'GET samples': samples,
+			'GET flows/7': publishedRaw,
 			'POST test-deliveries': {
 				id: 77,
 				status: 'queued',
@@ -308,7 +311,7 @@ describe( 'preview panel steps and test sends', () => {
 
 		await click( button( container, 'Send test…' ) );
 		expect( document.body.textContent ).toContain(
-			'This sends a real request to hooks.example.com, built from the sample "Sample post (synthetic)".'
+			'This sends a real request to hooks.example.com, built by published revision 2 from the sample "Sample post (synthetic)".'
 		);
 		await click( button( document.body, 'Cancel' ) );
 		expect(
@@ -323,6 +326,7 @@ describe( 'preview panel steps and test sends', () => {
 		).toEqual( {
 			confirm: true,
 			flow_id: 7,
+			revision_id: 30,
 			sample: { synthetic: 'synthetic.post.basic' },
 		} );
 		expect( container.textContent ).toContain(
@@ -333,8 +337,72 @@ describe( 'preview panel steps and test sends', () => {
 		unmount();
 	} );
 
+	it( 'confirms what is published when the dialog opens, and a later publication is refused, not sent', async () => {
+		let answer: unknown = {
+			...publishedRaw,
+			active_revision: {
+				id: 31,
+				revision_no: 3,
+				trigger_id: 'wp.post.published',
+				created_at: '2026-12-19T11:00:00Z',
+			},
+			destination_host: 'other.example.net',
+		};
+		const client = fakeClient( {
+			'GET samples': samples,
+			'GET flows/7': () => answer,
+			'POST test-deliveries': new ApiError(
+				'webhook_craft_revision_changed',
+				409
+			),
+		} );
+		// The editor still shows revision 2 at hooks.example.com.
+		const { container, unmount } = await render(
+			<PreviewPanel
+				client={ client }
+				flow={ published }
+				triggerId="wp.post.published"
+				unsaved={ null }
+				canSendTests
+				onClose={ () => {} }
+			/>
+		);
+		await flush();
+
+		await click( button( container, 'Send test…' ) );
+		expect( document.body.textContent ).toContain(
+			'This sends a real request to other.example.net, built by published revision 3'
+		);
+		await click( button( document.body, 'Send test' ) );
+		expect(
+			client.sent.find( ( sent ) => sent.path === 'test-deliveries' )
+				?.body
+		).toMatchObject( { revision_id: 31 } );
+		expect( container.textContent ).toContain(
+			'Another revision was published since you confirmed. Nothing was sent.'
+		);
+		expect( container.textContent ).not.toContain( 'Test queued' );
+
+		// Without a known destination the test cannot be confirmed.
+		answer = { ...publishedRaw, destination_host: null };
+		await click( button( container, 'Send test…' ) );
+		expect( document.body.textContent ).toContain(
+			'The published destination could not be read'
+		);
+		expect(
+			button( document.body, 'Send test' )?.getAttribute(
+				'aria-disabled'
+			)
+		).toBe( 'true' );
+		await click( button( document.body, 'Cancel' ) );
+		unmount();
+	} );
+
 	it( 'warns before a test with a real record, and offers no test before publishing or without the capability', async () => {
-		const client = fakeClient( { 'GET samples': samples } );
+		const client = fakeClient( {
+			'GET samples': samples,
+			'GET flows/7': publishedRaw,
+		} );
 		const first = await render(
 			<PreviewPanel
 				client={ client }
