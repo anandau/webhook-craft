@@ -292,4 +292,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame) and 3C2 (visual builders) are complete, 3D1 (operations UI) are complete, and 3D2 (browser tests) is next; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders) and 3D1 (operations UI) are complete, and 3D2 (browser tests) is next; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
