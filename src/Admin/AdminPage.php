@@ -68,7 +68,7 @@ final class AdminPage {
 		$suffix = add_menu_page(
 			__( 'Webhook Craft', 'webhook-craft' ),
 			__( 'Webhook Craft', 'webhook-craft' ),
-			self::capability(),
+			self::menu_capability(),
 			self::MENU_SLUG,
 			array( $this, 'render' ),
 			'dashicons-randomize'
@@ -179,7 +179,7 @@ final class AdminPage {
 	 * The capability the menu entry needs: the first screen capability the user holds, so
 	 * the entry shows for any of them.
 	 */
-	private static function capability(): string {
+	public static function menu_capability(): string {
 		foreach ( self::SCREEN_CAPABILITIES as $capability ) {
 			if ( current_user_can( $capability ) ) {
 				return $capability;
@@ -193,7 +193,7 @@ final class AdminPage {
 	 * Whether the current user may open the screen.
 	 */
 	private static function allowed(): bool {
-		return current_user_can( self::capability() );
+		return current_user_can( self::menu_capability() );
 	}
 
 	/**

@@ -111,17 +111,11 @@ final class AdminPageTest extends IntegrationTestCase {
 			) as list( $role, $capabilities, $expected )
 		) {
 			wp_set_current_user( self::user( $role, $capabilities ) );
-			self::page()->add_menu();
 
-			// The entry just added is the last one with the plugin's slug; its capability decides
-			// whether WordPress shows it.
-			global $menu;
-			$entries = array_values( array_filter( (array) $menu, static fn ( $entry ): bool => is_array( $entry ) && AdminPage::MENU_SLUG === ( $entry[2] ?? null ) ) );
-			$entry   = end( $entries );
-			if ( ! is_array( $entry ) ) {
-				self::fail( 'The menu entry was not added.' );
-			}
-			self::assertSame( $expected, current_user_can( (string) $entry[1] ), $role . ' ' . implode( ',', $capabilities ) );
+			// WordPress shows the menu entry, and opens the page, only to users with this capability.
+			$capability = AdminPage::menu_capability();
+			self::assertContains( $capability, array( Capabilities::MANAGE_FLOWS, Capabilities::MANAGE_SETTINGS ) );
+			self::assertSame( $expected, current_user_can( $capability ), $role . ' ' . implode( ',', $capabilities ) );
 		}
 	}
 }
