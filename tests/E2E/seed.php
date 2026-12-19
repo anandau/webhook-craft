@@ -25,8 +25,21 @@ if ( ! defined( 'WEBHOOK_CRAFT_E2E_SITE' ) || true !== constant( 'WEBHOOK_CRAFT_
 
 global $wpdb;
 
+/**
+ * Stops the seed on a failed write, so the tests never run against a half-seeded site.
+ *
+ * @param int|bool $result Result of a $wpdb write.
+ * @param string   $what   What was written.
+ */
+function webhook_craft_e2e_written( int|bool $result, string $what ): void {
+	if ( false === $result ) {
+		fwrite( STDERR, "Seed failed: {$what}.\n" );
+		exit( 1 );
+	}
+}
+
 foreach ( array( Schema::ATTEMPTS, Schema::DELIVERIES, Schema::REVISIONS, Schema::FLOWS, Schema::CREDENTIALS ) as $webhook_craft_table ) {
-	$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $wpdb->prefix . $webhook_craft_table ) );
+	webhook_craft_e2e_written( $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $wpdb->prefix . $webhook_craft_table ) ), 'emptying ' . $webhook_craft_table );
 }
 delete_option( 'timezone_string' );
 update_option( 'timezone_string', 'Asia/Kolkata' );
@@ -40,14 +53,23 @@ if ( false === $webhook_craft_contents ) {
 	exit( 1 );
 }
 $webhook_craft_services->lifecycle->publish( $webhook_craft_flow->id, $webhook_craft_contents, $webhook_craft_flow->lock_version, 1 );
-$webhook_craft_flow = $webhook_craft_services->flows->find( $webhook_craft_flow->id );
+$webhook_craft_flow_id = $webhook_craft_flow->id;
+$webhook_craft_flow    = $webhook_craft_services->flows->find( $webhook_craft_flow_id );
+if ( null === $webhook_craft_flow ) {
+	fwrite( STDERR, "Seed failed: the flow was not saved.\n" );
+	exit( 1 );
+}
 // Replays need an enabled flow. No post is published while the tests run, so nothing is captured.
-$webhook_craft_services->lifecycle->enable( $webhook_craft_flow->id, $webhook_craft_flow->lock_version, 1 );
-$webhook_craft_flow = $webhook_craft_services->flows->find( $webhook_craft_flow->id );
+$webhook_craft_services->lifecycle->enable( $webhook_craft_flow_id, $webhook_craft_flow->lock_version, 1 );
+$webhook_craft_flow = $webhook_craft_services->flows->find( $webhook_craft_flow_id );
+if ( null === $webhook_craft_flow ) {
+	fwrite( STDERR, "Seed failed: the flow was not enabled.\n" );
+	exit( 1 );
+}
 
 // A test send freezes a real request for the published revision; live records reuse it.
-$webhook_craft_test    = $webhook_craft_services->tests->queue( $webhook_craft_flow, SampleReference::fixture( PostSamples::BASIC ) );
-$webhook_craft_request = $webhook_craft_services->deliveries->request( $webhook_craft_test );
+$webhook_craft_test     = $webhook_craft_services->tests->queue( $webhook_craft_flow, SampleReference::fixture( PostSamples::BASIC ) );
+$webhook_craft_request  = $webhook_craft_services->deliveries->request( $webhook_craft_test );
 $webhook_craft_revision = $webhook_craft_services->flows->active_revision( $webhook_craft_flow );
 
 $webhook_craft_states = array(
@@ -56,8 +78,8 @@ $webhook_craft_states = array(
 	'unknown'   => array( 'unknown', null, 'webhook_craft_timeout', 'unknown' ),
 	'queued'    => array( 'queued', null, null, null ),
 );
-$webhook_craft_ids    = array( 'flow' => $webhook_craft_flow->id );
-$webhook_craft_now    = gmdate( 'Y-m-d H:i:s' );
+$webhook_craft_ids = array( 'flow' => $webhook_craft_flow->id );
+$webhook_craft_now = gmdate( 'Y-m-d H:i:s' );
 
 foreach ( $webhook_craft_states as $webhook_craft_name => list( $webhook_craft_status, $webhook_craft_http, $webhook_craft_error, $webhook_craft_outcome ) ) {
 	list( $webhook_craft_live ) = $webhook_craft_services->deliveries->enqueue(
@@ -68,7 +90,7 @@ foreach ( $webhook_craft_states as $webhook_craft_name => list( $webhook_craft_s
 		5
 	);
 	$webhook_craft_terminal = 'queued' === $webhook_craft_status ? null : $webhook_craft_now;
-	$wpdb->update(
+	$webhook_craft_written  = $wpdb->update(
 		$wpdb->prefix . Schema::DELIVERIES,
 		array(
 			'status'           => $webhook_craft_status,
@@ -79,8 +101,9 @@ foreach ( $webhook_craft_states as $webhook_craft_name => list( $webhook_craft_s
 		),
 		array( 'id' => $webhook_craft_live->id )
 	);
+	webhook_craft_e2e_written( $webhook_craft_written, 'the ' . $webhook_craft_name . ' delivery' );
 	if ( null !== $webhook_craft_outcome ) {
-		$wpdb->insert(
+		$webhook_craft_written = $wpdb->insert(
 			$wpdb->prefix . Schema::ATTEMPTS,
 			array(
 				'delivery_id' => $webhook_craft_live->id,
@@ -93,6 +116,7 @@ foreach ( $webhook_craft_states as $webhook_craft_name => list( $webhook_craft_s
 				'error_code'  => $webhook_craft_error,
 			)
 		);
+		webhook_craft_e2e_written( $webhook_craft_written, 'the ' . $webhook_craft_name . ' attempt' );
 	}
 	$webhook_craft_ids[ $webhook_craft_name ] = $webhook_craft_live->id;
 }
