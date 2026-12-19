@@ -1,6 +1,6 @@
 # ADR-0021: REST deliveries: history, cancel, replay and test sends (checkpoint 3B2)
 
-- Status: **Proposed** (to be decided by the product owner at the first review of the 3B2 pull request; decision request D41).
+- Status: **Accepted with corrections** (D41: B, 2026-12-19, PR #26). The corrections are the round-0 review findings: a committed replay or test send is never reported as failed (F1, §8); a replay names the replay count the administrator saw, so concurrent or repeated confirmations of one view write one replay (F2, option 1, §4); flow-list counts read only the page's flows (F3, §7).
 - Date: 2026-12-19
 - Relates to: ARCHITECTURE.md §11.1–§11.3, §13, §14.1 and §14.3; ADR-0016 (outbox), ADR-0017 (worker), ADR-0018 (send gate), ADR-0019 (REST core), ADR-0020 (REST operations); decisions D37, D38 and D39; `docs/PHASE_3_PLAN.md` checkpoint 3B2.
 
@@ -17,7 +17,7 @@ The outbox, worker and send gate exist (Phase 2), and checkpoints 3A and 3B1 exp
 | `/deliveries` | GET | `view_logs` | Paged history, newest first; filters `flow_id`, `status`, `kind` (`all`, `live`, `test`) |
 | `/deliveries/{id}` | GET | `view_logs` | Detail: attempts, masked request, replay blocker |
 | `/deliveries/{id}/cancel` | POST | `replay` | Cancel a queued or retrying delivery |
-| `/deliveries/{id}/replay` | POST | `replay` | Queue a linked replay (202) |
+| `/deliveries/{id}/replay` | POST | `replay` | Queue a linked replay (202); needs `expected_replays` |
 | `/test-deliveries` | POST | `send_tests` and `manage_flows` | Queue a test send of a flow (202) |
 
 Cancel, replay and test sends need `confirm: true` (400 `webhook_craft_confirmation_required` otherwise): the client shows the duplication or external-send warning first. Lists use the ADR-0019 shape.
@@ -27,7 +27,7 @@ Cancel, replay and test sends need `confirm: true` (400 `webhook_craft_confirmat
 - A summary holds IDs, flow, trigger, the source record's type and ID, state, test or live, attempt counts, last HTTP status and error code, the parent and replay mode, and times.
 - The detail adds the revision and event IDs, each attempt (times, outcome, HTTP status, duration, error code), and the request reduced to its method, masked URL (scheme, host, port; path and query only marked present), header names, content type, body size, authentication type, timeout and whether an idempotency header is configured.
 - No body, header value, full URL, idempotency key, secret or response is returned. Reveal is Phase 5 (D38).
-- The detail says why a replay is refused (`replay.blocker`) and which key mode it would use by default.
+- The detail says why a replay is refused (`replay.blocker`), which key mode it would use by default, and how many replays of it exist (`replay.count`).
 
 ### 3. Cancel
 
@@ -38,7 +38,11 @@ Cancel closes a `queued` or `retry_wait` delivery as `cancelled` (`webhook_craft
 - A replay is a new `queued` delivery linked to its parent (`parent_delivery_id`), with the parent's frozen request, decrypted and encrypted again under the replay's own UUID. Method, URL, headers and body are the frozen ones; the credential's current secret is used. The original row is unchanged.
 - Key mode: `preserve` keeps the parent's idempotency key (the same logical delivery); `new` makes a new key (a new logical action). The default is `preserve` when the flow configured a receiver idempotency header, else `new`; `preserve` without one is 409 `webhook_craft_idempotency_unsupported`.
 - Never replayed, with 409 and a stable code: a test send or a delivery not finished (`delivered`, `failed`, `unknown`, `blocked` and `cancelled` are replayable; `preparation_failed` has no request); a delivery without a stored request; one whose flow is disabled or deleted; one whose credential is missing or revoked; one whose destination now fails the endpoint policy. The worker checks again before sending.
-- **One row per replay.** The replay's deduplication hash is the parent's UUID and the replay's sequence number, the first not yet written (each check is a unique-index lookup; at most 50 replays of one delivery). Two concurrent replays of the same delivery compute the same hash, so one row is written and the other request is 409 `webhook_craft_replay_conflict`. A later confirmed replay is a new delivery.
+- **One replay per view (D41, option 1).** A replay request names `expected_replays`: the `replay.count` the administrator saw in the detail. Replays of one delivery are numbered 1, 2, 3… without gaps, and a replay's deduplication hash is the parent's UUID and its number, unique in the table (at most 50 replays of one delivery; each count is a unique-index lookup).
+  - The server counts the replays. A count different from `expected_replays` is 409 `webhook_craft_replay_conflict`: someone replayed it since the administrator looked.
+  - Otherwise it writes replay number `expected_replays + 1`. If another request wrote that number in the meantime, the unique hash keeps the row single and this request is 409 `webhook_craft_replay_conflict`.
+  - So a double click, or two administrators confirming the same view, write exactly one replay, however the requests interleave. A deliberate further replay is made from the refreshed detail, with the new count.
+  - Retention (Phase 5) must keep this numbering intact, for example by keeping a parent while its replays exist.
 - Bulk replay is not offered (§14.3).
 
 ### 5. Test sends (D37)
@@ -58,7 +62,11 @@ Replays and test sends are scheduled at once while the send gate is open. Otherw
 Each flow in `GET /flows` adds:
 
 - `destination_host`: the active revision's host (and port), or null when unpublished or unreadable. No path, query or URL credentials.
-- `deliveries`: live delivery counts by state over the last 7 days, and the last live delivery time. Test sends are not counted. One bounded pair of grouped queries serves the page; if it fails, `deliveries` is null for every flow rather than wrong.
+- `deliveries`: live delivery counts by state over the last 7 days, and the last live delivery time. Test sends are not counted. One pair of grouped queries serves the page and reads only the page's flows (an `IN` list of at most 100 IDs, on the `flow_id, created_at` index; F3); if it fails, `deliveries` is null for every flow rather than wrong.
+
+### 8. Answers from what was written
+
+A replay or a test send answers from the row it wrote: the insert's own ID and values, with nothing read back. A failed read after a committed insert can therefore never turn a queued send into an error that invites a duplicate retry (F1). Only a deduplicated insert (the hash already existed) reads the existing row.
 
 ## Consequences
 
@@ -69,6 +77,7 @@ Each flow in `GET /flows` adds:
 ## Alternatives considered
 
 - **Replay re-built from current data.** Rejected by §11.3: that is a different, future action.
-- **Counting existing replays for the sequence.** Rejected: no index on `parent_delivery_id`; probing the unique hash index is bounded and needs no schema change.
+- **Counting existing replays with `COUNT(*)` on `parent_delivery_id`.** Rejected: that column has no index; probing the unique hash index is bounded and needs no schema change.
+- **Every confirmed replay request is its own delivery (D41, option 2).** Rejected: a double click or two administrators on the same view would send the same event twice.
 - **Test sends through a separate synchronous transport call.** Rejected: it would send from a REST request and bypass the outbox, the worker's checks and the send gate.
 - **Replaying test sends.** Rejected for clarity: another test send is the same action with the current revision.

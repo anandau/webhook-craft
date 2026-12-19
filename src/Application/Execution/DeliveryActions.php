@@ -30,6 +30,9 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\PersistenceException;
  *   send, a delivery still in progress, one without a stored request, one whose flow is
  *   disabled or deleted, whose credential is revoked or whose destination fails the endpoint
  *   policy is never replayed. Nothing is sent here.
+ * - A replay names how many replays of the delivery the administrator saw. Only the next one
+ *   is written: a second click, or two administrators confirming the same view, write one
+ *   replay and the other is a conflict (D41).
  */
 final class DeliveryActions {
 
@@ -108,12 +111,14 @@ final class DeliveryActions {
 	/**
 	 * Queues a replay.
 	 *
-	 * @param int         $id   Delivery ID.
-	 * @param string|null $mode `preserve` or `new`; null chooses `preserve` when the receiver
-	 *                          supports an idempotency key, else `new`.
-	 * @throws PersistenceException When it cannot be replayed, or a query fails.
+	 * @param int         $id       Delivery ID.
+	 * @param string|null $mode     `preserve` or `new`; null chooses `preserve` when the
+	 *                              receiver supports an idempotency key, else `new`.
+	 * @param int         $expected How many replays of it the administrator saw.
+	 * @throws PersistenceException When it cannot be replayed, another replay was written since
+	 *                              the administrator looked, or a query fails.
 	 */
-	public function replay( int $id, ?string $mode ): DeliveryRecord {
+	public function replay( int $id, ?string $mode, int $expected ): DeliveryRecord {
 		$delivery = $this->find( $id );
 		$blocker  = $this->blocker( $delivery );
 		if ( null !== $blocker ) {
@@ -137,9 +142,20 @@ final class DeliveryActions {
 			throw new PersistenceException( 'webhook_craft_idempotency_unsupported' );
 		}
 
-		list( $replay, $created ) = $this->deliveries->replay( $delivery, $json, $mode, $this->deliveries->next_replay( $delivery ) );
+		$count = $this->deliveries->replays( $delivery );
+		if ( $count >= DeliveryRepository::MAX_REPLAYS ) {
+			throw new PersistenceException( 'webhook_craft_replay_limit' );
+		}
+
+		if ( $expected !== $count ) {
+			// Replayed since the administrator looked.
+			throw new PersistenceException( 'webhook_craft_replay_conflict' );
+		}
+
+		// The sequence number's hash is unique: of two requests that saw the same count, one
+		// writes the replay and the other finds it written.
+		list( $replay, $created ) = $this->deliveries->replay( $delivery, $json, $mode, $count + 1 );
 		if ( ! $created ) {
-			// Another replay of the same delivery took this sequence number first.
 			throw new PersistenceException( 'webhook_craft_replay_conflict' );
 		}
 

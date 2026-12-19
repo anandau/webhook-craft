@@ -500,9 +500,16 @@ final class Routes {
 					$id,
 					$confirm,
 					array(
-						'mode' => array(
+						'mode'             => array(
 							'type' => 'string',
 							'enum' => array( DeliveryRepository::REPLAY_PRESERVE, DeliveryRepository::REPLAY_NEW ),
+						),
+						// The replay count the administrator saw in the detail (D41).
+						'expected_replays' => array(
+							'type'     => 'integer',
+							'minimum'  => 0,
+							'maximum'  => DeliveryRepository::MAX_REPLAYS,
+							'required' => true,
 						),
 					)
 				),

@@ -29,6 +29,8 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliverySummary;
  *   key or a secret (reveal is Phase 5, D38).
  * - Cancel, replay and test sends need `confirm: true`. A replay or a test send is queued and
  *   answered with 202; the worker sends it through the send gate.
+ * - A replay also sends `expected_replays`, the detail's `replay.count`: a replay written since
+ *   is a 409 conflict, never a second send (D41).
  */
 final class DeliveriesController {
 
@@ -90,6 +92,8 @@ final class DeliveriesController {
 		$detail['replay']      = array(
 			'blocker'      => $this->services->actions->blocker( $delivery ),
 			'default_mode' => null,
+			// Sent back as `expected_replays` to replay it (D41).
+			'count'        => $delivery->is_test ? 0 : $this->services->deliveries->replays( $delivery ),
 		);
 		if ( null !== $detail['request'] && null === $detail['replay']['blocker'] ) {
 			$detail['replay']['default_mode'] = $detail['request']['idempotency_header'] ? 'preserve' : 'new';
@@ -134,7 +138,7 @@ final class DeliveriesController {
 		}
 
 		$mode   = $request->get_param( 'mode' );
-		$replay = $this->services->actions->replay( (int) $request->get_param( 'id' ), is_string( $mode ) ? $mode : null );
+		$replay = $this->services->actions->replay( (int) $request->get_param( 'id' ), is_string( $mode ) ? $mode : null, (int) $request->get_param( 'expected_replays' ) );
 
 		return new WP_REST_Response( self::queued( $replay ), 202 );
 	}

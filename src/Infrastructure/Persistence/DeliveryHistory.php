@@ -171,21 +171,17 @@ final class DeliveryHistory {
 			return $activity;
 		}
 
-		// The flows' ID range is read, grouped by flow, and only the asked flows are kept, so
-		// each query has fixed placeholders and stays on the (flow_id, created_at) index.
-		$wpdb  = $this->wpdb;
-		$first = min( array_keys( $activity ) );
-		$final = max( array_keys( $activity ) );
+		// Only the asked flows are read, on the (flow_id, created_at) index; there is one
+		// placeholder per flow, and a page holds at most 100.
+		$wpdb = $this->wpdb;
+		$ids  = array_keys( $activity );
 
 		$counts = Database::read(
 			$wpdb,
 			$wpdb->get_results(
 				$wpdb->prepare(
-					'SELECT flow_id, status, COUNT(*) AS n FROM %i WHERE flow_id BETWEEN %d AND %d AND created_at >= %s AND is_test = 0 GROUP BY flow_id, status',
-					$wpdb->prefix . Schema::DELIVERIES,
-					$first,
-					$final,
-					$since
+					'SELECT flow_id, status, COUNT(*) AS n FROM %i WHERE flow_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ') AND created_at >= %s AND is_test = 0 GROUP BY flow_id, status',
+					array_merge( array( $wpdb->prefix . Schema::DELIVERIES ), $ids, array( $since ) )
 				),
 				ARRAY_A
 			)
@@ -200,10 +196,8 @@ final class DeliveryHistory {
 			$wpdb,
 			$wpdb->get_results(
 				$wpdb->prepare(
-					'SELECT flow_id, MAX(created_at) AS last_at FROM %i WHERE flow_id BETWEEN %d AND %d AND is_test = 0 GROUP BY flow_id',
-					$wpdb->prefix . Schema::DELIVERIES,
-					$first,
-					$final
+					'SELECT flow_id, MAX(created_at) AS last_at FROM %i WHERE flow_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ') AND is_test = 0 GROUP BY flow_id',
+					array_merge( array( $wpdb->prefix . Schema::DELIVERIES ), $ids )
 				),
 				ARRAY_A
 			)

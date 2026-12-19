@@ -14,6 +14,7 @@ use WP_REST_Response;
 use WPVibes\WebhookCraft\Admin\Capabilities;
 use WPVibes\WebhookCraft\Application\Execution\FrozenRequest;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
+use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliverySource;
@@ -192,10 +193,11 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 	/**
 	 * A live delivery of a flow with the frozen request a test send planned, in a state.
 	 *
-	 * @param int    $flow_id Flow.
-	 * @param string $status  State.
+	 * @param int                                                         $flow_id Flow.
+	 * @param string                                                      $status  State.
+	 * @param (callable(array<string, mixed>): array<string, mixed>)|null $change  Changes the frozen request's members.
 	 */
-	private static function live( int $flow_id, string $status ): DeliveryRecord {
+	private static function live( int $flow_id, string $status, ?callable $change = null ): DeliveryRecord {
 		// Now, as the routes write: the flow list counts the last days only.
 		$outbox = new DeliveryRepository( self::wpdb(), self::$test_vault ?? self::vault(), new SystemClock() );
 		$test   = $outbox->find( self::test_send( $flow_id ) );
@@ -205,7 +207,14 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		$flow     = $services->flows->find( $flow_id );
 		self::assertNotNull( $flow );
 
-		list( $live ) = $outbox->enqueue( new DeliverySource( $services->flows->active_revision( $flow ), wp_generate_uuid4(), 'wp.post.published', 'post', 7, hash( 'sha256', wp_generate_uuid4() ) ), $outbox->request( $test ), null, 'safe_only', 5 );
+		$json = $outbox->request( $test );
+		if ( null !== $change ) {
+			$members = json_decode( $json, true );
+			self::assertIsArray( $members );
+			$json = (string) wp_json_encode( $change( $members ) );
+		}
+
+		list( $live ) = $outbox->enqueue( new DeliverySource( $services->flows->active_revision( $flow ), wp_generate_uuid4(), 'wp.post.published', 'post', 7, hash( 'sha256', wp_generate_uuid4() ) ), $json, null, 'safe_only', 5 );
 		self::wpdb()->update( self::wpdb()->prefix . Schema::DELIVERIES, array( 'status' => $status ), array( 'id' => $live->id ) );
 
 		$read = $outbox->find( $live->id );
@@ -223,8 +232,9 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 			array( 'POST', '/test-deliveries', array( Capabilities::SEND_TESTS, Capabilities::MANAGE_FLOWS ) ),
 		);
 		$params = array(
-			'confirm' => true,
-			'flow_id' => 1,
+			'confirm'          => true,
+			'flow_id'          => 1,
+			'expected_replays' => 0,
 		);
 
 		$user = new \WP_User( self::user( 'editor' ) );
@@ -373,23 +383,41 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		$parent  = self::live( $flow_id, DeliveryRecord::FAILED );
 		$outbox  = new DeliveryRepository( self::wpdb(), self::$test_vault ?? self::vault(), new FixedClock() );
 
-		self::assertSame( array( 400, 'webhook_craft_confirmation_required' ), self::failure( self::call( 'POST', '/deliveries/' . $parent->id . '/replay', array( 'confirm' => false ) ) ) );
+		$send = static fn ( array $params ): WP_REST_Response => self::call( 'POST', '/deliveries/' . $parent->id . '/replay', $params );
+
+		self::assertSame( array( 400, 'rest_missing_callback_param' ), self::failure( $send( array( 'confirm' => true ) ) ), 'The replay count seen is required.' );
+		self::assertSame(
+			array( 400, 'webhook_craft_confirmation_required' ),
+			self::failure(
+				$send(
+					array(
+						'confirm'          => false,
+						'expected_replays' => 0,
+					)
+				)
+			)
+		);
 		self::assertSame(
 			array( 409, 'webhook_craft_idempotency_unsupported' ),
 			self::failure(
-				self::call(
-					'POST',
-					'/deliveries/' . $parent->id . '/replay',
+				$send(
 					array(
-						'confirm' => true,
-						'mode'    => 'preserve',
+						'confirm'          => true,
+						'expected_replays' => 0,
+						'mode'             => 'preserve',
 					)
 				)
 			),
 			'No key to preserve when the receiver takes none.'
 		);
+		self::assertSame( 0, self::data( self::call( 'GET', '/deliveries/' . $parent->id ) )['replay']['count'] );
 
-		$response = self::call( 'POST', '/deliveries/' . $parent->id . '/replay', array( 'confirm' => true ) );
+		$response = $send(
+			array(
+				'confirm'          => true,
+				'expected_replays' => 0,
+			)
+		);
 		self::assertSame( 202, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
 		$replay = $outbox->find( (int) self::data( $response )['id'] );
 		self::assertNotNull( $replay );
@@ -397,14 +425,37 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		self::assertNotSame( $parent->idempotency_key, $replay->idempotency_key );
 		self::assertSame( $outbox->request( $parent ), $outbox->request( $replay ), 'The frozen request, encrypted again under the replay.' );
 
-		$again = self::data( self::call( 'POST', '/deliveries/' . $parent->id . '/replay', array( 'confirm' => true ) ) );
+		self::assertSame( 1, self::data( self::call( 'GET', '/deliveries/' . $parent->id ) )['replay']['count'] );
+
+		$stale = array(
+			'confirm'          => true,
+			'expected_replays' => 0,
+		);
+		self::assertSame( array( 409, 'webhook_craft_replay_conflict' ), self::failure( $send( $stale ) ), 'A second click on the same view is refused.' );
+		$ahead = array(
+			'confirm'          => true,
+			'expected_replays' => 2,
+		);
+		self::assertSame( array( 409, 'webhook_craft_replay_conflict' ), self::failure( $send( $ahead ) ), 'A count never shown is refused.' );
+
+		$again = self::data(
+			$send(
+				array(
+					'confirm'          => true,
+					'expected_replays' => 1,
+				)
+			)
+		);
 		self::assertNotSame( $replay->id, $again['id'], 'A second confirmed replay is a new delivery.' );
 		self::assertSame( 2, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE parent_delivery_id = %d', self::wpdb()->prefix . Schema::DELIVERIES, $parent->id ) ) );
 	}
 
 	public function test_what_is_never_replayed(): void {
 		$flow_id = self::flow( true );
-		$confirm = array( 'confirm' => true );
+		$confirm = array(
+			'confirm'          => true,
+			'expected_replays' => 0,
+		);
 		$replay  = static fn ( int $id ): array => self::failure( self::call( 'POST', '/deliveries/' . $id . '/replay', $confirm ) );
 
 		self::assertSame( array( 409, 'webhook_craft_delivery_not_replayable' ), $replay( self::live( $flow_id, DeliveryRecord::QUEUED )->id ), 'Still waiting.' );
@@ -414,8 +465,28 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET request_cipher = NULL WHERE id = %d', self::wpdb()->prefix . Schema::DELIVERIES, $erased->id ) );
 		self::assertSame( array( 409, 'webhook_craft_delivery_request_erased' ), $replay( $erased->id ) );
 
+		// A credential revoked since it was sent.
+		$services   = Plugin::rest_services( self::$test_vault );
+		$revoked    = self::live( $flow_id, DeliveryRecord::FAILED );
+		$credential = $services->credentials->create( 'Revoked', CredentialType::BEARER, array(), array( 'token' => 'synthetic' ), 1 );
+		$services->credentials->revoke( $credential->id );
+		self::wpdb()->update( self::wpdb()->prefix . Schema::DELIVERIES, array( 'credential_id' => $credential->id ), array( 'id' => $revoked->id ) );
+		self::assertSame( array( 409, 'webhook_craft_credential_unavailable' ), $replay( $revoked->id ) );
+		self::assertSame( 'webhook_craft_credential_unavailable', self::data( self::call( 'GET', '/deliveries/' . $revoked->id ) )['replay']['blocker'] );
+
+		// A destination the endpoint policy refuses now.
+		$refused = self::live(
+			$flow_id,
+			DeliveryRecord::FAILED,
+			static function ( array $members ): array {
+				$members['url'] = 'http://example.com/hook';
+
+				return $members;
+			}
+		);
+		self::assertSame( array( 409, 'webhook_craft_destination_not_allowed' ), $replay( $refused->id ) );
+
 		$delivered = self::live( $flow_id, DeliveryRecord::DELIVERED );
-		$services  = Plugin::rest_services( self::$test_vault );
 		$flow      = $services->flows->find( $flow_id );
 		self::assertNotNull( $flow );
 		$services->lifecycle->disable( $flow_id, $flow->lock_version, 1 );
@@ -426,19 +497,105 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		self::assertSame( 0, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE parent_delivery_id IS NOT NULL', self::wpdb()->prefix . Schema::DELIVERIES ) ) );
 	}
 
-	public function test_concurrent_replays_of_one_delivery_write_one_row(): void {
+	public function test_a_replay_preserving_the_key_reuses_it(): void {
+		$flow_id = self::flow( true );
+		$parent  = self::live(
+			$flow_id,
+			DeliveryRecord::UNKNOWN,
+			static function ( array $members ): array {
+				$members['idempotency_header'] = 'Idempotency-Key';
+
+				return $members;
+			}
+		);
+		self::assertSame( 'preserve', self::data( self::call( 'GET', '/deliveries/' . $parent->id ) )['replay']['default_mode'] );
+
+		$response = self::call(
+			'POST',
+			'/deliveries/' . $parent->id . '/replay',
+			array(
+				'confirm'          => true,
+				'expected_replays' => 0,
+			)
+		);
+		self::assertSame( 202, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$replay = Plugin::rest_services( self::$test_vault )->deliveries->find( (int) self::data( $response )['id'] );
+		self::assertNotNull( $replay );
+		self::assertSame( array( 'preserve', $parent->id ), array( $replay->replay_mode, $replay->parent_id ) );
+		self::assertSame( $parent->idempotency_key, $replay->idempotency_key, 'The receiver sees the same key and can drop a duplicate.' );
+	}
+
+	/**
+	 * Two replays of one delivery, from the same view, with the other landing where a callback
+	 * on a query matching the pattern runs. Exactly one of them is written (D41).
+	 *
+	 * @param string $pattern Query before which the other replay lands.
+	 */
+	private function assert_one_of_two_replays( string $pattern ): void {
 		$flow_id = self::flow( true );
 		$parent  = self::live( $flow_id, DeliveryRecord::UNKNOWN );
 
-		// Another administrator's replay lands between this one's sequence read and its insert.
-		$connection = $this->connection();
-		$connection->before[ '/^INSERT INTO \S*' . preg_quote( Schema::DELIVERIES, '/' ) . '/' ] = static function () use ( $parent ): void {
-			Plugin::rest_services( self::$test_vault )->actions->replay( $parent->id, null );
+		$connection                     = $this->connection();
+		$connection->before[ $pattern ] = static function () use ( $parent ): void {
+			Plugin::rest_services( self::$test_vault )->actions->replay( $parent->id, null, 0 );
 		};
-		self::$services = Plugin::rest_services( self::$test_vault, $connection );
+		self::$services                 = Plugin::rest_services( self::$test_vault, $connection );
 
-		self::assertSame( array( 409, 'webhook_craft_replay_conflict' ), self::failure( self::call( 'POST', '/deliveries/' . $parent->id . '/replay', array( 'confirm' => true ) ) ) );
+		$confirm = array(
+			'confirm'          => true,
+			'expected_replays' => 0,
+		);
+		self::assertSame( array( 409, 'webhook_craft_replay_conflict' ), self::failure( self::call( 'POST', '/deliveries/' . $parent->id . '/replay', $confirm ) ) );
+		self::assertSame( array(), $connection->before, 'The other replay ran.' );
 		self::assertSame( 1, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE parent_delivery_id = %d', self::wpdb()->prefix . Schema::DELIVERIES, $parent->id ) ) );
+	}
+
+	public function test_a_replay_landing_before_the_count_is_read_wins(): void {
+		// The other replay is written before this one counts the replays.
+		$this->assert_one_of_two_replays( '/^SELECT id FROM \S*' . preg_quote( Schema::DELIVERIES, '/' ) . '\S* WHERE dedupe_hash = /' );
+	}
+
+	public function test_a_replay_landing_between_the_count_and_the_insert_wins(): void {
+		// The other replay is written after this one counted and before it inserts.
+		$this->assert_one_of_two_replays( '/^INSERT INTO \S*' . preg_quote( Schema::DELIVERIES, '/' ) . '/' );
+	}
+
+	public function test_a_committed_send_is_not_reported_as_failed(): void {
+		$flow_id = self::flow( true );
+		$parent  = self::live( $flow_id, DeliveryRecord::FAILED );
+
+		// Any read of a delivery by its hash fails from here on: a fresh insert needs none.
+		$connection         = $this->connection();
+		$connection->fail[] = '/^SELECT id, uuid, .* WHERE dedupe_hash = /s';
+		self::$services     = Plugin::rest_services( self::$test_vault, $connection );
+
+		$replay = self::call(
+			'POST',
+			'/deliveries/' . $parent->id . '/replay',
+			array(
+				'confirm'          => true,
+				'expected_replays' => 0,
+			)
+		);
+		self::assertSame( 202, $replay->get_status(), (string) wp_json_encode( $replay->get_data() ) );
+		$test = self::call(
+			'POST',
+			'/test-deliveries',
+			array(
+				'flow_id' => $flow_id,
+				'confirm' => true,
+			)
+		);
+		self::assertSame( 202, $test->get_status(), (string) wp_json_encode( $test->get_data() ) );
+
+		// The answers describe the rows written.
+		$outbox = Plugin::rest_services( self::$test_vault )->deliveries;
+		foreach ( array( $replay, $test ) as $response ) {
+			$data    = self::data( $response );
+			$written = $outbox->find( (int) $data['id'] );
+			self::assertNotNull( $written );
+			self::assertSame( array( $written->uuid, DeliveryRecord::QUEUED ), array( $data['uuid'], $data['status'] ) );
+		}
 	}
 
 	public function test_the_flow_list_shows_the_host_and_recent_live_counts(): void {
@@ -465,5 +622,27 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		self::assertNull( $items[ $unpublished->id ]['destination_host'] );
 		self::assertEquals( new \stdClass(), $items[ $unpublished->id ]['deliveries']['counts'] );
 		self::assertNull( $items[ $unpublished->id ]['deliveries']['last_at'] );
+	}
+
+	public function test_flow_activity_reads_only_the_asked_flows(): void {
+		$first  = self::flow( true );
+		$middle = self::flow( true );
+		$last   = self::flow( true );
+		self::live( $first, DeliveryRecord::DELIVERED );
+		self::live( $middle, DeliveryRecord::FAILED );
+		self::live( $last, DeliveryRecord::FAILED );
+
+		// Both queries name the asked flows and no range around them.
+		$ids        = '\\(' . $first . ', ' . $last . '\\)';
+		$connection = $this->connection();
+		$connection->before[ '/COUNT\\(\\*\\) AS n FROM \\S+ WHERE flow_id IN ' . $ids . ' AND /' ]            = static function (): void {};
+		$connection->before[ '/MAX\\(created_at\\) AS last_at FROM \\S+ WHERE flow_id IN ' . $ids . ' AND /' ] = static function (): void {};
+		$connection->fail[] = '/BETWEEN/';
+
+		$activity = Plugin::rest_services( self::$test_vault, $connection )->history->activity( array( $first, $last ), gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS ) );
+		self::assertSame( array(), $connection->before );
+		self::assertSame( array( $first, $last ), array_keys( $activity ) );
+		self::assertSame( array( DeliveryRecord::DELIVERED => 1 ), $activity[ $first ]['counts'] );
+		self::assertSame( array( DeliveryRecord::FAILED => 1 ), $activity[ $last ]['counts'] );
 	}
 }
