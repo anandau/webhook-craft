@@ -25,6 +25,7 @@ import type {
 	TriggerInfo,
 } from '../api/flows';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { timeLabel } from '../labels';
 import { failureMessage } from '../messages';
 import { navigate } from '../router';
 
@@ -296,11 +297,7 @@ export function FlowsList( { client, triggers }: Props ) {
 				enableSorting: true,
 				getValue: ( { item } ) => item.updatedAt ?? '',
 				render: ( { item } ) => (
-					<span>
-						{ item.updatedAt === null
-							? '—'
-							: new Date( item.updatedAt ).toLocaleString() }
-					</span>
+					<span>{ timeLabel( item.updatedAt ) }</span>
 				),
 			},
 		],

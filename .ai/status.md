@@ -1,21 +1,22 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-19 by Claude (checkpoint 3D1 round 1)_
+_Last updated: 2026-12-19 by Claude (checkpoint 3D1 round 2)_
 
 ## Now
 - **Milestone:** Phase 3 (issue #4); 3A, 3B1, 3B2, 3C1 and 3C2 complete; 3D split into 3D1 and 3D2 (D46).
-- **Active task:** checkpoint 3D1, operations UI and preview steps (branch `feature/phase-3d1-operations-ui`, draft PR #30, round 1).
+- **Active task:** checkpoint 3D1, operations UI and preview steps (branch `feature/phase-3d1-operations-ui`, draft PR #30, round 2).
 - **Side PR:** #28, CI cost changes (D44) and the record of D45 (now ended); needs a GitHub CI run on its head, a Codex review and the product owner's merge.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Reviewer: Codex review of PR #30 at its round-1 handover head.
+- Reviewer: Codex review of PR #30 at its round-2 handover head.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-20 D47: all admin dates in the WordPress site timezone (never the browser's). PR #30 round 2: F4 fixed with it; 177 Jest tests.
 - 2026-12-19 PR #30 round 1: F1 (test sends name the confirmed revision; another is a 409, nothing queued), F2 (confirmation reads the published revision and host when it opens) and F3 (any field edit drops the preview and its marks) fixed; 172 Jest, 173 integration tests; CI 8/8.
 - 2026-12-19 D46: 3D split in two (3D1 operations screens and preview steps; 3D2 Playwright browser tests). 3D1 handed over (round 0); 169 Jest tests.
 - 2026-12-19 Checkpoint 3C2 merged (PR #29, `67a8108`) after the round-2 Codex review approved `3a69e96`; 139 Jest tests; local CI matrix 8/8 passed under D45.

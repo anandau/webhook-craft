@@ -67,19 +67,7 @@ export function attemptOutcomeLabel( outcome: string ): string {
 	}
 }
 
-/**
- * A server time (RFC 3339, UTC) in the browser's locale, or a dash.
- *
- * @param value Time.
- */
-export function timeLabel( value: string | null ): string {
-	if ( value === null ) {
-		return '—';
-	}
-
-	const date = new Date( value );
-	return Number.isNaN( date.getTime() ) ? value : date.toLocaleString();
-}
+export { timeLabel } from './time';
 
 /**
  * The last result of a delivery: the HTTP status and/or the stable error code.

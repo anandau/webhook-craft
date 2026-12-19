@@ -86,6 +86,24 @@ final class AdminPageTest extends IntegrationTestCase {
 		self::assertSame( 'allowed', $boot['outboundDelivery'] );
 	}
 
+	public function test_the_boot_data_names_the_site_timezone_and_the_user_language(): void {
+		wp_set_current_user( self::user( 'editor', array( Capabilities::VIEW_LOGS ) ) );
+		$timezone = get_option( 'timezone_string' );
+		$offset   = get_option( 'gmt_offset' );
+
+		update_option( 'timezone_string', 'Asia/Kolkata' );
+		$boot = self::page()->boot();
+		self::assertSame( 'Asia/Kolkata', $boot['timeZone'] );
+		self::assertSame( get_user_locale(), $boot['locale'] );
+
+		update_option( 'timezone_string', '' );
+		update_option( 'gmt_offset', 5.5 );
+		self::assertSame( '+05:30', self::page()->boot()['timeZone'], 'A fixed offset is sent as the offset.' );
+
+		update_option( 'timezone_string', $timezone );
+		update_option( 'gmt_offset', $offset );
+	}
+
 	public function test_a_flow_manager_without_settings_gets_no_status_snapshot(): void {
 		wp_set_current_user( self::user( 'editor', array( Capabilities::MANAGE_FLOWS ) ) );
 

@@ -172,6 +172,9 @@ final class AdminPage {
 				'nonce'        => wp_create_nonce( 'wp_rest' ),
 				'adminUrl'     => esc_url_raw( admin_url( 'admin.php?page=' . self::MENU_SLUG ) ),
 				'capabilities' => $capabilities,
+				// Times are shown in the site's timezone and the user's language (F4).
+				'timeZone'     => wp_timezone_string(),
+				'locale'       => get_user_locale(),
 			)
 		);
 	}
