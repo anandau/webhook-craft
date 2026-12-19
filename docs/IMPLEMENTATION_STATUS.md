@@ -18,7 +18,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 3B2 REST operations: deliveries, replay, test sends (complete 2026-12-19; PR #26; ADR-0021 accepted with corrections, D41 B option 1)
   - [x] 3C1 Editor frame: admin shell, flows list, editor tabs, preview (PR #27, `46cef5b`; ADR-0022 accepted, D42 A; split D43)
   - [x] 3C2 Visual builders for conditions and payload (PR #29, `67a8108`; D43)
-  - [ ] 3D1 Operations UI: deliveries, test sends, credentials, sending and health, preview steps (in review; split D46)
+  - [x] 3D1 Operations UI: deliveries, test sends, credentials, sending and health, preview steps (PR #30, `562b913`; split D46; site-timezone dates D47)
   - [ ] 3D2 Browser tests (Playwright, D32) and real-browser checks (split D46)
 - [ ] Phase 4: WooCommerce pilot
 - [ ] Phase 5: Hardening
@@ -26,7 +26,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 3, checkpoint 3D1: what exists (in review)
+## Phase 3, checkpoint 3D1: what exists
 
 - Sections by capability: Flows, Deliveries, Credentials and Status. The screen now also opens for users who can view delivery logs or manage credentials; each route still checks its own capability.
 - Deliveries: DataViews history (plain-table fallback) filtered by state, flow and live or test, newest first; a detail with the masked request (method, masked address, header names, body size; never a body, header value or key) and the attempt timeline. Cancel (waiting only) and replay (duplicate-risk acknowledgement, idempotency key choice, the replay count seen, D41) after confirmation.
@@ -292,4 +292,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame) and 3C2 (visual builders) are complete, 3D1 (operations UI) is in review, and 3D2 (browser tests) follows; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame) and 3C2 (visual builders) are complete, 3D1 (operations UI) are complete, and 3D2 (browser tests) is next; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
