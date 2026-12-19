@@ -9,9 +9,12 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Rest;
 
+use Throwable;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
+use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryHistory;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\PersistenceException;
@@ -60,12 +63,53 @@ final class FlowsController {
 			$per_page
 		);
 
+		// Recent delivery counts are one bounded query for the page; when it fails they are
+		// unknown (null) rather than wrong.
+		try {
+			$activity = $this->services->history->activity(
+				array_map( static fn ( array $row ): int => $row[0]->id, $rows ),
+				gmdate( 'Y-m-d H:i:s', time() - DeliveryHistory::RECENT_DAYS * DAY_IN_SECONDS )
+			);
+		} catch ( Throwable ) {
+			$activity = null;
+		}
+
 		$items = array();
 		foreach ( $rows as list( $flow, $revision ) ) {
-			$items[] = self::summary( $flow, $revision );
+			$item = self::summary( $flow, $revision );
+
+			$item['destination_host'] = null === $revision ? null : $this->host( $revision );
+			$item['deliveries']       = null === $activity ? null : array(
+				'recent_days' => DeliveryHistory::RECENT_DAYS,
+				'counts'      => (object) $activity[ $flow->id ]['counts'],
+				'last_at'     => RestResponse::time( $activity[ $flow->id ]['last_at'] ),
+			);
+
+			$items[] = $item;
 		}
 
 		return self::paged( $items, $total, $page, $per_page );
+	}
+
+	/**
+	 * The host (and port) the active revision sends to, or null when it cannot be read. The
+	 * path, query and any credentials in the URL are never shown.
+	 *
+	 * @param RevisionRecord $revision Active revision.
+	 */
+	private function host( RevisionRecord $revision ): ?string {
+		try {
+			$url = StrictJsonDecoder::for_configuration()->decode( $this->services->flows->definition( $revision ) )->object_get( 'destination' )->object_get( 'url' )->raw();
+		} catch ( Throwable ) {
+			return null;
+		}
+
+		$parts = is_string( $url ) ? wp_parse_url( $url ) : false;
+		if ( ! is_array( $parts ) || ! isset( $parts['host'] ) ) {
+			return null;
+		}
+
+		return $parts['host'] . ( isset( $parts['port'] ) ? ':' . $parts['port'] : '' );
 	}
 
 	/**

@@ -174,7 +174,7 @@ final class PreviewController {
 	 * @param WP_REST_Request $request Request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 */
-	private static function sample( WP_REST_Request $request ): SampleReference|WP_Error {
+	public static function sample( WP_REST_Request $request ): SampleReference|WP_Error {
 		$sample = $request->get_param( 'sample' );
 		if ( ! is_array( $sample ) ) {
 			return RestResponse::error( 'webhook_craft_sample_required', 400 );

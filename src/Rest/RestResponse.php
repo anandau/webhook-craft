@@ -12,6 +12,8 @@ namespace WPVibes\WebhookCraft\Rest;
 use Throwable;
 use WP_Error;
 use WP_REST_Request;
+use WP_REST_Response;
+use WPVibes\WebhookCraft\Application\Execution\PreparationException;
 use WPVibes\WebhookCraft\Application\Flow\FlowPublishException;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Engine\Json\JsonDecodeException;
@@ -52,6 +54,20 @@ final class RestResponse {
 		'webhook_craft_waiting_choice_invalid'     => 400,
 		'webhook_craft_origin_unavailable'         => 409,
 		'webhook_craft_setting_not_saved'          => 503,
+		'webhook_craft_delivery_not_found'         => 404,
+		'webhook_craft_delivery_in_flight'         => 409,
+		'webhook_craft_delivery_not_waiting'       => 409,
+		'webhook_craft_delivery_not_replayable'    => 409,
+		'webhook_craft_delivery_request_erased'    => 409,
+		'webhook_craft_flow_disabled'              => 409,
+		'webhook_craft_credential_unavailable'     => 409,
+		'webhook_craft_destination_not_allowed'    => 409,
+		'webhook_craft_idempotency_unsupported'    => 409,
+		'webhook_craft_replay_conflict'            => 409,
+		'webhook_craft_replay_limit'               => 409,
+		'webhook_craft_replay_mode_invalid'        => 400,
+		'webhook_craft_invalid_delivery_state'     => 400,
+		'webhook_craft_request_not_found'          => 409,
 	);
 
 	/**
@@ -82,6 +98,19 @@ final class RestResponse {
 				'webhook_craft_definition_invalid',
 				422,
 				array_map( static fn ( $error ): array => $error->to_array(), $failure->result->errors() )
+			);
+		}
+
+		if ( $failure instanceof PreparationException ) {
+			return self::error(
+				$failure->getMessage(),
+				422,
+				array(
+					array(
+						'code'    => $failure->getMessage(),
+						'pointer' => $failure->pointer,
+					),
+				)
 			);
 		}
 
@@ -128,6 +157,31 @@ final class RestResponse {
 				)
 			);
 		}
+	}
+
+	/**
+	 * A page of items with its totals, in the body and in the WordPress headers (ADR-0019).
+	 *
+	 * @param list<array<string, mixed>> $items    Items.
+	 * @param int                        $total    Matching items in all pages.
+	 * @param int                        $page     Page.
+	 * @param int                        $per_page Items per page.
+	 */
+	public static function paged( array $items, int $total, int $page, int $per_page ): WP_REST_Response {
+		$pages    = max( 1, (int) ceil( $total / $per_page ) );
+		$response = new WP_REST_Response(
+			array(
+				'items'       => $items,
+				'total'       => $total,
+				'total_pages' => $pages,
+				'page'        => $page,
+				'per_page'    => $per_page,
+			)
+		);
+		$response->header( 'X-WP-Total', (string) $total );
+		$response->header( 'X-WP-TotalPages', (string) $pages );
+
+		return $response;
 	}
 
 	/**

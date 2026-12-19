@@ -19,6 +19,8 @@ use WPVibes\WebhookCraft\Admin\Capabilities;
 use WPVibes\WebhookCraft\Application\Settings\SendControl;
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
 use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 
 /**
@@ -287,6 +289,7 @@ final class Routes {
 		);
 
 		$this->operations( $id, $paging );
+		$this->deliveries( $id, $paging );
 	}
 
 	/**
@@ -416,6 +419,123 @@ final class Routes {
 						return RestResponse::from( $e );
 					}
 				},
+			)
+		);
+	}
+
+	/**
+	 * Registers the delivery routes: history, cancel, replay and test sends (ADR-0021).
+	 *
+	 * @param array<string, array<string, mixed>> $id     The ID argument.
+	 * @param array<string, array<string, mixed>> $paging Paging arguments.
+	 */
+	private function deliveries( array $id, array $paging ): void {
+		$logs    = self::permission( Capabilities::VIEW_LOGS );
+		$replay  = self::permission( Capabilities::REPLAY );
+		$confirm = array(
+			'confirm' => array(
+				'type'     => 'boolean',
+				'required' => true,
+			),
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/deliveries',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'permission_callback' => $logs,
+				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new DeliveriesController( $services ) )->index( $request ) ),
+				'args'                => array_merge(
+					$paging,
+					array(
+						'flow_id' => array(
+							'type'    => 'integer',
+							'minimum' => 1,
+						),
+						'status'  => array(
+							'type' => 'string',
+							'enum' => array( DeliveryRecord::QUEUED, DeliveryRecord::RETRY_WAIT, DeliveryRecord::SENDING, DeliveryRecord::DELIVERED, DeliveryRecord::FAILED, DeliveryRecord::UNKNOWN, DeliveryRecord::BLOCKED, DeliveryRecord::CANCELLED, DeliveryRecord::PREPARATION_FAILED ),
+						),
+						'kind'    => array(
+							'type'    => 'string',
+							'enum'    => array( 'all', 'live', 'test' ),
+							'default' => 'all',
+						),
+					)
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/deliveries/(?P<id>[\d]+)',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'permission_callback' => $logs,
+				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new DeliveriesController( $services ) )->show( $request ) ),
+				'args'                => $id,
+			)
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/deliveries/(?P<id>[\d]+)/cancel',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => $replay,
+				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new DeliveriesController( $services ) )->cancel( $request ) ),
+				'args'                => array_merge( $id, $confirm ),
+			)
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/deliveries/(?P<id>[\d]+)/replay',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => $replay,
+				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new DeliveriesController( $services ) )->replay( $request ) ),
+				'args'                => array_merge(
+					$id,
+					$confirm,
+					array(
+						'mode'             => array(
+							'type' => 'string',
+							'enum' => array( DeliveryRepository::REPLAY_PRESERVE, DeliveryRepository::REPLAY_NEW ),
+						),
+						// The replay count the administrator saw in the detail (D41).
+						'expected_replays' => array(
+							'type'     => 'integer',
+							'minimum'  => 0,
+							'maximum'  => DeliveryRepository::MAX_REPLAYS,
+							'required' => true,
+						),
+					)
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/test-deliveries',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => static fn (): bool => current_user_can( Capabilities::SEND_TESTS ) && current_user_can( Capabilities::MANAGE_FLOWS ),
+				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new DeliveriesController( $services ) )->test( $request ) ),
+				'args'                => array_merge(
+					$confirm,
+					array(
+						'flow_id' => array(
+							'type'     => 'integer',
+							'minimum'  => 1,
+							'required' => true,
+						),
+						'sample'  => array(
+							'type' => 'object',
+						),
+					)
+				),
 			)
 		);
 	}

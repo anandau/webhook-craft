@@ -27,7 +27,8 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
  *
  * 1. The delivery must be waiting and due, the site allowed to send (D23), its flow enabled
  *    and its credential active. A disabled or deleted flow cancels the delivery and a
- *    missing or revoked credential blocks it, both without an attempt.
+ *    missing or revoked credential blocks it, both without an attempt. A test send (D37)
+ *    needs its flow not deleted, enabled or not.
  * 2. It is claimed: one worker wins, with a lease token and a new attempt row, committed
  *    before any network call.
  * 3. Just before sending, the flow, the endpoint policy and the credential are checked
@@ -257,7 +258,8 @@ final class DeliveryWorker {
 	}
 
 	/**
-	 * Whether the delivery's flow is still enabled and not deleted.
+	 * Whether the delivery's flow may still send it: not deleted, and enabled unless the
+	 * delivery is a test send (D37).
 	 *
 	 * @param DeliveryRecord $delivery Delivery.
 	 * @throws Throwable When the read fails.
@@ -265,7 +267,7 @@ final class DeliveryWorker {
 	private function flow_enabled( DeliveryRecord $delivery ): bool {
 		$flow = $this->flows->find( $delivery->flow_id );
 
-		return null !== $flow && $flow->enabled && null === $flow->deleted_at;
+		return null !== $flow && ( $flow->enabled || $delivery->is_test ) && null === $flow->deleted_at;
 	}
 
 	/**

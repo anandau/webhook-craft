@@ -12,10 +12,12 @@ namespace WPVibes\WebhookCraft\Bootstrap;
 use Throwable;
 use WPVibes\WebhookCraft\Admin\AdminPage;
 use WPVibes\WebhookCraft\Admin\SystemStatus;
+use WPVibes\WebhookCraft\Application\Execution\DeliveryActions;
 use WPVibes\WebhookCraft\Application\Execution\DeliveryWorker;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\EventDispatcher;
 use WPVibes\WebhookCraft\Application\Execution\ResponseClassifier;
+use WPVibes\WebhookCraft\Application\Execution\TestDelivery;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Flow\CredentialReferences;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
@@ -30,6 +32,7 @@ use WPVibes\WebhookCraft\Engine\Payload\FlowCompiler;
 use WPVibes\WebhookCraft\Infrastructure\Http\SystemResolver;
 use WPVibes\WebhookCraft\Infrastructure\Http\WordPressTransport;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryHistory;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
@@ -250,14 +253,18 @@ final class Plugin {
 		$flows       = new FlowRepository( $database, $vault, $clock );
 		$credentials = new CredentialRepository( $database, $vault, $clock );
 		$queue       = new DeliveryQueue( $database, $clock );
+		$deliveries  = new DeliveryRepository( $database, $vault, $clock );
+		// A held site schedules nothing; the watchdog schedules due deliveries once the gate opens.
+		$scheduler = SiteSendGate::from_wordpress()->allows() ? new ActionSchedulerQueue() : null;
+		// A synthetic sample gets a catalog whose post provider answers from the sample.
+		$catalog_for = static fn ( SampleReference $sample ): EngineCatalog => null === $sample->fixture_id ? $catalog : BuiltinCatalog::create( $trigger, array( 'post' => PostSamples::fields( $sample->fixture_id ) ?? array() ) );
 
 		return new RestServices(
 			$flows,
 			new FlowLifecycle( $flows, $credentials, $catalog, $vault ),
 			$catalog,
 			new PreviewFlow(
-				// A synthetic sample gets a catalog whose post provider answers from the sample.
-				static fn ( SampleReference $sample ): EngineCatalog => null === $sample->fixture_id ? $catalog : BuiltinCatalog::create( $trigger, array( 'post' => PostSamples::fields( $sample->fixture_id ) ?? array() ) ),
+				$catalog_for,
 				array( PostPublished::ID => $trigger ),
 				$clock,
 				get_locale(),
@@ -268,7 +275,11 @@ final class Plugin {
 			new CredentialReferences( $flows ),
 			$queue,
 			new SendControl( $queue ),
-			new VaultRotation( $database, $vault )
+			new VaultRotation( $database, $vault ),
+			$deliveries,
+			new DeliveryHistory( $database ),
+			new DeliveryActions( $deliveries, $queue, $flows, $credentials, $clock, $scheduler ),
+			new TestDelivery( $catalog_for, array( PostPublished::ID => $trigger ), $flows, $credentials, $deliveries, $clock, get_locale(), wp_timezone(), $scheduler )
 		);
 	}
 

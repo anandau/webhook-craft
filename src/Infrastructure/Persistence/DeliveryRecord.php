@@ -50,6 +50,9 @@ final class DeliveryRecord {
 	 * @param string|null $last_error_code Last error code.
 	 * @param string      $created_at      Created (UTC DATETIME).
 	 * @param string|null $terminal_at     Terminal (UTC DATETIME).
+	 * @param bool        $is_test         Whether it is a test send (D37).
+	 * @param int|null    $parent_id       The delivery it replays.
+	 * @param string|null $replay_mode     `preserve` or `new` idempotency key, for a replay.
 	 */
 	public function __construct(
 		public readonly int $id,
@@ -71,7 +74,10 @@ final class DeliveryRecord {
 		public readonly ?string $next_attempt_at,
 		public readonly ?string $last_error_code,
 		public readonly string $created_at,
-		public readonly ?string $terminal_at
+		public readonly ?string $terminal_at,
+		public readonly bool $is_test = false,
+		public readonly ?int $parent_id = null,
+		public readonly ?string $replay_mode = null
 	) {
 	}
 }

@@ -139,7 +139,13 @@ final class DeliveryRepositoryTest extends IntegrationTestCase {
 		$insert = $this->repository( $this->connection( array( '/^INSERT INTO .*webhook_craft_deliveries/' ) ) );
 		self::assertSame( 'webhook_craft_database_error', self::code_of( fn () => $insert->enqueue( $this->source( 'x' ), self::REQUEST, null, 'safe_only', 5 ) ) );
 
-		$read = $this->repository( $this->connection( array( '/^SELECT .*WHERE dedupe_hash/' ) ) );
+		// A fresh insert reads nothing back: its record is the row written (ADR-0021 §8).
+		$read                      = $this->repository( $this->connection( array( '/^SELECT .*WHERE dedupe_hash/' ) ) );
+		list( $written, $created ) = $read->enqueue( $this->source( 'y' ), self::REQUEST, null, 'safe_only', 5 );
+		self::assertTrue( $created );
+		self::assertEquals( $this->repository()->find( $written->id ), $written );
+
+		// A duplicate reads the existing row, and a failed read is an error.
 		self::assertSame( 'webhook_craft_database_error', self::code_of( fn () => $read->enqueue( $this->source( 'y' ), self::REQUEST, null, 'safe_only', 5 ) ) );
 
 		self::assertSame( 'webhook_craft_invalid_dedupe_hash', self::code_of( fn () => $this->repository()->enqueue( new DeliverySource( $this->revision, wp_generate_uuid4(), 'wp.post.published', null, null, 'not-a-hash' ), self::REQUEST, null, 'safe_only', 5 ) ) );

@@ -11,7 +11,8 @@ namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
 
 /**
  * A delivery as history shows it: identifiers, state and outcome only. It never holds the
- * request, its URL, headers or body, the idempotency key, or the source record.
+ * request, its URL, headers or body, the idempotency key, or any value of the source record:
+ * only that record's type and ID.
  */
 final class DeliverySummary {
 
@@ -31,6 +32,10 @@ final class DeliverySummary {
 	 * @param string      $created_at       Created (UTC DATETIME).
 	 * @param string|null $next_attempt_at  Next attempt (UTC DATETIME).
 	 * @param string|null $terminal_at      Terminal (UTC DATETIME).
+	 * @param string|null $source_type      Source record type.
+	 * @param int|null    $source_id        Source record ID.
+	 * @param int|null    $parent_id        The delivery it replays.
+	 * @param string|null $replay_mode      `preserve` or `new`, for a replay.
 	 */
 	public function __construct(
 		public readonly int $id,
@@ -45,7 +50,11 @@ final class DeliverySummary {
 		public readonly ?string $last_error_code,
 		public readonly string $created_at,
 		public readonly ?string $next_attempt_at,
-		public readonly ?string $terminal_at
+		public readonly ?string $terminal_at,
+		public readonly ?string $source_type = null,
+		public readonly ?int $source_id = null,
+		public readonly ?int $parent_id = null,
+		public readonly ?string $replay_mode = null
 	) {
 	}
 }

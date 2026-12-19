@@ -21,9 +21,23 @@ use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
  *   `delivery:<uuid>:request`, with a random idempotency key that stays the same on every
  *   attempt. Nothing is scheduled or sent here.
  * - A preparation failure is a terminal row with a stable error code and no request.
+ * - A test send (D37) is a queued row marked `is_test`, with one attempt and a dedupe hash of
+ *   its own, so it never satisfies live deduplication.
+ * - A replay is a new queued row linked to its parent, with the parent's frozen request
+ *   encrypted again under its own UUID. Its hash is the parent's UUID and the replay's
+ *   sequence number, so two writers of the same sequence number write one row (ADR-0021 §4).
  * - Every write and read is checked: a failed query is `webhook_craft_database_error`.
  */
 final class DeliveryRepository {
+
+	public const REPLAY_PRESERVE = 'preserve';
+
+	public const REPLAY_NEW = 'new';
+
+	/**
+	 * Most replays of one delivery.
+	 */
+	public const MAX_REPLAYS = 50;
 
 	/**
 	 * Constructor.
@@ -53,7 +67,100 @@ final class DeliveryRepository {
 	public function enqueue( DeliverySource $source, string $request_json, ?int $credential_id, string $retry_mode, int $max_attempts ): array {
 		$uuid = wp_generate_uuid4();
 
-		return $this->insert( $source, $uuid, DeliveryRecord::QUEUED, $this->vault->encrypt( $request_json, self::request_context( $uuid ) ), $credential_id, $retry_mode, $max_attempts, $this->now(), null, null );
+		return $this->insert( self::values( $source ), $uuid, DeliveryRecord::QUEUED, $this->vault->encrypt( $request_json, self::request_context( $uuid ) ), $credential_id, $retry_mode, $max_attempts, $this->now(), null, null );
+	}
+
+	/**
+	 * Queues a test send (D37): one attempt, never deduplicated against live deliveries.
+	 *
+	 * @param DeliverySource $source        Source, with a hash of the test's own.
+	 * @param string         $request_json  Frozen request.
+	 * @param int|null       $credential_id Credential, null without authentication.
+	 * @param string         $retry_mode    Retry mode.
+	 * @throws PersistenceException When a query fails.
+	 */
+	public function enqueue_test( DeliverySource $source, string $request_json, ?int $credential_id, string $retry_mode ): DeliveryRecord {
+		$uuid   = wp_generate_uuid4();
+		$values = self::values( $source );
+
+		$values['is_test'] = 1;
+
+		list( $record ) = $this->insert( $values, $uuid, DeliveryRecord::QUEUED, $this->vault->encrypt( $request_json, self::request_context( $uuid ) ), $credential_id, $retry_mode, 1, $this->now(), null, null );
+
+		return $record;
+	}
+
+	/**
+	 * Queues a replay of a delivery's frozen request, linked to it (ARCHITECTURE.md §11.3).
+	 *
+	 * @param DeliveryRecord $original     The delivery replayed.
+	 * @param string         $request_json Its frozen request, decrypted.
+	 * @param string         $mode         `preserve` keeps its idempotency key; `new` makes one.
+	 * @param int            $sequence     This replay's number among the parent's replays.
+	 * @return array{DeliveryRecord, bool} The replay, and whether this call created it.
+	 * @throws PersistenceException When a query fails or the mode is unknown.
+	 */
+	public function replay( DeliveryRecord $original, string $request_json, string $mode, int $sequence ): array {
+		if ( self::REPLAY_PRESERVE !== $mode && self::REPLAY_NEW !== $mode ) {
+			throw new PersistenceException( 'webhook_craft_replay_mode_invalid' );
+		}
+
+		$uuid = wp_generate_uuid4();
+
+		return $this->insert(
+			array(
+				'flow_id'         => $original->flow_id,
+				'revision_id'     => $original->revision_id,
+				'event_uuid'      => $original->event_uuid,
+				'trigger_id'      => $original->trigger_id,
+				'source_type'     => $original->source_type,
+				'source_id'       => $original->source_id,
+				'dedupe_hash'     => self::replay_hash( $original, $sequence ),
+				'is_test'         => 0,
+				'parent_id'       => $original->id,
+				'replay_mode'     => $mode,
+				'idempotency_key' => self::REPLAY_PRESERVE === $mode ? $original->idempotency_key : null,
+			),
+			$uuid,
+			DeliveryRecord::QUEUED,
+			$this->vault->encrypt( $request_json, self::request_context( $uuid ) ),
+			$original->credential_id,
+			$original->retry_mode,
+			$original->max_attempts,
+			$this->now(),
+			null,
+			null
+		);
+	}
+
+	/**
+	 * How many replays of a delivery are written: replay sequence numbers have no gaps, so this
+	 * is the last number whose hash is written. Each check is a lookup on the unique hash index.
+	 *
+	 * @param DeliveryRecord $original Delivery.
+	 * @return int From 0 to MAX_REPLAYS.
+	 * @throws PersistenceException When a read fails.
+	 */
+	public function replays( DeliveryRecord $original ): int {
+		$wpdb = $this->wpdb;
+		for ( $sequence = 1; $sequence <= self::MAX_REPLAYS; $sequence++ ) {
+			$found = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE dedupe_hash = %s', $this->table(), self::replay_hash( $original, $sequence ) ) ) );
+			if ( null === $found ) {
+				return $sequence - 1;
+			}
+		}
+
+		return self::MAX_REPLAYS;
+	}
+
+	/**
+	 * The deduplication hash of a delivery's replay.
+	 *
+	 * @param DeliveryRecord $original   Delivery.
+	 * @param int            $sequence Replay number.
+	 */
+	private static function replay_hash( DeliveryRecord $original, int $sequence ): string {
+		return hash( 'sha256', "webhook-craft-replay-v1\n" . $original->uuid . "\n" . $sequence );
 	}
 
 	/**
@@ -67,7 +174,7 @@ final class DeliveryRepository {
 	 * @throws PersistenceException When a query fails.
 	 */
 	public function record_preparation_failure( DeliverySource $source, string $error_code, string $retry_mode, int $max_attempts ): array {
-		return $this->insert( $source, wp_generate_uuid4(), DeliveryRecord::PREPARATION_FAILED, null, null, $retry_mode, $max_attempts, null, $error_code, $this->now() );
+		return $this->insert( self::values( $source ), wp_generate_uuid4(), DeliveryRecord::PREPARATION_FAILED, null, null, $retry_mode, $max_attempts, null, $error_code, $this->now() );
 	}
 
 	/**
@@ -78,7 +185,7 @@ final class DeliveryRepository {
 	 */
 	public function find( int $id ): ?DeliveryRecord {
 		$wpdb = $this->wpdb;
-		$row  = Database::read( $wpdb, $wpdb->get_row( $wpdb->prepare( 'SELECT id, uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, dedupe_hash, status, request_cipher IS NOT NULL AS has_request, credential_id, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, last_error_code, created_at, terminal_at FROM %i WHERE id = %d', $this->table(), $id ), ARRAY_A ) );
+		$row  = Database::read( $wpdb, $wpdb->get_row( $wpdb->prepare( 'SELECT id, uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, dedupe_hash, status, request_cipher IS NOT NULL AS has_request, credential_id, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, last_error_code, created_at, terminal_at, is_test, parent_delivery_id, replay_mode FROM %i WHERE id = %d', $this->table(), $id ), ARRAY_A ) );
 
 		return is_array( $row ) ? self::record( $row ) : null;
 	}
@@ -109,53 +216,92 @@ final class DeliveryRepository {
 	}
 
 	/**
-	 * Inserts a delivery once per hash, then reads the row that holds the hash.
+	 * The row values of a delivery source.
+	 *
+	 * @param DeliverySource $source Source.
+	 * @return array{flow_id: int, revision_id: int, event_uuid: string, trigger_id: string, source_type: string|null, source_id: int|null, dedupe_hash: string, is_test: int, parent_id: int|null, replay_mode: string|null, idempotency_key: string|null}
+	 */
+	private static function values( DeliverySource $source ): array {
+		return array(
+			'flow_id'         => $source->revision->flow_id,
+			'revision_id'     => $source->revision->id,
+			'event_uuid'      => $source->event_uuid,
+			'trigger_id'      => $source->trigger_id,
+			'source_type'     => $source->source_type,
+			'source_id'       => $source->source_id,
+			'dedupe_hash'     => $source->dedupe_hash,
+			'is_test'         => 0,
+			'parent_id'       => null,
+			'replay_mode'     => null,
+			'idempotency_key' => null,
+		);
+	}
+
+	/**
+	 * Inserts a delivery once per hash.
 	 *
 	 * The insert leaves an existing row for the hash untouched (`ON DUPLICATE KEY UPDATE id =
-	 * id`), so concurrent writers of the same event end with one row. The row read back is
-	 * this call's when its UUID is the one just written.
+	 * id`), so concurrent writers of the same event end with one row. WordPress connects without
+	 * `CLIENT_FOUND_ROWS`, so one affected row is this call's insert: its record is built from
+	 * the values written, and nothing more is read, so a committed delivery is never reported as
+	 * failed (ADR-0021 §5). No affected row is a duplicate: the row holding the hash is read.
 	 *
-	 * @param DeliverySource $source          Source.
-	 * @param string         $uuid            New delivery UUID.
-	 * @param string         $status          Status.
-	 * @param string|null    $request_cipher  Encrypted request.
-	 * @param int|null       $credential_id   Credential.
-	 * @param string         $retry_mode      Retry mode.
-	 * @param int            $max_attempts    Attempt limit.
-	 * @param string|null    $next_attempt_at Due time.
-	 * @param string|null    $error_code      Error code.
-	 * @param string|null    $terminal_at     Terminal time.
+	 * @param array       $values          Source values; a null idempotency key gets a new one.
+	 * @param string      $uuid            New delivery UUID.
+	 * @param string      $status          Status.
+	 * @param string|null $request_cipher  Encrypted request.
+	 * @param int|null    $credential_id   Credential.
+	 * @param string      $retry_mode      Retry mode.
+	 * @param int         $max_attempts    Attempt limit.
+	 * @param string|null $next_attempt_at Due time.
+	 * @param string|null $error_code      Error code.
+	 * @param string|null $terminal_at     Terminal time.
 	 * @return array{DeliveryRecord, bool}
-	 * @throws PersistenceException When a query fails or the row cannot be read back.
+	 * @throws PersistenceException When a query fails or the existing row cannot be read.
+	 * @phpstan-param array{flow_id: int, revision_id: int, event_uuid: string, trigger_id: string, source_type: string|null, source_id: int|null, dedupe_hash: string, is_test: int, parent_id: int|null, replay_mode: string|null, idempotency_key: string|null} $values
 	 */
-	private function insert( DeliverySource $source, string $uuid, string $status, ?string $request_cipher, ?int $credential_id, string $retry_mode, int $max_attempts, ?string $next_attempt_at, ?string $error_code, ?string $terminal_at ): array {
-		if ( 1 !== preg_match( '/^[0-9a-f]{64}\z/', $source->dedupe_hash ) ) {
+	private function insert( array $values, string $uuid, string $status, ?string $request_cipher, ?int $credential_id, string $retry_mode, int $max_attempts, ?string $next_attempt_at, ?string $error_code, ?string $terminal_at ): array {
+		if ( 1 !== preg_match( '/^[0-9a-f]{64}\z/', $values['dedupe_hash'] ) ) {
 			throw new PersistenceException( 'webhook_craft_invalid_dedupe_hash' );
 		}
 
 		$wpdb = $this->wpdb;
 		$now  = $this->now();
 
-		Database::rows(
+		// Absent values are written as '' or 0 and stored as NULL: no real value is empty or
+		// zero in these columns. The record below reads them back the same way.
+		$source_type     = null === $values['source_type'] || '' === $values['source_type'] ? null : $values['source_type'];
+		$source_id       = null === $values['source_id'] || 0 === $values['source_id'] ? null : $values['source_id'];
+		$parent_id       = null === $values['parent_id'] || 0 === $values['parent_id'] ? null : $values['parent_id'];
+		$replay_mode     = null === $values['replay_mode'] || '' === $values['replay_mode'] ? null : $values['replay_mode'];
+		$credential_id   = 0 === $credential_id ? null : $credential_id;
+		$request_cipher  = '' === $request_cipher ? null : $request_cipher;
+		$next_attempt_at = '' === $next_attempt_at ? null : $next_attempt_at;
+		$error_code      = '' === $error_code ? null : $error_code;
+		$terminal_at     = '' === $terminal_at ? null : $terminal_at;
+		$idempotency_key = $values['idempotency_key'] ?? bin2hex( random_bytes( 32 ) );
+
+		$inserted = Database::rows(
 			$wpdb,
 			$wpdb->query(
 				(string) $wpdb->prepare(
-					// Absent values are written as '' or 0 and stored as NULL: no real value is empty
-					// or zero in these columns.
-					"INSERT INTO %i (uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, is_test, dedupe_hash, status, request_cipher, credential_id, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, last_error_code, created_at, updated_at, terminal_at) VALUES (%s, %d, %d, %s, %s, NULLIF(%s, ''), NULLIF(%d, 0), 0, %s, %s, NULLIF(%s, ''), NULLIF(%d, 0), %s, %s, 0, %d, NULLIF(%s, ''), NULLIF(%s, ''), %s, %s, NULLIF(%s, '')) ON DUPLICATE KEY UPDATE id = id",
+					"INSERT INTO %i (uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, is_test, dedupe_hash, parent_delivery_id, replay_mode, status, request_cipher, credential_id, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, last_error_code, created_at, updated_at, terminal_at) VALUES (%s, %d, %d, %s, %s, NULLIF(%s, ''), NULLIF(%d, 0), %d, %s, NULLIF(%d, 0), NULLIF(%s, ''), %s, NULLIF(%s, ''), NULLIF(%d, 0), %s, %s, 0, %d, NULLIF(%s, ''), NULLIF(%s, ''), %s, %s, NULLIF(%s, '')) ON DUPLICATE KEY UPDATE id = id",
 					$this->table(),
 					$uuid,
-					$source->revision->flow_id,
-					$source->revision->id,
-					$source->event_uuid,
-					$source->trigger_id,
-					(string) $source->source_type,
-					(int) $source->source_id,
-					$source->dedupe_hash,
+					$values['flow_id'],
+					$values['revision_id'],
+					$values['event_uuid'],
+					$values['trigger_id'],
+					(string) $source_type,
+					(int) $source_id,
+					$values['is_test'],
+					$values['dedupe_hash'],
+					(int) $parent_id,
+					(string) $replay_mode,
 					$status,
 					(string) $request_cipher,
 					(int) $credential_id,
-					bin2hex( random_bytes( 32 ) ),
+					$idempotency_key,
 					$retry_mode,
 					$max_attempts,
 					(string) $next_attempt_at,
@@ -167,7 +313,37 @@ final class DeliveryRepository {
 			)
 		);
 
-		$row = Database::read( $wpdb, $wpdb->get_row( $wpdb->prepare( 'SELECT id, uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, dedupe_hash, status, request_cipher IS NOT NULL AS has_request, credential_id, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, last_error_code, created_at, terminal_at FROM %i WHERE dedupe_hash = %s', $this->table(), $source->dedupe_hash ), ARRAY_A ) );
+		if ( 1 === $inserted && $wpdb->insert_id > 0 ) {
+			$record = new DeliveryRecord(
+				(int) $wpdb->insert_id,
+				$uuid,
+				$values['flow_id'],
+				$values['revision_id'],
+				$values['event_uuid'],
+				$values['trigger_id'],
+				$source_type,
+				$source_id,
+				$values['dedupe_hash'],
+				$status,
+				null !== $request_cipher,
+				$credential_id,
+				$idempotency_key,
+				$retry_mode,
+				0,
+				$max_attempts,
+				$next_attempt_at,
+				$error_code,
+				$now,
+				$terminal_at,
+				1 === $values['is_test'],
+				$parent_id,
+				$replay_mode
+			);
+
+			return array( $record, true );
+		}
+
+		$row = Database::read( $wpdb, $wpdb->get_row( $wpdb->prepare( 'SELECT id, uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, dedupe_hash, status, request_cipher IS NOT NULL AS has_request, credential_id, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, last_error_code, created_at, terminal_at, is_test, parent_delivery_id, replay_mode FROM %i WHERE dedupe_hash = %s', $this->table(), $values['dedupe_hash'] ), ARRAY_A ) );
 		if ( ! is_array( $row ) ) {
 			throw new PersistenceException( 'webhook_craft_database_error' );
 		}
@@ -203,7 +379,10 @@ final class DeliveryRepository {
 			null === $row['next_attempt_at'] ? null : (string) $row['next_attempt_at'],
 			null === $row['last_error_code'] ? null : (string) $row['last_error_code'],
 			(string) $row['created_at'],
-			null === $row['terminal_at'] ? null : (string) $row['terminal_at']
+			null === $row['terminal_at'] ? null : (string) $row['terminal_at'],
+			'1' === (string) $row['is_test'],
+			null === $row['parent_delivery_id'] ? null : (int) $row['parent_delivery_id'],
+			null === $row['replay_mode'] ? null : (string) $row['replay_mode']
 		);
 	}
 
