@@ -5,8 +5,8 @@ _Last updated: 2026-12-19 by Claude (checkpoint 3D1 round 0)_
 ## Now
 - **Milestone:** Phase 3 (issue #4); 3A, 3B1, 3B2, 3C1 and 3C2 complete; 3D split into 3D1 and 3D2 (D46).
 - **Active task:** checkpoint 3D1, operations UI and preview steps (branch `feature/phase-3d1-operations-ui`, draft PR, round 0).
-- **Side PR:** #28, CI cost changes (D44) and the temporary outage rule (D45); waits for a Codex review the product owner runs (Codex could not reach GitHub from here) and the product owner's merge.
-- **CI:** GitHub Actions cannot start jobs (billing). Under D45 a full local run of the matrix replaces "CI green" until Actions works again; full GitHub CI on main is required before any release.
+- **Side PR:** #28, CI cost changes (D44) and the record of D45 (now ended); needs a GitHub CI run on its head, a Codex review and the product owner's merge.
+- **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
@@ -45,4 +45,4 @@ _Last updated: 2026-12-19 by Claude (checkpoint 3D1 round 0)_
 ## Notes for the next session
 - Phases 2–8 are authorized (`.ai/policy.md`); each checkpoint still stops for review.
 - After each handover, Claude launches the Codex review itself and reports the verdict; the product owner still decides and merges.
-- No local PHP. Quick PHP checks run under `@php-wasm/node`. The full CI matrix (including wp-env integration and activation) runs locally in a dedicated Colima VM (`webhook-craft-ci`), never in the other project's Docker context. CI on GitHub is authoritative once Actions works again.
+- No local PHP. Quick PHP checks run under `@php-wasm/node`. CI on GitHub is authoritative; the local CI VM used during the outage was deleted.
