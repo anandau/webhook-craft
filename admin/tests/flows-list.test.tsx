@@ -24,6 +24,7 @@ const triggers = [
 		description: '',
 		source: 'wp',
 		optionsSchema: {},
+		providers: [],
 	},
 ];
 

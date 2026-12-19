@@ -55,6 +55,10 @@ interface Props {
 	optionsSchema: OptionsSchema;
 	value: JsonObject;
 	onChange: ( value: JsonObject ) => void;
+	/** Draft key of the options; the trigger's by default. */
+	draftKey?: string;
+	/** Label of the JSON text used when the form cannot render the schema. */
+	jsonLabel?: string;
 }
 
 /**
@@ -66,8 +70,16 @@ interface Props {
  * @param props.optionsSchema
  * @param props.value
  * @param props.onChange
+ * @param props.draftKey
+ * @param props.jsonLabel
  */
-export function OptionsForm( { optionsSchema, value, onChange }: Props ) {
+export function OptionsForm( {
+	optionsSchema,
+	value,
+	onChange,
+	draftKey = 'trigger/options',
+	jsonLabel,
+}: Props ) {
 	const properties = Object.entries( schema( optionsSchema.properties ) ).map(
 		( [ name, property ] ) => [ name, schema( property ) ] as const
 	);
@@ -79,8 +91,10 @@ export function OptionsForm( { optionsSchema, value, onChange }: Props ) {
 	if ( ! properties.every( ( [ , property ] ) => supported( property ) ) ) {
 		return (
 			<JsonTextField
-				draftKey="trigger/options"
-				label={ __( 'Trigger options (JSON)', 'webhook-craft' ) }
+				draftKey={ draftKey }
+				label={
+					jsonLabel ?? __( 'Trigger options (JSON)', 'webhook-craft' )
+				}
 				value={ value }
 				rows={ 8 }
 				accept={ ( next ) =>
@@ -164,7 +178,7 @@ export function OptionsForm( { optionsSchema, value, onChange }: Props ) {
 						return (
 							<WholeNumberField
 								key={ name }
-								draftKey={ `trigger/options/${ name }` }
+								draftKey={ `${ draftKey }/${ name }` }
 								label={ label }
 								help={ help }
 								optional
