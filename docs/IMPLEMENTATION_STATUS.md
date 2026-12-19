@@ -17,7 +17,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 3B1 REST operations: credentials, settings, health (complete 2026-12-19; PR #25; ADR-0020 accepted with corrections, D40 B)
   - [x] 3B2 REST operations: deliveries, replay, test sends (complete 2026-12-19; PR #26; ADR-0021 accepted with corrections, D41 B option 1)
   - [x] 3C1 Editor frame: admin shell, flows list, editor tabs, preview (PR #27, `46cef5b`; ADR-0022 accepted, D42 A; split D43)
-  - [ ] 3C2 Visual builders for conditions and payload (in review: PR #29)
+  - [x] 3C2 Visual builders for conditions and payload (PR #29, `67a8108`; D43)
   - [ ] 3D Operations UI and browser tests
 - [ ] Phase 4: WooCommerce pilot
 - [ ] Phase 5: Hardening
@@ -25,7 +25,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 3, checkpoint 3C2: what exists (in review, PR #29)
+## Phase 3, checkpoint 3C2: what exists
 
 - The Conditions and Payload tabs open in visual builders (`admin/src/editor/builders.tsx`), with the exact JSON text one switch away. Switching is refused while the side being left holds text that is not accepted.
 - Conditions: none (every event sends) or nested ALL/ANY groups. A rule compares a field, fixed value or text, with only the comparisons whose left types fit (`admin/src/editor/scope.ts`). Comparisons without a right side drop it.
@@ -281,4 +281,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends) and 3C1 (editor frame) are complete, 3C2 (visual builders) is in review, and 3D (operations UI and browser tests) follows; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame) and 3C2 (visual builders) are complete, and 3D (operations UI and browser tests) follows; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
