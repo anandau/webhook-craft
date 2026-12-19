@@ -19,7 +19,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 3C1 Editor frame: admin shell, flows list, editor tabs, preview (PR #27, `46cef5b`; ADR-0022 accepted, D42 A; split D43)
   - [x] 3C2 Visual builders for conditions and payload (PR #29, `67a8108`; D43)
   - [x] 3D1 Operations UI: deliveries, test sends, credentials, sending and health, preview steps (PR #30, `562b913`; split D46; site-timezone dates D47)
-  - [ ] 3D2 Browser tests (Playwright, D32) and real-browser checks (split D46; D48–D51; ADR-0023 proposed; in review, PR #31)
+  - [ ] 3D2 Browser tests (Playwright, D32) and real-browser checks (split D46; D48–D52; ADR-0023 accepted with corrections; in review, PR #31)
 - [ ] Phase 4: WooCommerce pilot
 - [ ] Phase 5: Hardening
 - [ ] Phase 6: Agent-ready core beta

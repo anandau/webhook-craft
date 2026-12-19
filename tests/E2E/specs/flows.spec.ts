@@ -22,10 +22,10 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	await open( page );
 	await expectAccessible( page );
 	await page.getByRole( 'button', { name: 'Add flow', exact: true } ).click();
-	await page
-		.getByRole( 'dialog', { name: 'Add flow' } )
-		.getByLabel( 'Name' )
-		.fill( 'Browser flow' );
+	const add = page.getByRole( 'dialog', { name: 'Add flow' } );
+	await expect( add ).toBeVisible();
+	await add.getByLabel( 'Name' ).fill( 'Browser flow' );
+	await expectAccessible( page );
 	await page.getByRole( 'button', { name: 'Create' } ).click();
 
 	await expect( page.getByLabel( 'Flow name' ) ).toHaveValue(
@@ -47,6 +47,7 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	await expect( app( page ) ).toContainText( 'Never published' );
 
 	await destination.click();
+	await expectAccessible( page );
 	await page
 		.getByLabel( 'Send to (HTTPS address)' )
 		.fill( 'https://example.com/browser-test' );

@@ -1,6 +1,6 @@
 # ADR-0023: Browser tests with Playwright (checkpoint 3D2)
 
-- Status: **Proposed**. It records decisions D32, D48, D49 and D50, made by the product owner; it awaits the product owner's acceptance on the 3D2 pull request.
+- Status: **Accepted with corrections** (D52: A, 2026-12-20, PR #31; decided by Claude and Codex under the product owner's delegation). It records decisions D32, D48, D49 and D50, made by the product owner, and D51. The corrections are the round-0 review findings: every dialog and panel the tests open is scanned (F1), and every credential answer the browser receives, the list after each change, and every field on the page are checked for both synthetic secrets (F2).
 - Date: 2026-12-20
 - Relates to: ARCHITECTURE.md §5 and §17.3 (admin end-to-end tests); `docs/UI_UX.md`; ADR-0001 (toolchain); ADR-0022 (DataViews, whose browser check on WordPress 6.6 this suite provides); decisions D32, D46, D47 to D50; `docs/PHASE_3_PLAN.md` checkpoint 3D2.
 
@@ -39,7 +39,7 @@ The browser tests check how these appear and what the admin lets a person do wit
 
 ### Accessibility (D49)
 
-Every screen and dialog the tests open is scanned with axe against WCAG 2.0 and 2.1, levels A and AA, limited to the plugin's container and its dialogs; WordPress's admin menu and toolbar are not ours to fix. Any violation fails the test. The tests also find every control by its accessible name, which fails for an unlabelled control.
+Every screen, panel and dialog the tests open is scanned with axe against WCAG 2.0 and 2.1, levels A and AA, limited to the plugin's container and its dialogs; WordPress's admin menu and toolbar are not ours to fix. Any violation fails the test. The tests also find every control by its accessible name, which fails for an unlabelled control.
 
 ### Coverage (ARCHITECTURE.md §17.3)
 
@@ -49,7 +49,7 @@ Every screen and dialog the tests open is scanned with axe against WCAG 2.0 and 
 | 2. WooCommerce order payload, map, join, converter chain; preview matches the fixture and never sends | Preview of a post flow, checked to write no delivery | The WooCommerce part is Phase 4 |
 | 3. Incomplete draft, publish refused with the place of the problem, fix, publish, enable | Yes: a saved incomplete draft shows its problem on the tab, and Publish stays unavailable until it is fixed | — |
 | 4. Event, scheduler with a test transport, retry with the same body, uncertain not resent | History and detail of seeded results; cancel and replay confirmations | Sending: integration suite (D50) |
-| 5. Credentials, masking, secrets never returned; pause and resume; replay confirmation; accessibility and localisation | Yes; localisation is checked through the site timezone (D47) and translatable labels | — |
+| 5. Credentials, masking, secrets never returned; pause and resume; replay confirmation; accessibility and localisation | Yes: the answers to create, replace and revoke, the list after each, and the page's text and field values never hold either secret; localisation is checked through the site timezone (D47) and translatable labels | — |
 
 A user holding only the capability to read logs is checked to see the delivery screens only, without replay or cancel.
 
