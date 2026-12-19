@@ -21,6 +21,7 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 | D42 | ADR-0022: DataViews 22.3.1 through `@wordpress/dataviews/wp` | Accepted (A): pinned, bundled through `/wp`, styles bundled, error-boundary fallback to a `wp-components` table |
 | D43 | Split 3C | 3C1: admin shell, flows list, editor frame with trigger, destination and delivery tabs, preview, exact JSON (payload and conditions as checked JSON text). 3C2: visual builders for conditions and the payload tree with transform chains |
 | D35 | ADR-0019 and the 3A criteria | Accepted with corrections (B): write responses from written values, stored previews bound to their lock version, paged revision history; the exact-JSON-text API and draft issues from the publish validator accepted explicitly |
+| D44 | CI cost | Approved 2026-12-19: documentation-only changes (`docs/**`, `.ai/**`, Markdown) skip CI; a newer commit cancels the older run on the same branch (already in place); a merge to main whose exact git tree already passed in its pull request run does not run the suite again. What code changes test is unchanged |
 
 ## Checkpoints
 
