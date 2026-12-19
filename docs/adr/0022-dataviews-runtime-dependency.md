@@ -1,6 +1,6 @@
 # ADR-0022: DataViews as a bundled runtime dependency (checkpoint 3C)
 
-- Status: **Proposed** (decision request D42 on the 3C pull request). The product owner decided to bundle DataViews in 3C (D33), after a full evaluation of its size, licence and transitive dependencies. Per the runtime-dependency policy, it is added only after this ADR is approved.
+- Status: **Accepted** (D42: A, 2026-12-19, PR #27). The product owner decided to bundle DataViews in 3C (D33) after a full evaluation of its size, licence and transitive dependencies, and approved this evaluation as proposed.
 - Date: 2026-12-19
 - Relates to: ARCHITECTURE.md §5 (admin build) and §14.1; `docs/UI_UX.md` (flows list, delivery history); ADR-0001 (toolchain; DataViews evaluation deferred to Phase 3); decisions D33 (bundle DataViews) and D34 (WordPress floor stays 6.6); `docs/PHASE_3_PLAN.md` checkpoint 3C.
 
@@ -71,11 +71,11 @@ The package documents `@wordpress/dataviews/wp` as the entry for plugins built w
   - jsdom needs a `ResizeObserver` stub.
 - A browser check on a real WordPress 6.6 and on the latest WordPress is part of the 3D Playwright suite (D32).
 
-## Decision (proposed)
+## Decision
 
 1. Add `@wordpress/dataviews` **22.3.1**, pinned exactly in `package.json` and the lockfile, as a runtime dependency. Import it **only** through `@wordpress/dataviews/wp`.
 2. Align the pinned `@wordpress/*` packages with the patch versions it requires (for example, `@wordpress/components` 45.2.1), so the tree has one copy of each.
-3. Enqueue its stylesheet, from the built assets, with `wp-components` as a dependency, only on the plugin's screens. Keep custom CSS scoped to the plugin root.
+3. Enqueue its stylesheet, from the built assets, with `wp-components` as a dependency, only on the plugin's screens. Keep custom CSS scoped to the plugin root. The stylesheet is bundled into the plugin's own `style-index.css` with a CSS `@import`. A JavaScript import of the package's CSS file would be mapped to a nonexistent `wp-dataviews/…` script handle, because only the package entry points are listed as bundled.
 4. Use it for the flows list (3C) and the delivery history (3D), with server-side paging, filters and sorting.
 5. **Fallback:** each DataViews screen sits behind an error boundary. If DataViews fails to render, the screen shows a plain table built from the WordPress-provided `wp-components`, with the same data and paging, and no filters. The fallback is tested.
 6. Jest transforms the ES-module packages DataViews needs, and the tests stub `ResizeObserver`. No assertion is weakened.

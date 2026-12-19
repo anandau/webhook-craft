@@ -1,0 +1,127 @@
+<?php
+/**
+ * Integration tests for the admin page.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Tests\Integration;
+
+use WPVibes\WebhookCraft\Admin\AdminPage;
+use WPVibes\WebhookCraft\Admin\Capabilities;
+use WPVibes\WebhookCraft\Admin\SystemStatus;
+
+/**
+ * The admin screen's boot data (ARCHITECTURE.md §5): the REST root, a REST nonce and the
+ * user's plugin capabilities; the status snapshot only for users who manage settings.
+ */
+final class AdminPageTest extends IntegrationTestCase {
+
+	protected function setUp(): void {
+		parent::setUp();
+		Capabilities::grant_defaults();
+	}
+
+	protected function tearDown(): void {
+		wp_set_current_user( 0 );
+		parent::tearDown();
+	}
+
+	/**
+	 * A new user with a role and extra capabilities.
+	 *
+	 * @param string   $role         Role.
+	 * @param string[] $capabilities Capabilities added.
+	 * @throws \RuntimeException When the user cannot be created.
+	 * @phpstan-param list<string> $capabilities
+	 */
+	private static function user( string $role, array $capabilities = array() ): int {
+		$id = wp_insert_user(
+			array(
+				'user_login' => 'wc_admin_page_' . wp_generate_password( 8, false ),
+				'user_pass'  => wp_generate_password( 24 ),
+				'role'       => $role,
+			)
+		);
+		if ( ! is_int( $id ) ) {
+			throw new \RuntimeException( 'Creating a test user failed.' );
+		}
+
+		$user = new \WP_User( $id );
+		foreach ( $capabilities as $capability ) {
+			$user->add_cap( $capability );
+		}
+
+		return $id;
+	}
+
+	private static function page(): AdminPage {
+		return new AdminPage( dirname( __DIR__, 2 ) . '/webhook-craft.php', new SystemStatus( '0.1.0', 'current', 'allowed' ) );
+	}
+
+	public function test_an_administrator_gets_the_rest_root_a_nonce_every_capability_and_the_status(): void {
+		wp_set_current_user( self::user( 'administrator' ) );
+
+		$boot = self::page()->boot();
+
+		self::assertSame( rest_url( 'webhook-craft/v1/' ), $boot['restRoot'] );
+		self::assertIsString( $boot['nonce'] );
+		self::assertSame( 1, wp_verify_nonce( $boot['nonce'], 'wp_rest' ) );
+		self::assertSame( admin_url( 'admin.php?page=webhook-craft' ), $boot['adminUrl'] );
+		self::assertSame(
+			array(
+				'manageFlows'       => true,
+				'manageCredentials' => true,
+				'viewLogs'          => true,
+				'sendTests'         => true,
+				'replay'            => true,
+				'manageSettings'    => true,
+				'viewSensitive'     => true,
+			),
+			$boot['capabilities']
+		);
+		self::assertSame( '0.1.0', $boot['pluginVersion'] );
+		self::assertSame( 'allowed', $boot['outboundDelivery'] );
+	}
+
+	public function test_a_flow_manager_without_settings_gets_no_status_snapshot(): void {
+		wp_set_current_user( self::user( 'editor', array( Capabilities::MANAGE_FLOWS ) ) );
+
+		$boot = self::page()->boot();
+
+		self::assertArrayNotHasKey( 'pluginVersion', $boot );
+		self::assertArrayNotHasKey( 'masterKey', $boot );
+		self::assertArrayNotHasKey( 'outboundDelivery', $boot );
+		self::assertIsArray( $boot['capabilities'] );
+		self::assertTrue( $boot['capabilities']['manageFlows'] );
+		self::assertFalse( $boot['capabilities']['manageSettings'] );
+		self::assertFalse( $boot['capabilities']['viewSensitive'] );
+	}
+
+	public function test_the_menu_opens_for_flow_managers_and_settings_managers_only(): void {
+		foreach (
+			array(
+				array( 'administrator', array(), true ),
+				array( 'editor', array( Capabilities::MANAGE_FLOWS ), true ),
+				array( 'editor', array( Capabilities::MANAGE_SETTINGS ), true ),
+				array( 'editor', array( Capabilities::VIEW_LOGS ), false ),
+				array( 'subscriber', array(), false ),
+			) as list( $role, $capabilities, $expected )
+		) {
+			wp_set_current_user( self::user( $role, $capabilities ) );
+			self::page()->add_menu();
+
+			// The entry just added is the last one with the plugin's slug; its capability decides
+			// whether WordPress shows it.
+			global $menu;
+			$entries = array_values( array_filter( (array) $menu, static fn ( $entry ): bool => is_array( $entry ) && AdminPage::MENU_SLUG === ( $entry[2] ?? null ) ) );
+			$entry   = end( $entries );
+			if ( ! is_array( $entry ) ) {
+				self::fail( 'The menu entry was not added.' );
+			}
+			self::assertSame( $expected, current_user_can( (string) $entry[1] ), $role . ' ' . implode( ',', $capabilities ) );
+		}
+	}
+}

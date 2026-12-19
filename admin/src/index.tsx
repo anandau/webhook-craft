@@ -7,7 +7,9 @@ import { createRoot } from '@wordpress/element';
  * Internal dependencies
  */
 import { App } from './App';
-import { parseSystemStatus } from './boot';
+import { createClient } from './api/client';
+import { parseBoot } from './boot';
+import './style.css';
 
 declare global {
 	interface Window {
@@ -23,8 +25,9 @@ function mount(): void {
 		return;
 	}
 
-	const status = parseSystemStatus( window.webhookCraftBoot );
-	createRoot( container ).render( <App status={ status } /> );
+	const boot = parseBoot( window.webhookCraftBoot, window.location.origin );
+	const client = createClient( boot.restRoot, boot.nonce );
+	createRoot( container ).render( <App boot={ boot } client={ client } /> );
 }
 
 if ( document.readyState === 'loading' ) {

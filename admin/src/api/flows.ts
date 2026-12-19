@@ -1,0 +1,456 @@
+/**
+ * Flow, catalog and preview routes (ADR-0019, ADR-0021 §7), with defensive parsing: a
+ * response is untrusted input, and a malformed member becomes a safe default.
+ */
+
+/**
+ * Internal dependencies
+ */
+import type { Client, ErrorDetail } from './client';
+
+type Data = Record< string, unknown >;
+
+function obj( value: unknown ): Data {
+	return typeof value === 'object' &&
+		value !== null &&
+		! Array.isArray( value )
+		? ( value as Data )
+		: {};
+}
+
+function list( value: unknown ): unknown[] {
+	return Array.isArray( value ) ? value : [];
+}
+
+function str( value: unknown, fallback = '' ): string {
+	return typeof value === 'string' ? value : fallback;
+}
+
+function nstr( value: unknown ): string | null {
+	return typeof value === 'string' ? value : null;
+}
+
+function int( value: unknown, fallback = 0 ): number {
+	return typeof value === 'number' && Number.isSafeInteger( value )
+		? value
+		: fallback;
+}
+
+export interface RevisionSummary {
+	id: number;
+	revisionNo: number;
+	triggerId: string;
+	createdAt: string | null;
+}
+
+export interface FlowSummary {
+	id: number;
+	name: string;
+	enabled: boolean;
+	hasDraft: boolean;
+	lockVersion: number;
+	updatedAt: string | null;
+	activeRevision: RevisionSummary | null;
+	destinationHost: string | null;
+	/** Recent live delivery counts by state; null when unknown. */
+	deliveries: {
+		days: number;
+		counts: Record< string, number >;
+		lastAt: string | null;
+	} | null;
+}
+
+export interface FlowDetail extends FlowSummary {
+	definition: string | null;
+	definitionSource: 'draft' | 'active' | 'none';
+	issues: ErrorDetail[];
+}
+
+export interface FlowPage {
+	items: FlowSummary[];
+	total: number;
+	totalPages: number;
+}
+
+function revision( raw: unknown ): RevisionSummary | null {
+	const data = obj( raw );
+	if ( typeof data.id !== 'number' ) {
+		return null;
+	}
+
+	return {
+		id: int( data.id ),
+		revisionNo: int( data.revision_no ),
+		triggerId: str( data.trigger_id ),
+		createdAt: nstr( data.created_at ),
+	};
+}
+
+function issues( raw: unknown ): ErrorDetail[] {
+	return list( raw ).flatMap( ( entry ): ErrorDetail[] => {
+		const item = obj( entry );
+		return typeof item.code === 'string'
+			? [ { code: item.code, pointer: str( item.pointer ) } ]
+			: [];
+	} );
+}
+
+export function parseFlowSummary( raw: unknown ): FlowSummary {
+	const data = obj( raw );
+	const deliveries = obj( data.deliveries );
+	const counts: Record< string, number > = {};
+	for ( const [ state, count ] of Object.entries(
+		obj( deliveries.counts )
+	) ) {
+		counts[ state ] = int( count );
+	}
+
+	return {
+		id: int( data.id ),
+		name: str( data.name ),
+		enabled: data.enabled === true,
+		hasDraft: data.has_draft === true,
+		lockVersion: int( data.lock_version ),
+		updatedAt: nstr( data.updated_at ),
+		activeRevision: revision( data.active_revision ),
+		destinationHost: nstr( data.destination_host ),
+		deliveries:
+			data.deliveries === null || data.deliveries === undefined
+				? null
+				: {
+						days: int( deliveries.recent_days, 7 ),
+						counts,
+						lastAt: nstr( deliveries.last_at ),
+					},
+	};
+}
+
+export function parseFlowDetail( raw: unknown ): FlowDetail {
+	const data = obj( raw );
+	const source = data.definition_source;
+
+	return {
+		...parseFlowSummary( raw ),
+		definition: nstr( data.definition ),
+		definitionSource:
+			source === 'draft' || source === 'active' ? source : 'none',
+		issues: issues( data.issues ),
+	};
+}
+
+export interface FlowQuery {
+	page: number;
+	perPage: number;
+	search?: string;
+	enabled?: boolean;
+	trigger?: string;
+	orderby?: 'updated' | 'name';
+}
+
+export async function listFlows(
+	client: Client,
+	query: FlowQuery
+): Promise< FlowPage > {
+	const { data } = await client.get( 'flows', {
+		page: query.page,
+		per_page: query.perPage,
+		search: query.search === '' ? undefined : query.search,
+		enabled: query.enabled,
+		trigger: query.trigger,
+		orderby: query.orderby,
+	} );
+	const page = obj( data );
+
+	return {
+		items: list( page.items ).map( parseFlowSummary ),
+		total: int( page.total ),
+		totalPages: int( page.total_pages, 1 ),
+	};
+}
+
+export async function getFlow(
+	client: Client,
+	id: number
+): Promise< FlowDetail > {
+	return parseFlowDetail( ( await client.get( `flows/${ id }` ) ).data );
+}
+
+export async function createFlow(
+	client: Client,
+	name: string
+): Promise< FlowSummary > {
+	return parseFlowSummary(
+		( await client.send( 'POST', 'flows', { name } ) ).data
+	);
+}
+
+/**
+ * Saves the draft and/or renames. The answer is the summary and, for a draft, its issues.
+ *
+ * @param client            Client.
+ * @param id                Flow.
+ * @param lock              Lock version read.
+ * @param change            Name and/or definition text.
+ * @param change.name
+ * @param change.definition
+ */
+export async function saveFlow(
+	client: Client,
+	id: number,
+	lock: number,
+	change: { name?: string; definition?: string }
+): Promise< FlowSummary & { issues: ErrorDetail[] } > {
+	const { data } = await client.send( 'PATCH', `flows/${ id }`, {
+		lock_version: lock,
+		...change,
+	} );
+
+	return {
+		...parseFlowSummary( data ),
+		issues: issues( obj( data ).issues ),
+	};
+}
+
+export async function flowAction(
+	client: Client,
+	id: number,
+	lock: number,
+	action: 'publish' | 'enable' | 'disable'
+): Promise< FlowSummary > {
+	return parseFlowSummary(
+		(
+			await client.send( 'POST', `flows/${ id }/${ action }`, {
+				lock_version: lock,
+			} )
+		).data
+	);
+}
+
+export async function deleteFlow(
+	client: Client,
+	id: number,
+	lock: number
+): Promise< void > {
+	await client.send( 'DELETE', `flows/${ id }`, { lock_version: lock } );
+}
+
+export interface OptionsSchema {
+	[ key: string ]: unknown;
+}
+
+export interface TriggerInfo {
+	id: string;
+	label: string;
+	description: string;
+	source: string;
+	optionsSchema: OptionsSchema;
+}
+
+export interface Catalog {
+	schemaVersion: number;
+	triggers: TriggerInfo[];
+	methods: string[];
+	authenticationTypes: string[];
+	limits: Record< string, number >;
+	/** Synthetic sample labels by trigger ID, then sample ID. */
+	samples: Record< string, Record< string, string > >;
+	/** The rest of the catalog (providers, transformers, operators) as sent. */
+	raw: Data;
+}
+
+export async function getCatalog( client: Client ): Promise< Catalog > {
+	const data = obj( ( await client.get( 'catalog' ) ).data );
+	const limits: Record< string, number > = {};
+	for ( const [ key, value ] of Object.entries( obj( data.limits ) ) ) {
+		limits[ key ] = int( value );
+	}
+
+	const samples: Record< string, Record< string, string > > = {};
+	for ( const [ trigger, entries ] of Object.entries(
+		obj( data.samples )
+	) ) {
+		samples[ trigger ] = {};
+		for ( const [ id, label ] of Object.entries( obj( entries ) ) ) {
+			( samples[ trigger ] as Record< string, string > )[ id ] = str(
+				label,
+				id
+			);
+		}
+	}
+
+	return {
+		schemaVersion: int( data.schema_version, 1 ),
+		triggers: list( data.triggers ).map( ( entry ) => {
+			const item = obj( entry );
+			return {
+				id: str( item.id ),
+				label: str( item.label, str( item.id ) ),
+				description: str( item.description ),
+				source: str( item.source ),
+				optionsSchema: obj( item.options_schema ),
+			};
+		} ),
+		methods: list( data.methods ).filter(
+			( m ): m is string => typeof m === 'string'
+		),
+		authenticationTypes: list( data.authentication_types ).filter(
+			( m ): m is string => typeof m === 'string'
+		),
+		limits,
+		samples,
+		raw: data,
+	};
+}
+
+export interface Sample {
+	kind: 'synthetic' | 'record';
+	id: string | number;
+	type?: string;
+	label: string;
+}
+
+export async function listSamples(
+	client: Client,
+	trigger: string
+): Promise< Sample[] > {
+	const { data } = await client.get( 'samples', { trigger } );
+	return list( obj( data ).items ).flatMap( ( entry ): Sample[] => {
+		const item = obj( entry );
+		if ( item.kind === 'synthetic' && typeof item.id === 'string' ) {
+			return [
+				{
+					kind: 'synthetic',
+					id: item.id,
+					label: str( item.label, item.id ),
+				},
+			];
+		}
+
+		if ( item.kind === 'record' && typeof item.id === 'number' ) {
+			return [
+				{
+					kind: 'record',
+					id: item.id,
+					type: str( item.type, 'post' ),
+					label: str( item.label, `#${ item.id }` ),
+				},
+			];
+		}
+
+		return [];
+	} );
+}
+
+export interface PreviewRequest {
+	method: string;
+	urlMasked: string;
+	headerNames: string[];
+	contentType: string | null;
+	body: string | null;
+	authentication: string;
+	timeout: number;
+}
+
+export interface PreviewResult {
+	valid: boolean;
+	matched: boolean;
+	payloadJson: string | null;
+	request: PreviewRequest | null;
+	redacted: boolean;
+	warnings: ErrorDetail[];
+	errors: ErrorDetail[];
+}
+
+export function parsePreview( raw: unknown ): PreviewResult {
+	const data = obj( raw );
+	const request =
+		data.request === null || data.request === undefined
+			? null
+			: obj( data.request );
+
+	return {
+		valid: data.valid === true,
+		matched: data.matched === true,
+		payloadJson: nstr( data.payload_json ),
+		request:
+			request === null
+				? null
+				: {
+						method: str( request.method ),
+						urlMasked: str( request.url_masked ),
+						headerNames: list( request.header_names ).filter(
+							( name ): name is string => typeof name === 'string'
+						),
+						contentType: nstr( request.content_type ),
+						body: nstr( request.body ),
+						authentication: str( request.authentication, 'none' ),
+						timeout: int( request.timeout ),
+					},
+		redacted: data.redacted === true,
+		warnings: issues( data.warnings ),
+		errors: issues( data.errors ),
+	};
+}
+
+/**
+ * Previews a stored flow at the lock version read, or an unsaved definition. Never sends.
+ *
+ * @param client Client.
+ * @param target A stored flow, or definition text.
+ * @param sample The sample to run against.
+ */
+export async function preview(
+	client: Client,
+	target: { flowId: number; lock: number } | { definition: string },
+	sample: Sample
+): Promise< PreviewResult > {
+	const reference =
+		sample.kind === 'synthetic'
+			? { synthetic: sample.id }
+			: { type: sample.type ?? 'post', id: sample.id };
+	const body: Record< string, unknown > =
+		'definition' in target
+			? { definition: target.definition, sample: reference }
+			: {
+					flow_id: target.flowId,
+					lock_version: target.lock,
+					sample: reference,
+				};
+
+	return parsePreview(
+		( await client.send( 'POST', 'preview', body ) ).data
+	);
+}
+
+export interface CredentialOption {
+	uuid: string;
+	name: string;
+	type: string;
+}
+
+/**
+ * Active credentials, for choosing one in the destination tab. Needs the credentials
+ * capability; secrets are never part of the answer.
+ *
+ * @param client Client.
+ */
+export async function listCredentials(
+	client: Client
+): Promise< CredentialOption[] > {
+	const { data } = await client.get( 'credentials', {
+		status: 'active',
+		per_page: 100,
+	} );
+	return list( obj( data ).items ).flatMap( ( entry ): CredentialOption[] => {
+		const item = obj( entry );
+		return typeof item.uuid === 'string'
+			? [
+					{
+						uuid: item.uuid,
+						name: str( item.name, item.uuid ),
+						type: str( item.type ),
+					},
+				]
+			: [];
+	} );
+}

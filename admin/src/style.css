@@ -1,0 +1,127 @@
+/* DataViews styles, bundled with the package (ADR-0022 §3). */
+@import "@wordpress/dataviews/build-style/style.css";
+
+/* Scoped to the plugin's root; no global admin styles (docs/UI_UX.md). */
+#webhook-craft-admin-root .webhook-craft-screen-header {
+	display: flex;
+	gap: 12px;
+	align-items: center;
+	margin: 16px 0 8px;
+}
+
+#webhook-craft-admin-root .webhook-craft-screen-header h1 {
+	margin: 0;
+}
+
+#webhook-craft-admin-root .nav-tab-wrapper {
+	margin-bottom: 8px;
+}
+
+#webhook-craft-admin-root .webhook-craft-empty {
+	max-width: 640px;
+	padding: 24px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+}
+
+#webhook-craft-admin-root .webhook-craft-modal-actions,
+#webhook-craft-admin-root .webhook-craft-editor-actions,
+#webhook-craft-admin-root .webhook-craft-pagination {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	margin-top: 16px;
+}
+
+#webhook-craft-admin-root .webhook-craft-editor-header {
+	padding: 16px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	margin-bottom: 12px;
+}
+
+#webhook-craft-admin-root .webhook-craft-editor-body {
+	display: flex;
+	gap: 16px;
+	align-items: flex-start;
+}
+
+#webhook-craft-admin-root .webhook-craft-editor-main {
+	flex: 1 1 auto;
+	min-width: 0;
+	background: #fff;
+	border: 1px solid #dcdcde;
+}
+
+#webhook-craft-admin-root .webhook-craft-tab {
+	padding: 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+#webhook-craft-admin-root .webhook-craft-row {
+	display: flex;
+	gap: 12px;
+	align-items: flex-end;
+	flex-wrap: wrap;
+}
+
+#webhook-craft-admin-root .webhook-craft-preview {
+	flex: 0 0 400px;
+	max-width: 40%;
+	padding: 16px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+#webhook-craft-admin-root .webhook-craft-preview-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+
+#webhook-craft-admin-root .webhook-craft-code {
+	max-height: 480px;
+	overflow: auto;
+	padding: 12px;
+	background: #f6f7f7;
+	white-space: pre;
+	font-size: 12px;
+}
+
+#webhook-craft-admin-root .webhook-craft-json-field textarea {
+	font-family: Menlo, Consolas, monospace;
+	font-size: 12px;
+}
+
+#webhook-craft-admin-root .webhook-craft-json-field .is-invalid textarea {
+	border-color: #d63638;
+}
+
+#webhook-craft-admin-root .webhook-craft-issues {
+	margin: 0;
+}
+
+@media (max-width: 960px) {
+	#webhook-craft-admin-root .webhook-craft-editor-body {
+		flex-direction: column;
+	}
+
+	#webhook-craft-admin-root .webhook-craft-preview {
+		max-width: none;
+		flex-basis: auto;
+		width: 100%;
+		box-sizing: border-box;
+	}
+}
+
+#webhook-craft-admin-root .webhook-craft-flow-state {
+	display: flex;
+	gap: 16px;
+	margin: 8px 0;
+	color: #50575e;
+}
