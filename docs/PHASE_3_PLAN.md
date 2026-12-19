@@ -18,6 +18,7 @@ Normative sources: ARCHITECTURE.md §5, §9, §13, §14 and §17; `docs/UI_UX.md
 | D39 | Split 3B | 3B1: credentials, settings and health. 3B2: deliveries, cancel, replay and test sends |
 | D40 | ADR-0020 and the 3B1 criteria | Accepted with corrections (B): every check of a settings change runs before anything is written; a completed change answers with success, with the waiting count best-effort |
 | D41 | ADR-0021 and the 3B2 criteria | Accepted with corrections (B, option 1): a committed replay or test send answers with success; a replay names the replay count seen, so one view writes one replay; flow-list counts read only the page's flows |
+| D42 | ADR-0022: DataViews 22.3.1 through `@wordpress/dataviews/wp` | Pending (decision request on the 3C pull request) |
 | D35 | ADR-0019 and the 3A criteria | Accepted with corrections (B): write responses from written values, stored previews bound to their lock version, paged revision history; the exact-JSON-text API and draft issues from the publish validator accepted explicitly |
 
 ## Checkpoints
