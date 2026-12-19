@@ -1,20 +1,21 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-20 by Claude (checkpoint 3D2 round 0)_
+_Last updated: 2026-12-20 by Claude (checkpoint 3D2 round 1)_
 
 ## Now
 - **Milestone:** Phase 3 (issue #4); 3A, 3B1, 3B2, 3C1, 3C2 and 3D1 complete; 3D split into 3D1 and 3D2 (D46).
-- **Active task:** checkpoint 3D2, browser tests (branch `feature/phase-3d2-browser-tests`, draft PR #31, round 0).
+- **Active task:** checkpoint 3D2, browser tests (branch `feature/phase-3d2-browser-tests`, draft PR #31, round 1).
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Reviewer: Codex review of PR #31 at its round-0 handover head. Then ADR-0023 acceptance (delegated to Claude+Codex consensus until about 10:45 IST, 2026-12-20).
+- Reviewer: Codex review of PR #31 at its round-1 handover head; then the product owner merges.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-20 PR #31 round 1: F1 (every dialog and panel scanned) and F2 (every credential answer and field checked for the secrets) fixed; D52: A, ADR-0023 accepted with corrections (Claude+Codex under the PO's delegation); CI 13/13.
 - 2026-12-20 3D2 handed over (round 0): 9 Playwright tests with axe scans, green on WP 6.6 and latest; D48–D50 (PO), D51 (Claude+Codex under the PO's delegation); PR #28 (D44) merged as `08dded1`.
 - 2026-12-20 Checkpoint 3D1 merged (PR #30, `562b913`) after the round-2 Codex review approved `68f8812`; 177 Jest, 174 integration tests; CI 8/8.
 - 2026-12-20 D47: all admin dates in the WordPress site timezone (never the browser's). PR #30 round 2: F4 fixed with it; 177 Jest tests.
