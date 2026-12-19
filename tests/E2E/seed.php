@@ -78,6 +78,7 @@ $webhook_craft_states = array(
 	'unknown'   => array( 'unknown', null, 'webhook_craft_timeout', 'unknown' ),
 	'queued'    => array( 'queued', null, null, null ),
 );
+
 $webhook_craft_ids = array( 'flow' => $webhook_craft_flow->id );
 $webhook_craft_now = gmdate( 'Y-m-d H:i:s' );
 
@@ -89,6 +90,7 @@ foreach ( $webhook_craft_states as $webhook_craft_name => list( $webhook_craft_s
 		'safe_only',
 		5
 	);
+
 	$webhook_craft_terminal = 'queued' === $webhook_craft_status ? null : $webhook_craft_now;
 	$webhook_craft_written  = $wpdb->update(
 		$wpdb->prefix . Schema::DELIVERIES,
@@ -122,24 +124,27 @@ foreach ( $webhook_craft_states as $webhook_craft_name => list( $webhook_craft_s
 }
 
 // A user who may only read delivery logs, with a throwaway password made for this run.
-$webhook_craft_login = 'e2e_log_reader';
-$webhook_craft_user  = get_user_by( 'login', $webhook_craft_login );
-if ( false !== $webhook_craft_user ) {
-	require_once ABSPATH . 'wp-admin/includes/user.php';
-	wp_delete_user( $webhook_craft_user->ID );
-}
+$webhook_craft_login    = 'e2e_log_reader';
+$webhook_craft_user     = get_user_by( 'login', $webhook_craft_login );
 $webhook_craft_password = wp_generate_password( 24, false );
-$webhook_craft_user_id  = wp_insert_user(
-	array(
-		'user_login' => $webhook_craft_login,
-		'user_pass'  => $webhook_craft_password,
-		'user_email' => 'e2e-log-reader@example.com',
-		'role'       => 'subscriber',
-	)
-);
-if ( is_wp_error( $webhook_craft_user_id ) ) {
-	fwrite( STDERR, "User not created.\n" );
-	exit( 1 );
+if ( false === $webhook_craft_user ) {
+	$webhook_craft_user_id = wp_insert_user(
+		array(
+			'user_login' => $webhook_craft_login,
+			'user_pass'  => $webhook_craft_password,
+			'user_email' => 'e2e-log-reader@example.com',
+			'role'       => 'subscriber',
+		)
+	);
+	if ( is_wp_error( $webhook_craft_user_id ) ) {
+		fwrite( STDERR, "Seed failed: the log reader was not created.\n" );
+		exit( 1 );
+	}
+} else {
+	// A user from an earlier run gets a new password and only the one plugin capability.
+	$webhook_craft_user_id = $webhook_craft_user->ID;
+	wp_set_password( $webhook_craft_password, $webhook_craft_user_id );
+	$webhook_craft_user->set_role( 'subscriber' );
 }
 ( new WP_User( $webhook_craft_user_id ) )->add_cap( 'webhook_craft_view_logs' );
 $webhook_craft_ids['reader'] = array(
