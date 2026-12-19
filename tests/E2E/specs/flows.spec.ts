@@ -33,10 +33,13 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	);
 	await expectAccessible( page );
 
-	// Saved without a destination: publishing is refused and names the tab with the problem.
+	// Saved without a destination: the server lists the problem on its tab, and Publish stays
+	// unavailable until the draft has none.
 	await page.getByRole( 'button', { name: 'Save draft' } ).click();
 	await expect( app( page ).getByText( 'Draft saved.' ) ).toBeVisible();
-	await page.getByRole( 'button', { name: 'Publish', exact: true } ).click();
+	await expect(
+		page.getByRole( 'button', { name: 'Publish', exact: true } )
+	).toBeDisabled();
 	const destination = page.getByRole( 'tab', {
 		name: /^Destination \(\d+\)$/,
 	} );

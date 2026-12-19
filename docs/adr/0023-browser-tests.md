@@ -47,7 +47,7 @@ Every screen and dialog the tests open is scanned with axe against WCAG 2.0 and 
 |---|---|---|
 | 1. Standalone install, create a post flow from the empty list | Yes (the plugin is installed without WooCommerce) | Activation job |
 | 2. WooCommerce order payload, map, join, converter chain; preview matches the fixture and never sends | Preview of a post flow, checked to write no delivery | The WooCommerce part is Phase 4 |
-| 3. Incomplete draft, publish refused with the place of the problem, fix, publish, enable | Yes | — |
+| 3. Incomplete draft, publish refused with the place of the problem, fix, publish, enable | Yes: a saved incomplete draft shows its problem on the tab, and Publish stays unavailable until it is fixed | — |
 | 4. Event, scheduler with a test transport, retry with the same body, uncertain not resent | History and detail of seeded results; cancel and replay confirmations | Sending: integration suite (D50) |
 | 5. Credentials, masking, secrets never returned; pause and resume; replay confirmation; accessibility and localisation | Yes; localisation is checked through the site timezone (D47) and translatable labels | — |
 
