@@ -12,7 +12,12 @@
 /**
  * WordPress dependencies
  */
-import { Button, SelectControl, TextControl } from '@wordpress/components';
+import {
+	Button,
+	SelectControl,
+	TextareaControl,
+	TextControl,
+} from '@wordpress/components';
 import { useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
@@ -487,12 +492,12 @@ function LiteralInput( { label, path, value, onChange }: LiteralInputProps ) {
 				} }
 			/>
 			{ mode === 'text' && (
-				<TextControl
-					__next40pxDefaultSize
+				<TextareaControl
 					__nextHasNoMarginBottom
+					rows={ 2 }
 					label={ label }
 					help={ __(
-						'Write amounts as text, such as 12.50, to keep their exact digits.',
+						'Line breaks are kept. Write amounts as text, such as 12.50, to keep their exact digits.',
 						'webhook-craft'
 					) }
 					value={ typeof value === 'string' ? value : '' }
@@ -986,16 +991,16 @@ function NodeBody( {
 			const textValue = typeof template === 'string' ? template : '';
 			return (
 				<div className="webhook-craft-template">
-					<TextControl
-						__next40pxDefaultSize
+					<TextareaControl
 						__nextHasNoMarginBottom
+						rows={ 2 }
 						label={ sprintf(
 							/* translators: %s: node label. */
 							__( '%s: text', 'webhook-craft' ),
 							label
 						) }
 						help={ __(
-							'Fields are written as {{field.id}}.',
+							'Fields are written as {{field.id}}. Line breaks are kept.',
 							'webhook-craft'
 						) }
 						value={ textValue }

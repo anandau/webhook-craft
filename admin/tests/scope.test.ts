@@ -181,11 +181,11 @@ describe( 'builder scope', () => {
 			'value.map',
 		] );
 		expect( ids( transformersFor( catalog, of( 'post.lines' ) ) ) ).toEqual(
-			[ 'collection.count' ]
+			[ 'collection.count', 'collection.join' ]
 		);
 		expect(
 			ids( transformersFor( catalog, of( 'unknown' ) ) ).length
-		).toBe( 6 );
+		).toBe( 7 );
 
 		expect( ids( operatorsFor( catalog, of( 'post.id' ) ) ) ).toEqual( [
 			'equals',

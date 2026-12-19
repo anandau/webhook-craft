@@ -567,6 +567,61 @@ describe( 'payload builder', () => {
 		expect( field( container, 'replace' )?.value ).toBe( '' );
 		unmount();
 	} );
+	it( 'keeps line breaks in text values and templates', async () => {
+		const { container, unmount } = await render(
+			<Harness
+				member="payload"
+				initial={
+					'{"kind":"array","items":[{"kind":"literal","value":"first\\nsecond"},{"kind":"template","template":"Hi\\n{{post.title}}"}]}'
+				}
+			/>
+		);
+		expect( field( container, 'item 1: value' )?.value ).toBe(
+			'first\nsecond'
+		);
+		expect( field( container, 'item 2: text' )?.value ).toBe(
+			'Hi\n{{post.title}}'
+		);
+
+		await type( field( container, 'item 1: value' ), 'one\ntwo' );
+		await type( field( container, 'item 2: text' ), 'Order\n{{post.id}}' );
+		expect( output( container ) ).toBe(
+			'{"kind":"array","items":[{"kind":"literal","value":"one\\ntwo"},{"kind":"template","template":"Order\\n{{post.id}}"}]}'
+		);
+		unmount();
+	} );
+
+	it( 'keeps a line break as a join separator, and an empty one as written', async () => {
+		const initial =
+			'{"kind":"array","items":[{"kind":"field","ref":"post.lines","transforms":[{"id":"collection.join","options":{"separator":"\\n"}}]},{"kind":"field","ref":"post.lines","transforms":[{"id":"collection.join","options":{"separator":""}}]}]}';
+		const { container, unmount } = await render(
+			<Harness member="payload" initial={ initial } />
+		);
+		const separators = Array.from( container.querySelectorAll( 'label' ) )
+			.filter( ( label ) => label.textContent?.trim() === 'separator' )
+			.map( ( label ) =>
+				container.ownerDocument.getElementById(
+					label.getAttribute( 'for' ) ?? ''
+				)
+			) as HTMLTextAreaElement[];
+		expect( separators.map( ( element ) => element.value ) ).toEqual( [
+			'\n',
+			'',
+		] );
+		// Showing them changes nothing: the empty separator stays written.
+		expect( output( container ) ).toBe( initial );
+
+		await type( separators[ 0 ] ?? null, ', ' );
+		await type( separators[ 0 ] ?? null, '\n' );
+		expect( output( container ) ).toBe( initial );
+
+		// Clearing an optional option removes it, so its default (empty) applies.
+		await type( separators[ 0 ] ?? null, '' );
+		expect( output( container ) ).toContain(
+			'{"kind":"field","ref":"post.lines","transforms":[{"id":"collection.join","options":{}}]}'
+		);
+		unmount();
+	} );
 } );
 
 describe( 'builder or JSON', () => {

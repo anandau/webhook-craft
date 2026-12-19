@@ -5,7 +5,7 @@ import {
 	CheckboxControl,
 	FormTokenField,
 	SelectControl,
-	TextControl,
+	TextareaControl,
 } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 
@@ -225,10 +225,12 @@ export function OptionsForm( {
 							/>
 						);
 					default:
+						// Multiline, so a text option such as a separator can hold a
+						// line break.
 						return (
-							<TextControl
+							<TextareaControl
 								key={ name }
-								__next40pxDefaultSize
+								rows={ 1 }
 								__nextHasNoMarginBottom
 								label={ label }
 								help={ help }

@@ -1,21 +1,22 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-19 by Claude (checkpoint 3C2 round 1)_
+_Last updated: 2026-12-19 by Claude (checkpoint 3C2 round 2)_
 
 ## Now
 - **Milestone:** Phase 3 (issue #4); 3A, 3B1, 3B2 and 3C1 complete; 3C2 in review (D43).
-- **Active task:** checkpoint 3C2, visual builders (branch `feature/phase-3c2-builders`, draft PR #29), round 1.
+- **Active task:** checkpoint 3C2, visual builders (branch `feature/phase-3c2-builders`, draft PR #29), round 2 (the last automatic round).
 - **Side PR:** #28, CI cost changes (D44) and the temporary outage rule (D45); waits for a Codex review the product owner runs (Codex could not reach GitHub from here) and the product owner's merge.
 - **CI:** GitHub Actions cannot start jobs (billing). Under D45 a full local run of the matrix replaces "CI green" until Actions works again; full GitHub CI on main is required before any release.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Reviewer: review PR #29 at its round-1 handover head (`$ai-review 29`).
+- Reviewer: review PR #29 at its round-2 handover head (`$ai-review 29`).
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-19 PR #29 round 2: F4 fixed (line breaks kept in text values, templates and text options, such as a join separator); 139 Jest tests.
 - 2026-12-19 PR #29 round 1: F1 (null kept when a fixed value's type is set to null) and F2 (empty text kept for required transformer options, such as an empty replacement) fixed with regression tests; 137 Jest tests; implementation status updated.
 - 2026-12-19 3C2 handed over (round 0): conditions and payload builders with type-filtered transformers and comparisons; 135 Jest tests; local CI matrix under D45.
 - 2026-12-19 D44 (CI cost) and D45 (temporary local-CI rule during the Actions billing outage) recorded on PR #28; local matrix 8/8 passed at `546b927`.

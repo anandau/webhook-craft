@@ -216,6 +216,25 @@ export const builderCatalog = {
 			version: 1,
 			returns_missing: false,
 		},
+		{
+			// The engine's collection.join options schema (CollectionJoin.php).
+			id: 'collection.join',
+			label: 'Join items',
+			description: 'Joins the items of a list of texts.',
+			category: 'collection',
+			accepted_types: [ 'array' ],
+			output_types: [ 'string' ],
+			options_schema: {
+				type: 'object',
+				properties: {
+					separator: { type: 'string', maxLength: 100, default: '' },
+				},
+			},
+			accepts_missing: false,
+			examples: [],
+			version: 1,
+			returns_missing: false,
+		},
 	],
 	operators: [
 		{
