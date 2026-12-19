@@ -28,7 +28,8 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliverySummary;
  *   masked URL, header names and body size; never a header value, the body, the idempotency
  *   key or a secret (reveal is Phase 5, D38).
  * - Cancel, replay and test sends need `confirm: true`. A replay or a test send is queued and
- *   answered with 202; the worker sends it through the send gate.
+ *   answered with 202; the worker sends it through the send gate. A test send may name the
+ *   published revision that was confirmed (`revision_id`); a different one is a 409.
  * - A replay also sends `expected_replays`, the detail's `replay.count`: a replay written since
  *   is a 409 conflict, never a second send (D41).
  */
@@ -157,6 +158,14 @@ final class DeliveriesController {
 		$flow = $this->services->flows->find( (int) $request->get_param( 'flow_id' ) );
 		if ( null === $flow ) {
 			return RestResponse::error( 'webhook_craft_flow_not_found', 404 );
+		}
+
+		// The confirmation named a published revision: if another one has been published since,
+		// nothing is queued and the administrator confirms again. The revision sent is the one
+		// on this record, so a later publication cannot change it either.
+		$confirmed = $request->get_param( 'revision_id' );
+		if ( null !== $confirmed && $confirmed !== $flow->active_revision_id ) {
+			return RestResponse::error( 'webhook_craft_revision_changed', 409 );
 		}
 
 		// A synthetic sample unless the caller chose one; a record only if they may read it.

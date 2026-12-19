@@ -6,6 +6,9 @@
  * throwing, so the screen can always render.
  */
 
+import { languageTag, siteTimeZone } from './time';
+import type { SiteTime } from './time';
+
 export type MasterKeyStatus = 'ready' | 'missing' | 'malformed' | 'unknown';
 
 export type DatabaseSchemaStatus = 'current' | 'pending' | 'newer' | 'unknown';
@@ -129,6 +132,8 @@ export interface Boot {
 	nonce: string;
 	adminUrl: string;
 	capabilities: Capabilities;
+	/** Site timezone and the user's language, for every time shown. */
+	siteTime: SiteTime;
 }
 
 function record( raw: unknown ): Record< string, unknown > {
@@ -178,6 +183,10 @@ export function parseBoot( raw: unknown, origin: string ): Boot {
 			replay: bool( can.replay ),
 			manageSettings: bool( can.manageSettings ),
 			viewSensitive: bool( can.viewSensitive ),
+		},
+		siteTime: {
+			timeZone: siteTimeZone( data.timeZone ),
+			locale: languageTag( data.locale ),
 		},
 	};
 }

@@ -391,6 +391,8 @@ final class FlowsController {
 				'definition'        => $text,
 				'definition_source' => $source,
 				'issues'            => null === $text ? array() : $this->services->lifecycle->issues( $text ),
+				// Where a test send of the published revision goes, for its confirmation (D37).
+				'destination_host'  => null === $revision ? null : $this->host( $revision ),
 			)
 		);
 	}

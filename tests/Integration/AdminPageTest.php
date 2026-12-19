@@ -86,6 +86,24 @@ final class AdminPageTest extends IntegrationTestCase {
 		self::assertSame( 'allowed', $boot['outboundDelivery'] );
 	}
 
+	public function test_the_boot_data_names_the_site_timezone_and_the_user_language(): void {
+		wp_set_current_user( self::user( 'editor', array( Capabilities::VIEW_LOGS ) ) );
+		$timezone = get_option( 'timezone_string' );
+		$offset   = get_option( 'gmt_offset' );
+
+		update_option( 'timezone_string', 'Asia/Kolkata' );
+		$boot = self::page()->boot();
+		self::assertSame( 'Asia/Kolkata', $boot['timeZone'] );
+		self::assertSame( get_user_locale(), $boot['locale'] );
+
+		update_option( 'timezone_string', '' );
+		update_option( 'gmt_offset', 5.5 );
+		self::assertSame( '+05:30', self::page()->boot()['timeZone'], 'A fixed offset is sent as the offset.' );
+
+		update_option( 'timezone_string', $timezone );
+		update_option( 'gmt_offset', $offset );
+	}
+
 	public function test_a_flow_manager_without_settings_gets_no_status_snapshot(): void {
 		wp_set_current_user( self::user( 'editor', array( Capabilities::MANAGE_FLOWS ) ) );
 
@@ -100,13 +118,18 @@ final class AdminPageTest extends IntegrationTestCase {
 		self::assertFalse( $boot['capabilities']['viewSensitive'] );
 	}
 
-	public function test_the_menu_opens_for_flow_managers_and_settings_managers_only(): void {
+	public function test_the_menu_opens_for_users_with_a_screen_capability_only(): void {
 		foreach (
 			array(
 				array( 'administrator', array(), true ),
 				array( 'editor', array( Capabilities::MANAGE_FLOWS ), true ),
 				array( 'editor', array( Capabilities::MANAGE_SETTINGS ), true ),
-				array( 'editor', array( Capabilities::VIEW_LOGS ), false ),
+				array( 'editor', array( Capabilities::VIEW_LOGS ), true ),
+				array( 'editor', array( Capabilities::MANAGE_CREDENTIALS ), true ),
+				// Capabilities that act only from other screens do not open it on their own.
+				array( 'editor', array( Capabilities::REPLAY ), false ),
+				array( 'editor', array( Capabilities::SEND_TESTS ), false ),
+				array( 'editor', array( Capabilities::VIEW_SENSITIVE ), false ),
 				array( 'subscriber', array(), false ),
 			) as list( $role, $capabilities, $expected )
 		) {
@@ -114,7 +137,7 @@ final class AdminPageTest extends IntegrationTestCase {
 
 			// WordPress shows the menu entry, and opens the page, only to users with this capability.
 			$capability = AdminPage::menu_capability();
-			self::assertContains( $capability, array( Capabilities::MANAGE_FLOWS, Capabilities::MANAGE_SETTINGS ) );
+			self::assertContains( $capability, array( Capabilities::MANAGE_FLOWS, Capabilities::MANAGE_SETTINGS, Capabilities::VIEW_LOGS, Capabilities::MANAGE_CREDENTIALS ) );
 			self::assertSame( $expected, current_user_can( $capability ), $role . ' ' . implode( ',', $capabilities ) );
 		}
 	}

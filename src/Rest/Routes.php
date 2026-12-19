@@ -526,12 +526,17 @@ final class Routes {
 				'args'                => array_merge(
 					$confirm,
 					array(
-						'flow_id' => array(
+						'flow_id'     => array(
 							'type'     => 'integer',
 							'minimum'  => 1,
 							'required' => true,
 						),
-						'sample'  => array(
+						// The published revision the administrator confirmed; another one is a 409.
+						'revision_id' => array(
+							'type'    => 'integer',
+							'minimum' => 1,
+						),
+						'sample'      => array(
 							'type' => 'object',
 						),
 					)

@@ -64,6 +64,7 @@ final class RestResponse {
 		'webhook_craft_destination_not_allowed'    => 409,
 		'webhook_craft_idempotency_unsupported'    => 409,
 		'webhook_craft_replay_conflict'            => 409,
+		'webhook_craft_revision_changed'           => 409,
 		'webhook_craft_replay_limit'               => 409,
 		'webhook_craft_replay_mode_invalid'        => 400,
 		'webhook_craft_invalid_delivery_state'     => 400,

@@ -9,6 +9,7 @@ import { createRoot } from '@wordpress/element';
 import { App } from './App';
 import { createClient } from './api/client';
 import { parseBoot } from './boot';
+import { setSiteTime } from './time';
 import './style.css';
 
 declare global {
@@ -26,6 +27,7 @@ function mount(): void {
 	}
 
 	const boot = parseBoot( window.webhookCraftBoot, window.location.origin );
+	setSiteTime( boot.siteTime );
 	const client = createClient( boot.restRoot, boot.nonce );
 	createRoot( container ).render( <App boot={ boot } client={ client } /> );
 }

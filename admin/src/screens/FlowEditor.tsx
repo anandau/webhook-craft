@@ -19,7 +19,12 @@ import type { Client, ErrorDetail } from '../api/client';
 import { ApiError } from '../api/client';
 import { flowAction, getFlow, saveFlow } from '../api/flows';
 import type { Capabilities } from '../boot';
-import type { Catalog, FlowDetail, FlowSummary } from '../api/flows';
+import type {
+	Catalog,
+	FlowDetail,
+	FlowSummary,
+	PreviewResult,
+} from '../api/flows';
 import { IssueList } from '../components/IssueList';
 import { BuilderOrJson } from '../components/BuilderOrJson';
 import { JsonObject, stringifyJson } from '../json/strict';
@@ -43,6 +48,8 @@ import {
 } from '../editor/model';
 import { ConditionsBuilder, PayloadBuilder } from '../editor/builders';
 import { rootScope } from '../editor/scope';
+import { PreviewMarksContext, previewMarks } from '../editor/trace';
+import type { PreviewMarks } from '../editor/trace';
 import type { TabName } from '../editor/model';
 import { PreviewPanel } from './PreviewPanel';
 
@@ -89,6 +96,12 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 		new Map()
 	);
 	const [ previewing, setPreviewing ] = useState( false );
+	const [ marks, setMarks ] = useState< PreviewMarks | null >( null );
+	const showResult = useCallback(
+		( result: PreviewResult | null ) =>
+			setMarks( result === null ? null : previewMarks( result ) ),
+		[]
+	);
 	const [ generation, setGeneration ] = useState( 0 );
 
 	useEffect( () => {
@@ -133,6 +146,15 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 		[ drafts ]
 	);
 	const blocked = invalidTabs.size > 0;
+	// Every field text, accepted or not: a preview result no longer describes the screen
+	// once one changes.
+	const draftSignature = useMemo(
+		() =>
+			JSON.stringify(
+				Array.from( drafts, ( [ key, draft ] ) => [ key, draft.text ] )
+			),
+		[ drafts ]
+	);
 	// Text that is not accepted is an unsaved change too: it is on screen but in no definition.
 	const unsaved = dirty || blocked;
 	const guard = useLeaveGuard( unsaved );
@@ -335,6 +357,16 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 				>
 					{ __( '← All flows', 'webhook-craft' ) }
 				</Button>
+				{ capabilities.viewLogs && (
+					<Button
+						variant="link"
+						onClick={ () =>
+							navigate( { view: 'deliveries', flow: flow.id } )
+						}
+					>
+						{ __( 'Deliveries of this flow', 'webhook-craft' ) }
+					</Button>
+				) }
 			</div>
 			<div className="webhook-craft-editor-header">
 				<TextControl
@@ -454,172 +486,191 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 						</Notice>
 					) : (
 						<DraftsContext.Provider value={ draftsApi }>
-							<TabPanel
-								key={ generation }
-								className="webhook-craft-tabs"
-								tabs={ [
-									{
-										name: 'trigger',
-										title: tabTitle(
-											__( 'Trigger', 'webhook-craft' ),
-											grouped.trigger.length,
-											invalidTabs.has( 'trigger' )
-										),
-									},
-									{
-										name: 'conditions',
-										title: tabTitle(
-											__( 'Conditions', 'webhook-craft' ),
-											grouped.conditions.length,
-											invalidTabs.has( 'conditions' )
-										),
-									},
-									{
-										name: 'payload',
-										title: tabTitle(
-											__( 'Payload', 'webhook-craft' ),
-											grouped.payload.length,
-											invalidTabs.has( 'payload' )
-										),
-									},
-									{
-										name: 'destination',
-										title: tabTitle(
-											__(
-												'Destination',
-												'webhook-craft'
+							<PreviewMarksContext.Provider value={ marks }>
+								<TabPanel
+									key={ generation }
+									className="webhook-craft-tabs"
+									tabs={ [
+										{
+											name: 'trigger',
+											title: tabTitle(
+												__(
+													'Trigger',
+													'webhook-craft'
+												),
+												grouped.trigger.length,
+												invalidTabs.has( 'trigger' )
 											),
-											grouped.destination.length,
-											invalidTabs.has( 'destination' )
-										),
-									},
-									{
-										name: 'delivery',
-										title: tabTitle(
-											__( 'Delivery', 'webhook-craft' ),
-											grouped.delivery.length,
-											invalidTabs.has( 'delivery' )
-										),
-									},
-								] }
-							>
-								{ ( tab ) => {
-									const name = tab.name as TabName;
-									return (
-										<div className="webhook-craft-tab">
-											<IssueList
-												issues={ grouped[ name ] }
-											/>
-											{ name === 'trigger' && (
-												<TriggerTab
-													root={ root }
-													catalog={ catalog }
-													onChange={ update }
+										},
+										{
+											name: 'conditions',
+											title: tabTitle(
+												__(
+													'Conditions',
+													'webhook-craft'
+												),
+												grouped.conditions.length,
+												invalidTabs.has( 'conditions' )
+											),
+										},
+										{
+											name: 'payload',
+											title: tabTitle(
+												__(
+													'Payload',
+													'webhook-craft'
+												),
+												grouped.payload.length,
+												invalidTabs.has( 'payload' )
+											),
+										},
+										{
+											name: 'destination',
+											title: tabTitle(
+												__(
+													'Destination',
+													'webhook-craft'
+												),
+												grouped.destination.length,
+												invalidTabs.has( 'destination' )
+											),
+										},
+										{
+											name: 'delivery',
+											title: tabTitle(
+												__(
+													'Delivery',
+													'webhook-craft'
+												),
+												grouped.delivery.length,
+												invalidTabs.has( 'delivery' )
+											),
+										},
+									] }
+								>
+									{ ( tab ) => {
+										const name = tab.name as TabName;
+										return (
+											<div className="webhook-craft-tab">
+												<IssueList
+													issues={ grouped[ name ] }
 												/>
-											) }
-											{ name === 'conditions' && (
-												<BuilderOrJson
-													member="conditions"
-													jsonLabel={ __(
-														'Conditions (JSON)',
-														'webhook-craft'
-													) }
-													jsonHelp={ __(
-														'null sends for every event; a condition group limits which events send.',
-														'webhook-craft'
-													) }
-													rows={ 16 }
-													value={
-														root.get(
-															'conditions'
-														) ?? null
-													}
-													onChange={ ( value ) =>
-														setPart(
-															'conditions',
-															value
-														)
-													}
-												>
-													<ConditionsBuilder
+												{ name === 'trigger' && (
+													<TriggerTab
+														root={ root }
+														catalog={ catalog }
+														onChange={ update }
+													/>
+												) }
+												{ name === 'conditions' && (
+													<BuilderOrJson
+														member="conditions"
+														jsonLabel={ __(
+															'Conditions (JSON)',
+															'webhook-craft'
+														) }
+														jsonHelp={ __(
+															'null sends for every event; a condition group limits which events send.',
+															'webhook-craft'
+														) }
+														rows={ 16 }
 														value={
 															root.get(
 																'conditions'
 															) ?? null
 														}
-														catalog={ catalog }
-														scope={ scope }
 														onChange={ ( value ) =>
 															setPart(
 																'conditions',
 																value
 															)
 														}
-													/>
-												</BuilderOrJson>
-											) }
-											{ name === 'payload' && (
-												<BuilderOrJson
-													member="payload"
-													jsonLabel={ __(
-														'Payload (JSON)',
-														'webhook-craft'
-													) }
-													jsonHelp={ __(
-														'The payload tree the flow builds. Use Preview to see the JSON it produces.',
-														'webhook-craft'
-													) }
-													rows={ 24 }
-													value={
-														root.get( 'payload' ) ??
-														null
-													}
-													onChange={ ( value ) =>
-														setPart(
-															'payload',
-															value
-														)
-													}
-												>
-													<PayloadBuilder
+													>
+														<ConditionsBuilder
+															value={
+																root.get(
+																	'conditions'
+																) ?? null
+															}
+															catalog={ catalog }
+															scope={ scope }
+															onChange={ (
+																value
+															) =>
+																setPart(
+																	'conditions',
+																	value
+																)
+															}
+														/>
+													</BuilderOrJson>
+												) }
+												{ name === 'payload' && (
+													<BuilderOrJson
+														member="payload"
+														jsonLabel={ __(
+															'Payload (JSON)',
+															'webhook-craft'
+														) }
+														jsonHelp={ __(
+															'The payload tree the flow builds. Use Preview to see the JSON it produces.',
+															'webhook-craft'
+														) }
+														rows={ 24 }
 														value={
 															root.get(
 																'payload'
 															) ?? null
 														}
-														catalog={ catalog }
-														scope={ scope }
 														onChange={ ( value ) =>
 															setPart(
 																'payload',
 																value
 															)
 														}
+													>
+														<PayloadBuilder
+															value={
+																root.get(
+																	'payload'
+																) ?? null
+															}
+															catalog={ catalog }
+															scope={ scope }
+															onChange={ (
+																value
+															) =>
+																setPart(
+																	'payload',
+																	value
+																)
+															}
+														/>
+													</BuilderOrJson>
+												) }
+												{ name === 'destination' && (
+													<DestinationTab
+														root={ root }
+														catalog={ catalog }
+														client={ client }
+														canListCredentials={
+															capabilities.manageCredentials
+														}
+														onChange={ update }
 													/>
-												</BuilderOrJson>
-											) }
-											{ name === 'destination' && (
-												<DestinationTab
-													root={ root }
-													catalog={ catalog }
-													client={ client }
-													canListCredentials={
-														capabilities.manageCredentials
-													}
-													onChange={ update }
-												/>
-											) }
-											{ name === 'delivery' && (
-												<DeliveryTab
-													root={ root }
-													catalog={ catalog }
-													onChange={ update }
-												/>
-											) }
-										</div>
-									);
-								} }
-							</TabPanel>
+												) }
+												{ name === 'delivery' && (
+													<DeliveryTab
+														root={ root }
+														catalog={ catalog }
+														onChange={ update }
+													/>
+												) }
+											</div>
+										);
+									} }
+								</TabPanel>
+							</PreviewMarksContext.Provider>
 						</DraftsContext.Provider>
 					) }
 				</div>
@@ -662,6 +713,12 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 						}
 						unsaved={ dirty && root !== null ? text : null }
 						blocked={ blocked }
+						edits={ draftSignature }
+						canSendTests={
+							capabilities.sendTests && capabilities.manageFlows
+						}
+						canViewLogs={ capabilities.viewLogs }
+						onResult={ showResult }
 						onClose={ () => setPreviewing( false ) }
 					/>
 				) }

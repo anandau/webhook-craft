@@ -28,4 +28,45 @@ describe( 'routes', () => {
 			} )
 		).toBe( '?page=webhook-craft' );
 	} );
+
+	it( 'reads and writes the operations screens', () => {
+		expect( parseRoute( '?view=deliveries' ) ).toEqual( {
+			view: 'deliveries',
+		} );
+		expect( parseRoute( '?view=deliveries&flow=7' ) ).toEqual( {
+			view: 'deliveries',
+			flow: 7,
+		} );
+		expect( parseRoute( '?view=deliveries&flow=x' ) ).toEqual( {
+			view: 'deliveries',
+		} );
+		expect( parseRoute( '?view=delivery&delivery=41' ) ).toEqual( {
+			view: 'delivery',
+			id: 41,
+		} );
+		expect( parseRoute( '?view=delivery&delivery=0' ) ).toEqual( {
+			view: 'deliveries',
+		} );
+		expect( parseRoute( '?view=credentials' ) ).toEqual( {
+			view: 'credentials',
+		} );
+
+		expect(
+			routeSearch( '?page=webhook-craft&view=flow&flow=4', {
+				view: 'deliveries',
+				flow: 4,
+			} )
+		).toBe( '?page=webhook-craft&view=deliveries&flow=4' );
+		expect(
+			routeSearch( '?page=webhook-craft&view=deliveries&flow=4', {
+				view: 'delivery',
+				id: 41,
+			} )
+		).toBe( '?page=webhook-craft&view=delivery&delivery=41' );
+		expect(
+			routeSearch( '?page=webhook-craft&view=delivery&delivery=41', {
+				view: 'credentials',
+			} )
+		).toBe( '?page=webhook-craft&view=credentials' );
+	} );
 } );

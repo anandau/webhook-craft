@@ -7,34 +7,8 @@
  * Internal dependencies
  */
 import type { Client, ErrorDetail } from './client';
-
-type Data = Record< string, unknown >;
-
-function obj( value: unknown ): Data {
-	return typeof value === 'object' &&
-		value !== null &&
-		! Array.isArray( value )
-		? ( value as Data )
-		: {};
-}
-
-function list( value: unknown ): unknown[] {
-	return Array.isArray( value ) ? value : [];
-}
-
-function str( value: unknown, fallback = '' ): string {
-	return typeof value === 'string' ? value : fallback;
-}
-
-function nstr( value: unknown ): string | null {
-	return typeof value === 'string' ? value : null;
-}
-
-function int( value: unknown, fallback = 0 ): number {
-	return typeof value === 'number' && Number.isSafeInteger( value )
-		? value
-		: fallback;
-}
+import { int, list, nstr, obj, str } from './parse';
+import type { Data } from './parse';
 
 export interface RevisionSummary {
 	id: number;
@@ -402,6 +376,17 @@ export interface Sample {
 	label: string;
 }
 
+/**
+ * How a request names a sample: a synthetic sample's ID, or a record's type and ID.
+ *
+ * @param sample Sample.
+ */
+export function sampleReference( sample: Sample ): Record< string, unknown > {
+	return sample.kind === 'synthetic'
+		? { synthetic: sample.id }
+		: { type: sample.type ?? 'post', id: sample.id };
+}
+
 export async function listSamples(
 	client: Client,
 	trigger: string
@@ -444,14 +429,54 @@ export interface PreviewRequest {
 	timeout: number;
 }
 
+/**
+ * One evaluation step: where in the definition, what happened, and safe attributes (codes,
+ * types, counts, outcomes, and a short preview of a standard-sensitivity final value). An
+ * intermediate transformer result is described by its type and sensitivity only (ADR-0014).
+ */
+export interface TraceEntry {
+	pointer: string;
+	step: string;
+	attributes: Record< string, string | number | boolean >;
+}
+
 export interface PreviewResult {
 	valid: boolean;
 	matched: boolean;
 	payloadJson: string | null;
 	request: PreviewRequest | null;
 	redacted: boolean;
+	trace: TraceEntry[];
+	traceTruncated: boolean;
 	warnings: ErrorDetail[];
 	errors: ErrorDetail[];
+}
+
+function traceEntries( raw: unknown ): TraceEntry[] {
+	return list( raw ).flatMap( ( entry ): TraceEntry[] => {
+		const item = obj( entry );
+		if (
+			typeof item.pointer !== 'string' ||
+			typeof item.step !== 'string'
+		) {
+			return [];
+		}
+
+		const attributes: Record< string, string | number | boolean > = {};
+		for ( const [ key, value ] of Object.entries(
+			obj( item.attributes )
+		) ) {
+			if (
+				typeof value === 'string' ||
+				typeof value === 'boolean' ||
+				( typeof value === 'number' && Number.isSafeInteger( value ) )
+			) {
+				attributes[ key ] = value;
+			}
+		}
+
+		return [ { pointer: item.pointer, step: item.step, attributes } ];
+	} );
 }
 
 export function parsePreview( raw: unknown ): PreviewResult {
@@ -480,6 +505,8 @@ export function parsePreview( raw: unknown ): PreviewResult {
 						timeout: int( request.timeout ),
 					},
 		redacted: data.redacted === true,
+		trace: traceEntries( data.trace ),
+		traceTruncated: data.trace_truncated === true,
 		warnings: issues( data.warnings ),
 		errors: issues( data.errors ),
 	};
@@ -497,10 +524,7 @@ export async function preview(
 	target: { flowId: number; lock: number } | { definition: string },
 	sample: Sample
 ): Promise< PreviewResult > {
-	const reference =
-		sample.kind === 'synthetic'
-			? { synthetic: sample.id }
-			: { type: sample.type ?? 'post', id: sample.id };
+	const reference = sampleReference( sample );
 	const body: Record< string, unknown > =
 		'definition' in target
 			? { definition: target.definition, sample: reference }
