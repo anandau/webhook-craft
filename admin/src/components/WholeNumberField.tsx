@@ -68,9 +68,12 @@ export function WholeNumberField( {
 				}
 
 				const parsed = Number( trimmed );
+				// -0 is not a value a definition can hold (exact JSON rejects it), so it is
+				// refused here like any other text that is not a whole number.
 				if (
 					! /^-?[0-9]+$/.test( trimmed ) ||
-					! Number.isSafeInteger( parsed )
+					! Number.isSafeInteger( parsed ) ||
+					Object.is( parsed, -0 )
 				) {
 					draft.set( {
 						text: next,

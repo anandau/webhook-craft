@@ -270,6 +270,81 @@ describe( 'flow editor', () => {
 		unmount();
 	} );
 
+	it( 'refuses -0 in a number field and keeps the other edits', async () => {
+		const client = fakeClient( { 'GET flows/7': detail() } );
+		const { container, unmount } = await render(
+			<FlowEditor
+				client={ client }
+				catalog={ await catalogFixture() }
+				capabilities={ capabilities }
+				id={ 7 }
+			/>
+		);
+		await flush();
+
+		await type( field( container, 'Flow name' ), 'Renamed' );
+		await click( button( container, 'Preview' ) );
+		await click( button( container, 'Destination' ) );
+		for ( const text of [ '-0', '-00' ] ) {
+			await type( field( container, 'Timeout (seconds)' ), text );
+			expect( field( container, 'Timeout (seconds)' )?.value ).toBe(
+				text
+			);
+			expect( container.textContent ).toContain(
+				'Enter a whole number.'
+			);
+		}
+		expect( field( container, 'Flow name' )?.value ).toBe( 'Renamed' );
+		expect( button( container, 'Save draft' )?.disabled ).toBe( true );
+		expect( button( container, 'Publish' )?.disabled ).toBe( true );
+		expect( button( container, 'Run preview' )?.disabled ).toBe( true );
+
+		await type( field( container, 'Timeout (seconds)' ), '0' );
+		expect( container.textContent ).not.toContain(
+			'Enter a whole number.'
+		);
+		expect( button( container, 'Save draft' )?.disabled ).toBe( false );
+		unmount();
+	} );
+
+	it( 'refuses -0 in an integer trigger option', async () => {
+		const withLimit = {
+			...rawCatalog,
+			triggers: [
+				{
+					...rawCatalog.triggers[ 0 ],
+					options_schema: {
+						type: 'object',
+						properties: { limit: { type: 'integer' } },
+					},
+				},
+			],
+		};
+		const loaded = await getCatalog(
+			fakeClient( { 'GET catalog': withLimit } )
+		);
+		const client = fakeClient( { 'GET flows/7': detail() } );
+		const { container, unmount } = await render(
+			<FlowEditor
+				client={ client }
+				catalog={ loaded }
+				capabilities={ capabilities }
+				id={ 7 }
+			/>
+		);
+		await flush();
+
+		await type( field( container, 'limit' ), '-0' );
+		expect( container.textContent ).toContain( 'Enter a whole number.' );
+		expect( button( container, 'Trigger !' ) ).not.toBeNull();
+		expect( button( container, 'Publish' )?.disabled ).toBe( true );
+
+		await type( field( container, 'limit' ), '' );
+		expect( button( container, 'Trigger' ) ).not.toBeNull();
+		expect( button( container, 'Publish' )?.disabled ).toBe( false );
+		unmount();
+	} );
+
 	it( 'keeps a typed name across enable and across a pending save', async () => {
 		const published = {
 			active_revision: {
