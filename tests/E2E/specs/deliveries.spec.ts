@@ -4,7 +4,7 @@
  */
 import { expect, test } from '@wordpress/e2e-test-utils-playwright';
 
-import { expectAccessible, open, seed } from '../support';
+import { app, expectAccessible, open, seed } from '../support';
 
 test( 'lists deliveries with their states in words', async ( { page } ) => {
 	await open( page, 'view=deliveries' );
@@ -24,10 +24,11 @@ test( 'shows a delivered request masked, in the site timezone', async ( {
 	await expect(
 		page.getByRole( 'heading', { name: `Delivery #${ seed().delivered }` } )
 	).toBeVisible();
-	await expect( page.getByText( 'https://example.com/' ) ).toHaveCount( 0 );
-	await expect( page.getByText( 'example.com' ).first() ).toBeVisible();
+	// Scheme and host only: the path is shown as present, never in full.
+	await expect( app( page ) ).toContainText( 'https://example.com/…' );
+	await expect( app( page ) ).not.toContainText( 'content-index' );
 	// The site is set to Asia/Kolkata; the browser runs in New York.
-	await expect( page.getByText( /GMT\+5:30/ ).first() ).toBeVisible();
+	await expect( app( page ) ).toContainText( 'GMT+5:30' );
 	await expectAccessible( page );
 } );
 
@@ -45,7 +46,9 @@ test( 'cancels a waiting delivery only after confirmation', async ( {
 
 	await page.getByRole( 'button', { name: 'Cancel delivery' } ).click();
 	await dialog.getByRole( 'button', { name: 'Cancel delivery' } ).click();
-	await expect( page.getByText( 'Delivery cancelled.' ) ).toBeVisible();
+	await expect(
+		app( page ).getByText( 'Delivery cancelled.' )
+	).toBeVisible();
 } );
 
 test( 'replays only after the duplicate risk is acknowledged', async ( {
@@ -64,5 +67,5 @@ test( 'replays only after the duplicate risk is acknowledged', async ( {
 		.getByLabel( 'I understand the receiver may get this data twice.' )
 		.check();
 	await queue.click();
-	await expect( page.getByText( /^Replay queued/ ) ).toBeVisible();
+	await expect( app( page ).getByText( /^Replay queued/ ) ).toBeVisible();
 } );

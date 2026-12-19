@@ -4,7 +4,7 @@
  */
 import { expect, test } from '@wordpress/e2e-test-utils-playwright';
 
-import { expectAccessible, open, seed } from '../support';
+import { app, expectAccessible, open, seed } from '../support';
 
 async function deliveryCount(
 	requestUtils: import( '@wordpress/e2e-test-utils-playwright' ).RequestUtils
@@ -33,26 +33,30 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	);
 	await expectAccessible( page );
 
-	// No destination yet: publishing fails and names the tab holding the problem.
+	// Saved without a destination: publishing is refused and names the tab with the problem.
+	await page.getByRole( 'button', { name: 'Save draft' } ).click();
+	await expect( app( page ).getByText( 'Draft saved.' ) ).toBeVisible();
 	await page.getByRole( 'button', { name: 'Publish', exact: true } ).click();
 	const destination = page.getByRole( 'tab', {
 		name: /^Destination \(\d+\)$/,
 	} );
 	await expect( destination ).toBeVisible();
-	await expect( page.getByText( 'Never published' ) ).toBeVisible();
+	await expect( app( page ) ).toContainText( 'Never published' );
 
 	await destination.click();
 	await page
 		.getByLabel( 'Send to (HTTPS address)' )
 		.fill( 'https://example.com/browser-test' );
 	await page.getByRole( 'button', { name: 'Save draft' } ).click();
-	await expect( page.getByText( 'Draft saved.' ) ).toBeVisible();
+	await expect( app( page ).getByText( 'Draft saved.' ) ).toBeVisible();
 	await page.getByRole( 'button', { name: 'Publish', exact: true } ).click();
-	await expect( page.getByText( /^Published\./ ) ).toBeVisible();
+	await expect( app( page ).getByText( /^Published\./ ) ).toBeVisible();
 
 	// Publishing does not start sending; enabling is a separate, explicit step.
 	await page.getByRole( 'button', { name: 'Enable', exact: true } ).click();
-	await expect( page.getByText( /^Enabled\. The flow sends/ ) ).toBeVisible();
+	await expect(
+		app( page ).getByText( /^Enabled\. The flow sends/ )
+	).toBeVisible();
 } );
 
 test( 'previews a flow against a sample and sends nothing', async ( {

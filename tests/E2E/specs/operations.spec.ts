@@ -4,7 +4,7 @@
  */
 import { expect, test } from '@wordpress/e2e-test-utils-playwright';
 
-import { expectAccessible, open } from '../support';
+import { app, expectAccessible, open } from '../support';
 
 const SECRET = 'e2e-synthetic-token-not-a-real-secret';
 
@@ -35,7 +35,7 @@ test( 'adds, replaces and revokes a credential without ever showing its secret',
 	await expectAccessible( page );
 
 	await page
-		.getByRole( 'button', { name: 'Replace the secret of Browser token' } )
+		.getByRole( 'button', { name: 'Replace secret for Browser token' } )
 		.click();
 	const replace = page.getByRole( 'dialog', {
 		name: 'Replace the secret of Browser token',
@@ -59,7 +59,7 @@ test( 'pauses sending, and resuming asks what happens to waiting deliveries', as
 	await open( page, 'view=status' );
 	await expectAccessible( page );
 	await page.getByRole( 'button', { name: 'Pause sending' } ).click();
-	await expect( page.getByText( /^Sending paused\./ ) ).toBeVisible();
+	await expect( app( page ).getByText( /^Sending paused\./ ) ).toBeVisible();
 
 	await page.getByRole( 'button', { name: 'Resume sending…' } ).click();
 	const dialog = page.getByRole( 'dialog', { name: 'Resume sending?' } );

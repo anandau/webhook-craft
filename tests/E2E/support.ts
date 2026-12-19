@@ -6,7 +6,17 @@ import path from 'node:path';
 
 import AxeBuilder from '@axe-core/playwright';
 import { expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+/**
+ * The plugin's own part of the screen. WordPress repeats every notice in a hidden live region
+ * for screen readers, so text is looked for here.
+ *
+ * @param page Page.
+ */
+export function app( page: Page ): Locator {
+	return page.locator( '#webhook-craft-admin-root' );
+}
 
 export interface Seed {
 	flow: number;

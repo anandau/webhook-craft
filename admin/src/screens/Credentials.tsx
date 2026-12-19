@@ -262,9 +262,9 @@ export function Credentials( { client }: { client: Client } ) {
 													} )
 												}
 												aria-label={ sprintf(
-													/* translators: %s: credential name. */
+													/* translators: %s: credential name. The name must begin with the visible "Replace secret" (WCAG 2.5.3). */
 													__(
-														'Replace the secret of %s',
+														'Replace secret for %s',
 														'webhook-craft'
 													),
 													item.name
