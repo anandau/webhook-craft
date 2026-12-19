@@ -5,7 +5,7 @@ import {
 	CheckboxControl,
 	FormTokenField,
 	SelectControl,
-	TextControl,
+	TextareaControl,
 } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 
@@ -55,19 +55,32 @@ interface Props {
 	optionsSchema: OptionsSchema;
 	value: JsonObject;
 	onChange: ( value: JsonObject ) => void;
+	/** Draft key of the options; the trigger's by default. */
+	draftKey?: string;
+	/** Label of the JSON text used when the form cannot render the schema. */
+	jsonLabel?: string;
 }
 
 /**
- * Trigger options as form controls, from the trigger's options schema. An option left empty
- * is removed, so the trigger's default applies. When the schema has a shape this form does
+ * Options as form controls, from an options schema (a trigger's or a transformer's). An
+ * optional option left empty is removed, so its default applies; a required text option
+ * keeps empty text, which can be a valid value (such as replacing with nothing). When the schema has a shape this form does
  * not render, the options are edited as JSON text instead. The server validates either way.
  *
  * @param props               Props.
  * @param props.optionsSchema
  * @param props.value
  * @param props.onChange
+ * @param props.draftKey
+ * @param props.jsonLabel
  */
-export function OptionsForm( { optionsSchema, value, onChange }: Props ) {
+export function OptionsForm( {
+	optionsSchema,
+	value,
+	onChange,
+	draftKey = 'trigger/options',
+	jsonLabel,
+}: Props ) {
 	const properties = Object.entries( schema( optionsSchema.properties ) ).map(
 		( [ name, property ] ) => [ name, schema( property ) ] as const
 	);
@@ -79,8 +92,10 @@ export function OptionsForm( { optionsSchema, value, onChange }: Props ) {
 	if ( ! properties.every( ( [ , property ] ) => supported( property ) ) ) {
 		return (
 			<JsonTextField
-				draftKey="trigger/options"
-				label={ __( 'Trigger options (JSON)', 'webhook-craft' ) }
+				draftKey={ draftKey }
+				label={
+					jsonLabel ?? __( 'Trigger options (JSON)', 'webhook-craft' )
+				}
 				value={ value }
 				rows={ 8 }
 				accept={ ( next ) =>
@@ -100,6 +115,11 @@ export function OptionsForm( { optionsSchema, value, onChange }: Props ) {
 		);
 	}
 
+	const required = Array.isArray( optionsSchema.required )
+		? optionsSchema.required.filter(
+				( entry ): entry is string => typeof entry === 'string'
+			)
+		: [];
 	const set = ( name: string, next: JsonValue | undefined ) =>
 		onChange(
 			next === undefined
@@ -164,7 +184,7 @@ export function OptionsForm( { optionsSchema, value, onChange }: Props ) {
 						return (
 							<WholeNumberField
 								key={ name }
-								draftKey={ `trigger/options/${ name }` }
+								draftKey={ `${ draftKey }/${ name }` }
 								label={ label }
 								help={ help }
 								optional
@@ -205,10 +225,12 @@ export function OptionsForm( { optionsSchema, value, onChange }: Props ) {
 							/>
 						);
 					default:
+						// Multiline, so a text option such as a separator can hold a
+						// line break.
 						return (
-							<TextControl
+							<TextareaControl
 								key={ name }
-								__next40pxDefaultSize
+								rows={ 1 }
 								__nextHasNoMarginBottom
 								label={ label }
 								help={ help }
@@ -216,7 +238,15 @@ export function OptionsForm( { optionsSchema, value, onChange }: Props ) {
 									typeof current === 'string' ? current : ''
 								}
 								onChange={ ( next: string ) =>
-									set( name, next === '' ? undefined : next )
+									// Empty text removes an optional option, so its default
+									// applies; a required option keeps the empty text.
+									set(
+										name,
+										next === '' &&
+											! required.includes( name )
+											? undefined
+											: next
+									)
 								}
 							/>
 						);

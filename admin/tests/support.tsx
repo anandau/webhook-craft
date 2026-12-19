@@ -223,3 +223,79 @@ export function deferred< T >(): {
 	} );
 	return { promise, resolve };
 }
+
+/**
+ * The select whose label reads exactly `label`.
+ *
+ * @param container Where to look.
+ * @param label     Label text.
+ */
+export function select(
+	container: HTMLElement,
+	label: string
+): HTMLSelectElement | null {
+	const found = Array.from( container.querySelectorAll( 'label' ) ).find(
+		( candidate ) => candidate.textContent?.trim() === label
+	);
+	const id = found?.getAttribute( 'for' );
+	const element = id ? container.ownerDocument.getElementById( id ) : null;
+	return element instanceof HTMLSelectElement ? element : null;
+}
+
+/**
+ * Chooses an option of a React-controlled select.
+ *
+ * @param element The select.
+ * @param value   Option value.
+ */
+export async function choose(
+	element: HTMLSelectElement | null,
+	value: string
+): Promise< void > {
+	if ( element === null ) {
+		throw new Error( 'No such select.' );
+	}
+	if (
+		! Array.from( element.options ).some(
+			( option ) => option.value === value
+		)
+	) {
+		throw new Error( `No option ${ value }.` );
+	}
+	await act( async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLSelectElement.prototype,
+			'value'
+		)?.set?.call( element, value );
+		element.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+	} );
+	await flush();
+}
+
+/**
+ * The values of a select's options, in order.
+ *
+ * @param element The select.
+ */
+export function optionValues( element: HTMLSelectElement | null ): string[] {
+	return element === null
+		? []
+		: Array.from( element.options ).map( ( option ) => option.value );
+}
+
+/**
+ * The button whose accessible name (aria-label) is exactly `name`.
+ *
+ * @param container Where to look.
+ * @param name      Accessible name.
+ */
+export function named(
+	container: HTMLElement,
+	name: string
+): HTMLButtonElement | null {
+	return (
+		Array.from( container.querySelectorAll( 'button' ) ).find(
+			( candidate ) => candidate.getAttribute( 'aria-label' ) === name
+		) ?? null
+	);
+}

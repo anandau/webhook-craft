@@ -135,6 +135,7 @@ describe( 'flow editor', () => {
 		expect( button( container, 'Publish' )?.disabled ).toBe( false );
 
 		await click( button( container, 'Payload' ) );
+		await click( button( container, 'Edit as JSON' ) );
 		const payload = container.querySelector( 'textarea' );
 		await type( payload, '{"kind":"literal","value":12.50}' );
 		expect( container.textContent ).toContain(
@@ -188,6 +189,7 @@ describe( 'flow editor', () => {
 		await flush();
 
 		await click( button( container, 'Conditions' ) );
+		await click( button( container, 'Edit as JSON' ) );
 		await type( container.querySelector( 'textarea' ), 'null' );
 		expect( button( container, 'Save draft' )?.disabled ).toBe( false );
 		await click( button( container, 'Save draft' ) );
@@ -213,6 +215,7 @@ describe( 'flow editor', () => {
 		await flush();
 
 		await click( button( container, 'Payload' ) );
+		await click( button( container, 'Edit as JSON' ) );
 		await type( container.querySelector( 'textarea' ), '{"kind":' );
 		await click( button( container, 'Destination' ) );
 		await type( field( container, 'Timeout (seconds)' ), '1.5' );
@@ -430,6 +433,7 @@ describe( 'flow editor', () => {
 		await flush();
 
 		await click( button( container, 'Payload' ) );
+		await click( button( container, 'Edit as JSON' ) );
 		await type( container.querySelector( 'textarea' ), '{"kind":' );
 
 		// A link inside the app.

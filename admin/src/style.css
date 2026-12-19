@@ -125,3 +125,98 @@
 	margin: 8px 0;
 	color: #50575e;
 }
+
+/* Visual builders (checkpoint 3C2). */
+#webhook-craft-admin-root .webhook-craft-builder-switch {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-bottom: 12px;
+}
+
+#webhook-craft-admin-root .webhook-craft-node,
+#webhook-craft-admin-root .webhook-craft-group {
+	border: 1px solid #dcdcde;
+	border-radius: 2px;
+	margin: 0 0 12px;
+	padding: 8px 12px 12px;
+	min-width: 0;
+}
+
+#webhook-craft-admin-root .webhook-craft-node > legend,
+#webhook-craft-admin-root .webhook-craft-group > legend {
+	font-weight: 600;
+	padding: 0 4px;
+}
+
+#webhook-craft-admin-root .webhook-craft-node-head,
+#webhook-craft-admin-root .webhook-craft-entry-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 12px;
+}
+
+#webhook-craft-admin-root .webhook-craft-node-head > *,
+#webhook-craft-admin-root .webhook-craft-entry-head > .components-base-control {
+	flex: 1 1 220px;
+}
+
+#webhook-craft-admin-root .webhook-craft-node-type,
+#webhook-craft-admin-root .webhook-craft-type-transition,
+#webhook-craft-admin-root .webhook-craft-hint {
+	color: #50575e;
+	font-size: 12px;
+}
+
+#webhook-craft-admin-root .webhook-craft-node-type {
+	flex: 0 1 auto;
+	padding-bottom: 10px;
+}
+
+#webhook-craft-admin-root .webhook-craft-node .components-base-control,
+#webhook-craft-admin-root .webhook-craft-group .components-base-control {
+	margin-top: 8px;
+}
+
+#webhook-craft-admin-root .webhook-craft-entries,
+#webhook-craft-admin-root .webhook-craft-nested,
+#webhook-craft-admin-root .webhook-craft-group-child {
+	margin-top: 8px;
+	padding-left: 12px;
+	border-left: 3px solid #f0f0f1;
+}
+
+#webhook-craft-admin-root .webhook-craft-row-controls {
+	display: flex;
+	gap: 4px;
+	flex: 0 0 auto;
+}
+
+#webhook-craft-admin-root .webhook-craft-transform-list {
+	margin: 8px 0 0 20px;
+}
+
+#webhook-craft-admin-root .webhook-craft-transform-list > li {
+	margin-bottom: 8px;
+}
+
+#webhook-craft-admin-root .webhook-craft-group-actions,
+#webhook-craft-admin-root .webhook-craft-conditions > .components-button {
+	display: flex;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+@media (max-width: 600px) {
+	#webhook-craft-admin-root .webhook-craft-entries,
+	#webhook-craft-admin-root .webhook-craft-nested,
+	#webhook-craft-admin-root .webhook-craft-group-child {
+		padding-left: 6px;
+	}
+
+	#webhook-craft-admin-root .webhook-craft-node-head > *,
+	#webhook-craft-admin-root .webhook-craft-entry-head > .components-base-control {
+		flex-basis: 100%;
+	}
+}

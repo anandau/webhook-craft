@@ -21,7 +21,7 @@ import { flowAction, getFlow, saveFlow } from '../api/flows';
 import type { Capabilities } from '../boot';
 import type { Catalog, FlowDetail, FlowSummary } from '../api/flows';
 import { IssueList } from '../components/IssueList';
-import { JsonTextField } from '../components/JsonTextField';
+import { BuilderOrJson } from '../components/BuilderOrJson';
 import { JsonObject, stringifyJson } from '../json/strict';
 import type { JsonValue } from '../json/strict';
 import { failureMessage } from '../messages';
@@ -30,6 +30,7 @@ import {
 	DraftsContext,
 	invalidKeys,
 	withDraft,
+	remapDrafts,
 	withoutDrafts,
 } from '../editor/drafts';
 import type { Draft, Drafts } from '../editor/drafts';
@@ -38,7 +39,10 @@ import {
 	issuesByTab,
 	readDefinition,
 	starterDefinition,
+	text as textAt,
 } from '../editor/model';
+import { ConditionsBuilder, PayloadBuilder } from '../editor/builders';
+import { rootScope } from '../editor/scope';
 import type { TabName } from '../editor/model';
 import { PreviewPanel } from './PreviewPanel';
 
@@ -152,6 +156,14 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 				setDrafts( ( previous ) => withDraft( previous, key, draft ) ),
 			clear: ( prefix ) =>
 				setDrafts( ( previous ) => withoutDrafts( previous, prefix ) ),
+			remap: ( prefix, to ) =>
+				setDrafts( ( previous ) =>
+					remapDrafts( previous, prefix, to )
+				),
+			invalidUnder: ( prefix ) =>
+				invalidKeys( drafts ).some(
+					( key ) => key === prefix || key.startsWith( prefix + '/' )
+				),
 		} ),
 		[ drafts ]
 	);
@@ -238,6 +250,10 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 
 	const { flow, root } = state;
 	const grouped = issuesByTab( flow.issues );
+	const scope = rootScope(
+		catalog,
+		root === null ? '' : textAt( root, '/trigger/id' )
+	);
 
 	const save = () =>
 		run( 'save', async () => {
@@ -502,16 +518,17 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 												/>
 											) }
 											{ name === 'conditions' && (
-												<JsonTextField
-													draftKey="conditions"
-													label={ __(
+												<BuilderOrJson
+													member="conditions"
+													jsonLabel={ __(
 														'Conditions (JSON)',
 														'webhook-craft'
 													) }
-													help={ __(
-														'null sends for every event; a condition group limits which events send. A visual builder follows in a later update.',
+													jsonHelp={ __(
+														'null sends for every event; a condition group limits which events send.',
 														'webhook-craft'
 													) }
+													rows={ 16 }
 													value={
 														root.get(
 															'conditions'
@@ -523,31 +540,63 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 															value
 														)
 													}
-												/>
+												>
+													<ConditionsBuilder
+														value={
+															root.get(
+																'conditions'
+															) ?? null
+														}
+														catalog={ catalog }
+														scope={ scope }
+														onChange={ ( value ) =>
+															setPart(
+																'conditions',
+																value
+															)
+														}
+													/>
+												</BuilderOrJson>
 											) }
 											{ name === 'payload' && (
-												<JsonTextField
-													draftKey="payload"
-													label={ __(
+												<BuilderOrJson
+													member="payload"
+													jsonLabel={ __(
 														'Payload (JSON)',
 														'webhook-craft'
 													) }
-													help={ __(
-														'The payload tree the flow builds. Use Preview to see the JSON it produces. A visual builder follows in a later update.',
+													jsonHelp={ __(
+														'The payload tree the flow builds. Use Preview to see the JSON it produces.',
 														'webhook-craft'
 													) }
+													rows={ 24 }
 													value={
 														root.get( 'payload' ) ??
 														null
 													}
-													rows={ 24 }
 													onChange={ ( value ) =>
 														setPart(
 															'payload',
 															value
 														)
 													}
-												/>
+												>
+													<PayloadBuilder
+														value={
+															root.get(
+																'payload'
+															) ?? null
+														}
+														catalog={ catalog }
+														scope={ scope }
+														onChange={ ( value ) =>
+															setPart(
+																'payload',
+																value
+															)
+														}
+													/>
+												</BuilderOrJson>
 											) }
 											{ name === 'destination' && (
 												<DestinationTab

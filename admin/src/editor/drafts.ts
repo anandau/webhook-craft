@@ -26,6 +26,13 @@ export interface Drafts {
 	set: ( key: string, draft: Draft ) => void;
 	/** Forgets the drafts under a key, such as a trigger's options when the trigger changes. */
 	clear: ( prefix: string ) => void;
+	/**
+	 * Moves the drafts of a list's rows with the rows: the drafts under `prefix/<i>` go to
+	 * `prefix/<to(i)>`, and are forgotten when `to(i)` is null (the row was removed).
+	 */
+	remap: ( prefix: string, to: ( index: number ) => number | null ) => void;
+	/** Whether any draft under a key (or at it) is not accepted. */
+	invalidUnder: ( prefix: string ) => boolean;
 }
 
 export const DraftsContext = createContext< Drafts | null >( null );
@@ -65,6 +72,31 @@ export function withoutDrafts(
 		)
 	);
 	return next.size === drafts.size ? drafts : next;
+}
+
+export function remapDrafts(
+	drafts: ReadonlyMap< string, Draft >,
+	prefix: string,
+	to: ( index: number ) => number | null
+): ReadonlyMap< string, Draft > {
+	const pattern = /^(\d+)(\/.*)?$/;
+	let changed = false;
+	const next = new Map< string, Draft >();
+	for ( const [ key, draft ] of drafts ) {
+		const match = key.startsWith( prefix + '/' )
+			? pattern.exec( key.slice( prefix.length + 1 ) )
+			: null;
+		if ( match === null ) {
+			next.set( key, draft );
+			continue;
+		}
+		const index = to( Number( match[ 1 ] ) );
+		changed = true;
+		if ( index !== null ) {
+			next.set( `${ prefix }/${ index }${ match[ 2 ] ?? '' }`, draft );
+		}
+	}
+	return changed ? next : drafts;
 }
 
 /**

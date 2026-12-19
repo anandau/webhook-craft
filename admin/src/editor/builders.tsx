@@ -1,0 +1,1774 @@
+/**
+ * Visual builders for the payload tree and the condition groups (docs/UI_UX.md, decision
+ * D43). They edit the same definition the JSON text does, through the strict JSON model, so
+ * nothing they cannot show is lost: a part the builder does not understand is shown as JSON
+ * text in place. Rows are moved with buttons, never by dragging. The server validates on
+ * save and publish, and previews evaluate on the server.
+ *
+ * Drafts (text not yet accepted) are keyed by the row's place, such as
+ * `payload/tree/entries/2/value`; moving or removing a row moves or forgets its drafts.
+ */
+
+/**
+ * WordPress dependencies
+ */
+import {
+	Button,
+	SelectControl,
+	TextareaControl,
+	TextControl,
+} from '@wordpress/components';
+import { useState } from '@wordpress/element';
+import { __, sprintf } from '@wordpress/i18n';
+
+/**
+ * Internal dependencies
+ */
+import type { Catalog, OperatorInfo, TransformerInfo } from '../api/flows';
+import { JsonTextField } from '../components/JsonTextField';
+import { OptionsForm } from '../components/OptionsForm';
+import { WholeNumberField } from '../components/WholeNumberField';
+import { JsonObject } from '../json/strict';
+import type { JsonValue } from '../json/strict';
+import { useDrafts } from './drafts';
+import {
+	itemScope,
+	nodeType,
+	operatorsFor,
+	scopeFields,
+	transformer,
+	transformersFor,
+	typeLabel,
+} from './scope';
+import type { NodeType, Scope, ScopeField } from './scope';
+
+const KINDS = [
+	'literal',
+	'field',
+	'template',
+	'object',
+	'array',
+	'map',
+	'filter',
+] as const;
+
+type Kind = ( typeof KINDS )[ number ];
+
+/** Kinds offered for a condition's left and right sides. */
+const OPERAND_KINDS: readonly Kind[] = [ 'field', 'literal', 'template' ];
+
+function kindLabel( kind: Kind ): string {
+	switch ( kind ) {
+		case 'literal':
+			return __( 'Fixed value', 'webhook-craft' );
+		case 'field':
+			return __( 'Field', 'webhook-craft' );
+		case 'template':
+			return __( 'Text with fields', 'webhook-craft' );
+		case 'object':
+			return __( 'Object', 'webhook-craft' );
+		case 'array':
+			return __( 'List', 'webhook-craft' );
+		case 'map':
+			return __( 'List built from each item', 'webhook-craft' );
+		case 'filter':
+			return __( 'Filtered list', 'webhook-craft' );
+	}
+}
+
+function isKind( value: unknown ): value is Kind {
+	return ( KINDS as readonly unknown[] ).includes( value );
+}
+
+function asObject( value: JsonValue | undefined ): JsonObject | null {
+	return value instanceof JsonObject ? value : null;
+}
+
+function asList( value: JsonValue | undefined ): JsonValue[] {
+	return Array.isArray( value ) ? value : [];
+}
+
+function swapped< T >( list: readonly T[], a: number, b: number ): T[] {
+	const next = [ ...list ];
+	const first = next[ a ] as T;
+	next[ a ] = next[ b ] as T;
+	next[ b ] = first;
+	return next;
+}
+
+function fieldNode( ref: string ): JsonObject {
+	return new JsonObject( [
+		[ 'kind', 'field' ],
+		[ 'ref', ref ],
+	] );
+}
+
+function literalNode( value: JsonValue ): JsonObject {
+	return new JsonObject( [
+		[ 'kind', 'literal' ],
+		[ 'value', value ],
+	] );
+}
+
+function emptyGroup(): JsonObject {
+	return new JsonObject( [
+		[ 'kind', 'group' ],
+		[ 'mode', 'all' ],
+		[ 'children', [] ],
+	] );
+}
+
+function firstField( scope: Scope, type?: string ): string {
+	const fields = scopeFields( scope, '' );
+	const match =
+		type === undefined
+			? fields[ 0 ]
+			: fields.find( ( field ) => field.type === type );
+	return match?.ref ?? '';
+}
+
+/**
+ * A new node of a kind, with the first fitting field where it needs one.
+ *
+ * @param kind  Kind.
+ * @param scope Scope the node is in.
+ */
+export function starterNode( kind: Kind, scope: Scope ): JsonObject {
+	switch ( kind ) {
+		case 'literal':
+			return literalNode( '' );
+		case 'field':
+			return fieldNode( firstField( scope ) );
+		case 'template':
+			return new JsonObject( [
+				[ 'kind', 'template' ],
+				[ 'template', '' ],
+			] );
+		case 'object':
+			return new JsonObject( [
+				[ 'kind', 'object' ],
+				[ 'entries', [] ],
+			] );
+		case 'array':
+			return new JsonObject( [
+				[ 'kind', 'array' ],
+				[ 'items', [] ],
+			] );
+		case 'map':
+			return new JsonObject( [
+				[ 'kind', 'map' ],
+				[ 'source', fieldNode( firstField( scope, 'array' ) ) ],
+				[ 'body', fieldNode( 'item' ) ],
+			] );
+		case 'filter':
+			return new JsonObject( [
+				[ 'kind', 'filter' ],
+				[ 'source', fieldNode( firstField( scope, 'array' ) ) ],
+				[ 'condition', emptyGroup() ],
+			] );
+	}
+}
+
+/**
+ * The drafts of a list: moving or removing a row moves or forgets the drafts typed in it.
+ *
+ * @param prefix Draft key of the list.
+ */
+function useRows( prefix: string ) {
+	const drafts = useDrafts();
+	return {
+		moved: ( a: number, b: number ) =>
+			drafts?.remap( prefix, ( index ) => {
+				if ( index === a ) {
+					return b;
+				}
+				return index === b ? a : index;
+			} ),
+		removed: ( removed: number ) =>
+			drafts?.remap( prefix, ( index ) => {
+				if ( index === removed ) {
+					return null;
+				}
+				return index > removed ? index - 1 : index;
+			} ),
+		cleared: ( key: string ) => drafts?.clear( key ),
+	};
+}
+
+interface RowControlsProps {
+	/** What the row is, for the buttons' accessible names, such as "entry 2". */
+	name: string;
+	index: number;
+	count: number;
+	onMove: ( to: number ) => void;
+	onRemove: () => void;
+}
+
+function RowControls( {
+	name,
+	index,
+	count,
+	onMove,
+	onRemove,
+}: RowControlsProps ) {
+	return (
+		<div className="webhook-craft-row-controls">
+			<Button
+				size="small"
+				variant="tertiary"
+				disabled={ index === 0 }
+				accessibleWhenDisabled
+				label={ sprintf(
+					/* translators: %s: row name, such as "entry 2". */
+					__( 'Move %s up', 'webhook-craft' ),
+					name
+				) }
+				onClick={ () => onMove( index - 1 ) }
+			>
+				{ __( 'Up', 'webhook-craft' ) }
+			</Button>
+			<Button
+				size="small"
+				variant="tertiary"
+				disabled={ index === count - 1 }
+				accessibleWhenDisabled
+				label={ sprintf(
+					/* translators: %s: row name, such as "entry 2". */
+					__( 'Move %s down', 'webhook-craft' ),
+					name
+				) }
+				onClick={ () => onMove( index + 1 ) }
+			>
+				{ __( 'Down', 'webhook-craft' ) }
+			</Button>
+			<Button
+				size="small"
+				variant="tertiary"
+				isDestructive
+				label={ sprintf(
+					/* translators: %s: row name, such as "entry 2". */
+					__( 'Remove %s', 'webhook-craft' ),
+					name
+				) }
+				onClick={ onRemove }
+			>
+				{ __( 'Remove', 'webhook-craft' ) }
+			</Button>
+		</div>
+	);
+}
+
+function sensitivityLabel( sensitivity: string ): string | null {
+	switch ( sensitivity ) {
+		case 'standard':
+			return null;
+		case 'personal':
+			return __( 'Personal data', 'webhook-craft' );
+		case 'secret':
+			return __( 'Secret', 'webhook-craft' );
+		default:
+			return sensitivity;
+	}
+}
+
+function fieldSummary( field: ScopeField ): string {
+	const parts: string[] = [
+		sprintf(
+			/* translators: %s: value type, such as "string". */
+			__( 'Type: %s', 'webhook-craft' ),
+			typeLabel( {
+				type: field.type === '' ? null : field.type,
+				nullable: field.nullable,
+				itemType: field.itemType,
+				itemSchema: field.itemSchema,
+			} )
+		),
+	];
+	const sensitivity = sensitivityLabel( field.sensitivity );
+	if ( sensitivity !== null ) {
+		parts.push( sensitivity );
+	}
+	if ( field.description !== '' ) {
+		parts.push( field.description );
+	}
+	return parts.join( ' · ' );
+}
+
+interface FieldPickerProps {
+	label: string;
+	value: string;
+	scope: Scope;
+	onChange: ( ref: string ) => void;
+	/** Placeholder entry, shown when no field is chosen. */
+	placeholder?: string;
+}
+
+/**
+ * The fields in scope, grouped by provider (and the current list item first), with a box
+ * that narrows them by label or field ID.
+ *
+ * @param props             Props.
+ * @param props.label
+ * @param props.value
+ * @param props.scope
+ * @param props.onChange
+ * @param props.placeholder
+ */
+function FieldPicker( {
+	label,
+	value,
+	scope,
+	onChange,
+	placeholder,
+}: FieldPickerProps ) {
+	const [ search, setSearch ] = useState( '' );
+	const all = scopeFields( scope, __( 'Current item', 'webhook-craft' ) );
+	const needle = search.trim().toLowerCase();
+	const shown = all.filter(
+		( field ) =>
+			needle === '' ||
+			field.ref === value ||
+			field.ref.toLowerCase().includes( needle ) ||
+			field.label.toLowerCase().includes( needle )
+	);
+	const groups: string[] = [];
+	for ( const field of shown ) {
+		if ( ! groups.includes( field.group ) ) {
+			groups.push( field.group );
+		}
+	}
+	const current = all.find( ( field ) => field.ref === value ) ?? null;
+
+	return (
+		<div className="webhook-craft-field-picker">
+			<TextControl
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+				type="search"
+				label={ sprintf(
+					/* translators: %s: field picker label. */
+					__( 'Search: %s', 'webhook-craft' ),
+					label
+				) }
+				hideLabelFromVision
+				placeholder={ __( 'Search fields', 'webhook-craft' ) }
+				value={ search }
+				onChange={ setSearch }
+			/>
+			<SelectControl
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+				label={ label }
+				value={ value }
+				onChange={ ( next: string ) => {
+					if ( next !== '' ) {
+						onChange( next );
+					}
+				} }
+				help={ current !== null ? fieldSummary( current ) : undefined }
+			>
+				{ ( current === null || placeholder !== undefined ) && (
+					<option value={ current === null ? value : '' }>
+						{ current === null && value !== ''
+							? sprintf(
+									/* translators: %s: field reference. */
+									__(
+										'%s (not available here)',
+										'webhook-craft'
+									),
+									value
+								)
+							: ( placeholder ??
+								__( 'Choose a field', 'webhook-craft' ) ) }
+					</option>
+				) }
+				{ groups.map( ( group ) => (
+					<optgroup key={ group } label={ group }>
+						{ shown
+							.filter( ( field ) => field.group === group )
+							.map( ( field ) => (
+								<option key={ field.ref } value={ field.ref }>
+									{ field.label === field.ref
+										? field.ref
+										: `${ field.label } (${ field.ref })` }
+								</option>
+							) ) }
+					</optgroup>
+				) ) }
+			</SelectControl>
+		</div>
+	);
+}
+
+type LiteralMode = 'text' | 'number' | 'boolean' | 'null' | 'json';
+
+function literalMode( value: JsonValue ): LiteralMode {
+	if ( typeof value === 'string' ) {
+		return 'text';
+	}
+	if ( typeof value === 'number' ) {
+		return 'number';
+	}
+	if ( typeof value === 'boolean' ) {
+		return 'boolean';
+	}
+	return value === null ? 'null' : 'json';
+}
+
+/**
+ * The value a fixed value starts with when its type is chosen. Null stays null.
+ *
+ * @param mode Chosen type.
+ */
+function starterLiteral( mode: string ): JsonValue {
+	switch ( mode ) {
+		case 'number':
+			return 0;
+		case 'boolean':
+			return false;
+		case 'null':
+			return null;
+		case 'json':
+			return new JsonObject();
+		default:
+			return '';
+	}
+}
+
+interface LiteralInputProps {
+	label: string;
+	path: string;
+	value: JsonValue;
+	onChange: ( value: JsonValue ) => void;
+}
+
+/**
+ * A typed fixed value: text, whole number, true or false, null, or JSON for an object or a
+ * list. A decimal, such as an amount, is written as text so it keeps its exact digits.
+ *
+ * @param props          Props.
+ * @param props.label
+ * @param props.path
+ * @param props.value
+ * @param props.onChange
+ */
+function LiteralInput( { label, path, value, onChange }: LiteralInputProps ) {
+	const drafts = useDrafts();
+	const mode = literalMode( value );
+
+	return (
+		<div className="webhook-craft-literal">
+			<SelectControl
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+				label={ sprintf(
+					/* translators: %s: value label. */
+					__( '%s: type', 'webhook-craft' ),
+					label
+				) }
+				value={ mode }
+				options={ [
+					{ value: 'text', label: __( 'Text', 'webhook-craft' ) },
+					{
+						value: 'number',
+						label: __( 'Whole number', 'webhook-craft' ),
+					},
+					{
+						value: 'boolean',
+						label: __( 'True or false', 'webhook-craft' ),
+					},
+					{
+						value: 'null',
+						label: __( 'Null (no value)', 'webhook-craft' ),
+					},
+					{
+						value: 'json',
+						label: __( 'Object or list (JSON)', 'webhook-craft' ),
+					},
+				] }
+				onChange={ ( next: string ) => {
+					drafts?.clear( path );
+					onChange( starterLiteral( next ) );
+				} }
+			/>
+			{ mode === 'text' && (
+				<TextareaControl
+					__nextHasNoMarginBottom
+					rows={ 2 }
+					label={ label }
+					help={ __(
+						'Line breaks are kept. Write amounts as text, such as 12.50, to keep their exact digits.',
+						'webhook-craft'
+					) }
+					value={ typeof value === 'string' ? value : '' }
+					onChange={ ( next: string ) => onChange( next ) }
+				/>
+			) }
+			{ mode === 'number' && (
+				<WholeNumberField
+					draftKey={ path }
+					label={ label }
+					value={ typeof value === 'number' ? value : 0 }
+					onChange={ ( next ) => onChange( next ?? 0 ) }
+				/>
+			) }
+			{ mode === 'boolean' && (
+				<SelectControl
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+					label={ label }
+					value={ value === true ? 'true' : 'false' }
+					options={ [
+						{ value: 'true', label: __( 'True', 'webhook-craft' ) },
+						{
+							value: 'false',
+							label: __( 'False', 'webhook-craft' ),
+						},
+					] }
+					onChange={ ( next: string ) => onChange( next === 'true' ) }
+				/>
+			) }
+			{ mode === 'json' && (
+				<JsonTextField
+					draftKey={ path }
+					label={ label }
+					value={ value }
+					rows={ 4 }
+					onChange={ onChange }
+				/>
+			) }
+		</div>
+	);
+}
+
+function hasOptions( info: TransformerInfo ): boolean {
+	const properties = info.optionsSchema.properties;
+	return (
+		typeof properties === 'object' &&
+		properties !== null &&
+		Object.keys( properties ).length > 0
+	);
+}
+
+interface Context {
+	catalog: Catalog;
+	scope: Scope;
+}
+
+interface TransformChainProps extends Context {
+	node: JsonObject;
+	path: string;
+	onChange: ( node: JsonObject ) => void;
+}
+
+/**
+ * The node's transformers, applied in order. The list to add from holds only those that
+ * accept what the chain produces so far; each step shows the type it turns into.
+ *
+ * @param props          Props.
+ * @param props.node
+ * @param props.path
+ * @param props.catalog
+ * @param props.scope
+ * @param props.onChange
+ */
+function TransformChain( {
+	node,
+	path,
+	catalog,
+	scope,
+	onChange,
+}: TransformChainProps ) {
+	const prefix = `${ path }/transforms`;
+	const rows = useRows( prefix );
+	const steps = asList( node.get( 'transforms' ) );
+	const set = ( next: JsonValue[] ) =>
+		onChange(
+			next.length === 0
+				? node.without( 'transforms' )
+				: node.with( 'transforms', next )
+		);
+	const available = transformersFor(
+		catalog,
+		nodeType( node, scope, catalog )
+	);
+
+	return (
+		<div className="webhook-craft-transforms">
+			{ steps.length > 0 && (
+				<ol className="webhook-craft-transform-list">
+					{ steps.map( ( raw, index ) => {
+						const step = asObject( raw );
+						const id = step?.get( 'id' );
+						const info =
+							typeof id === 'string'
+								? transformer( catalog, id )
+								: null;
+						const before = nodeType( node, scope, catalog, index );
+						const after = nodeType(
+							node,
+							scope,
+							catalog,
+							index + 1
+						);
+						const name = sprintf(
+							/* translators: %d: step number. */
+							__( 'transformer %d', 'webhook-craft' ),
+							index + 1
+						);
+						return (
+							<li key={ index }>
+								<strong>
+									{ info?.label ??
+										sprintf(
+											/* translators: %s: transformer ID. */
+											__(
+												'Unknown transformer %s',
+												'webhook-craft'
+											),
+											String( id )
+										) }
+								</strong>{ ' ' }
+								<span className="webhook-craft-type-transition">
+									{ `${ typeLabel( before ) } → ${ typeLabel(
+										after
+									) }` }
+								</span>
+								<RowControls
+									name={ name }
+									index={ index }
+									count={ steps.length }
+									onMove={ ( to ) => {
+										rows.moved( index, to );
+										set( swapped( steps, index, to ) );
+									} }
+									onRemove={ () => {
+										rows.removed( index );
+										set(
+											steps.filter(
+												( _, at ) => at !== index
+											)
+										);
+									} }
+								/>
+								{ step !== null &&
+									info !== null &&
+									hasOptions( info ) && (
+										<OptionsForm
+											optionsSchema={ info.optionsSchema }
+											draftKey={ `${ prefix }/${ index }/options` }
+											jsonLabel={ sprintf(
+												/* translators: %s: transformer label. */
+												__(
+													'%s options (JSON)',
+													'webhook-craft'
+												),
+												info.label
+											) }
+											value={
+												asObject(
+													step.get( 'options' )
+												) ?? new JsonObject()
+											}
+											onChange={ ( options ) =>
+												set(
+													steps.map( ( entry, at ) =>
+														at === index
+															? step.with(
+																	'options',
+																	options
+																)
+															: entry
+													)
+												)
+											}
+										/>
+									) }
+							</li>
+						);
+					} ) }
+				</ol>
+			) }
+			<SelectControl
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+				label={ __( 'Add a transformer', 'webhook-craft' ) }
+				value=""
+				options={ [
+					{
+						value: '',
+						label:
+							available.length === 0
+								? __(
+										'None accepts this type',
+										'webhook-craft'
+									)
+								: __( 'Choose…', 'webhook-craft' ),
+					},
+					...available.map( ( entry ) => ( {
+						value: entry.id,
+						label: entry.label,
+					} ) ),
+				] }
+				onChange={ ( id: string ) => {
+					if ( id !== '' ) {
+						set( [
+							...steps,
+							new JsonObject( [
+								[ 'id', id ],
+								[ 'options', new JsonObject() ],
+							] ),
+						] );
+					}
+				} }
+			/>
+		</div>
+	);
+}
+
+interface MissingPolicyProps {
+	node: JsonObject;
+	path: string;
+	allowOmit: boolean;
+	onChange: ( node: JsonObject ) => void;
+}
+
+/**
+ * What happens when the value is missing: the flow's default, an error, null, leaving the
+ * entry out (object entries only), or a default value.
+ *
+ * @param props           Props.
+ * @param props.node
+ * @param props.path
+ * @param props.allowOmit
+ * @param props.onChange
+ */
+function MissingPolicy( {
+	node,
+	path,
+	allowOmit,
+	onChange,
+}: MissingPolicyProps ) {
+	const drafts = useDrafts();
+	const policy = node.get( 'on_missing' );
+	const current = typeof policy === 'string' ? policy : '';
+	const options: Array< { value: string; label: string } > = [
+		{ value: '', label: __( 'Flow default', 'webhook-craft' ) },
+		{ value: 'error', label: __( 'Stop with an error', 'webhook-craft' ) },
+		{ value: 'null', label: __( 'Send null', 'webhook-craft' ) },
+	];
+	if ( allowOmit || current === 'omit' ) {
+		options.push( {
+			value: 'omit',
+			label: __( 'Leave this entry out', 'webhook-craft' ),
+		} );
+	}
+	options.push( {
+		value: 'default',
+		label: __( 'Use a default value', 'webhook-craft' ),
+	} );
+
+	return (
+		<div className="webhook-craft-missing">
+			<SelectControl
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+				label={ __( 'When the value is missing', 'webhook-craft' ) }
+				value={ current }
+				options={ options }
+				onChange={ ( next: string ) => {
+					drafts?.clear( `${ path }/default_value` );
+					let updated =
+						next === ''
+							? node.without( 'on_missing' )
+							: node.with( 'on_missing', next );
+					updated =
+						next === 'default'
+							? updated.with(
+									'default_value',
+									node.get( 'default_value' ) ?? ''
+								)
+							: updated.without( 'default_value' );
+					onChange( updated );
+				} }
+			/>
+			{ current === 'default' && (
+				<LiteralInput
+					label={ __( 'Default value', 'webhook-craft' ) }
+					path={ `${ path }/default_value` }
+					value={ node.get( 'default_value' ) ?? null }
+					onChange={ ( value ) =>
+						onChange( node.with( 'default_value', value ) )
+					}
+				/>
+			) }
+		</div>
+	);
+}
+
+interface NodeEditorProps extends Context {
+	label: string;
+	value: JsonValue;
+	path: string;
+	onChange: ( value: JsonValue ) => void;
+	/** The kinds offered; all when omitted. */
+	kinds?: readonly Kind[];
+	/** Whether "leave this entry out" is offered: object entries only. */
+	allowOmit?: boolean;
+}
+
+/**
+ * One node of the tree: its kind, its own settings, its transformers and its missing-value
+ * policy. A node the builder does not understand is shown as JSON text.
+ *
+ * @param props           Props.
+ * @param props.label
+ * @param props.value
+ * @param props.path
+ * @param props.onChange
+ * @param props.catalog
+ * @param props.scope
+ * @param props.kinds
+ * @param props.allowOmit
+ */
+export function NodeEditor( {
+	label,
+	value,
+	path,
+	onChange,
+	catalog,
+	scope,
+	kinds = KINDS,
+	allowOmit = false,
+}: NodeEditorProps ) {
+	const drafts = useDrafts();
+	const node = asObject( value );
+	const kind = node?.get( 'kind' );
+
+	if ( node === null || ! isKind( kind ) ) {
+		return (
+			<JsonTextField
+				draftKey={ path }
+				label={ sprintf(
+					/* translators: %s: node label. */
+					__( '%s (JSON)', 'webhook-craft' ),
+					label
+				) }
+				help={ __(
+					'The builder cannot show this part, so it is edited as JSON.',
+					'webhook-craft'
+				) }
+				value={ value }
+				onChange={ onChange }
+			/>
+		);
+	}
+
+	const offered = kinds.includes( kind ) ? kinds : [ ...kinds, kind ];
+	const type = nodeType( node, scope, catalog );
+	const transforms = asList( node.get( 'transforms' ) ).length;
+	const context = { catalog, scope };
+
+	return (
+		<fieldset className="webhook-craft-node">
+			<legend>{ label }</legend>
+			<div className="webhook-craft-node-head">
+				<SelectControl
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+					label={ sprintf(
+						/* translators: %s: node label. */
+						__( '%s: source', 'webhook-craft' ),
+						label
+					) }
+					value={ kind }
+					options={ offered.map( ( entry ) => ( {
+						value: entry,
+						label: kindLabel( entry ),
+					} ) ) }
+					onChange={ ( next: string ) => {
+						if ( isKind( next ) && next !== kind ) {
+							drafts?.clear( path );
+							onChange( starterNode( next, scope ) );
+						}
+					} }
+				/>
+				<span className="webhook-craft-node-type">
+					{ transforms > 0
+						? sprintf(
+								/* translators: 1: output type, 2: number of transformers. */
+								__(
+									'Produces %1$s (%2$d transformers)',
+									'webhook-craft'
+								),
+								typeLabel( type ),
+								transforms
+							)
+						: sprintf(
+								/* translators: %s: output type. */
+								__( 'Produces %s', 'webhook-craft' ),
+								typeLabel( type )
+							) }
+				</span>
+			</div>
+			<NodeBody
+				node={ node }
+				kind={ kind }
+				label={ label }
+				path={ path }
+				onChange={ onChange }
+				{ ...context }
+			/>
+			<TransformChain
+				node={ node }
+				path={ path }
+				onChange={ onChange }
+				{ ...context }
+			/>
+			<MissingPolicy
+				node={ node }
+				path={ path }
+				allowOmit={ allowOmit }
+				onChange={ onChange }
+			/>
+		</fieldset>
+	);
+}
+
+interface NodeBodyProps extends Context {
+	node: JsonObject;
+	kind: Kind;
+	label: string;
+	path: string;
+	onChange: ( node: JsonObject ) => void;
+}
+
+function NodeBody( {
+	node,
+	kind,
+	label,
+	path,
+	onChange,
+	catalog,
+	scope,
+}: NodeBodyProps ) {
+	const context = { catalog, scope };
+	switch ( kind ) {
+		case 'literal':
+			return (
+				<LiteralInput
+					label={ sprintf(
+						/* translators: %s: node label. */
+						__( '%s: value', 'webhook-craft' ),
+						label
+					) }
+					path={ `${ path }/value` }
+					value={ node.get( 'value' ) ?? null }
+					onChange={ ( next ) =>
+						onChange( node.with( 'value', next ) )
+					}
+				/>
+			);
+		case 'field': {
+			const ref = node.get( 'ref' );
+			return (
+				<FieldPicker
+					label={ sprintf(
+						/* translators: %s: node label. */
+						__( '%s: field', 'webhook-craft' ),
+						label
+					) }
+					value={ typeof ref === 'string' ? ref : '' }
+					scope={ scope }
+					onChange={ ( next ) =>
+						onChange( node.with( 'ref', next ) )
+					}
+				/>
+			);
+		}
+		case 'template': {
+			const template = node.get( 'template' );
+			const textValue = typeof template === 'string' ? template : '';
+			return (
+				<div className="webhook-craft-template">
+					<TextareaControl
+						__nextHasNoMarginBottom
+						rows={ 2 }
+						label={ sprintf(
+							/* translators: %s: node label. */
+							__( '%s: text', 'webhook-craft' ),
+							label
+						) }
+						help={ __(
+							'Fields are written as {{field.id}}. Line breaks are kept.',
+							'webhook-craft'
+						) }
+						value={ textValue }
+						onChange={ ( next: string ) =>
+							onChange( node.with( 'template', next ) )
+						}
+					/>
+					<FieldPicker
+						label={ sprintf(
+							/* translators: %s: node label. */
+							__( '%s: insert a field', 'webhook-craft' ),
+							label
+						) }
+						value=""
+						placeholder={ __( 'Choose…', 'webhook-craft' ) }
+						scope={ scope }
+						onChange={ ( ref ) =>
+							onChange(
+								node.with(
+									'template',
+									`${ textValue }{{${ ref }}}`
+								)
+							)
+						}
+					/>
+				</div>
+			);
+		}
+		case 'object':
+			return (
+				<ObjectEntries
+					node={ node }
+					path={ path }
+					onChange={ onChange }
+					{ ...context }
+				/>
+			);
+		case 'array':
+			return (
+				<ArrayItems
+					node={ node }
+					path={ path }
+					onChange={ onChange }
+					{ ...context }
+				/>
+			);
+		case 'map':
+		case 'filter': {
+			const source = node.get( 'source' ) ?? null;
+			const sourceNode = asObject( source );
+			const inner = itemScope(
+				scope,
+				sourceNode !== null
+					? nodeType( sourceNode, scope, catalog )
+					: {
+							type: null,
+							nullable: false,
+							itemType: null,
+							itemSchema: null,
+						}
+			);
+			return (
+				<div className="webhook-craft-nested">
+					<NodeEditor
+						label={ __( 'Source list', 'webhook-craft' ) }
+						value={ source }
+						path={ `${ path }/source` }
+						onChange={ ( next ) =>
+							onChange( node.with( 'source', next ) )
+						}
+						{ ...context }
+					/>
+					{ kind === 'map' ? (
+						<NodeEditor
+							label={ __( 'Each item becomes', 'webhook-craft' ) }
+							value={ node.get( 'body' ) ?? null }
+							path={ `${ path }/body` }
+							onChange={ ( next ) =>
+								onChange( node.with( 'body', next ) )
+							}
+							catalog={ catalog }
+							scope={ inner }
+						/>
+					) : (
+						<GroupEditor
+							label={ __(
+								'Keep the items where',
+								'webhook-craft'
+							) }
+							value={ node.get( 'condition' ) ?? null }
+							path={ `${ path }/condition` }
+							onChange={ ( next ) =>
+								onChange( node.with( 'condition', next ) )
+							}
+							catalog={ catalog }
+							scope={ inner }
+						/>
+					) }
+				</div>
+			);
+		}
+	}
+	return null;
+}
+
+function ObjectEntries( {
+	node,
+	path,
+	onChange,
+	catalog,
+	scope,
+}: Omit< NodeBodyProps, 'kind' | 'label' > ) {
+	const prefix = `${ path }/entries`;
+	const rows = useRows( prefix );
+	const entries = asList( node.get( 'entries' ) );
+	const set = ( next: JsonValue[] ) =>
+		onChange( node.with( 'entries', next ) );
+	const keys = entries.map( ( entry ) => asObject( entry )?.get( 'key' ) );
+
+	return (
+		<div className="webhook-craft-entries">
+			{ entries.length === 0 && (
+				<p>
+					{ __( 'This object has no entries yet.', 'webhook-craft' ) }
+				</p>
+			) }
+			{ entries.map( ( raw, index ) => {
+				const entry = asObject( raw );
+				const key = entry?.get( 'key' );
+				const keyText = typeof key === 'string' ? key : '';
+				const name =
+					keyText === ''
+						? sprintf(
+								/* translators: %d: entry number. */
+								__( 'entry %d', 'webhook-craft' ),
+								index + 1
+							)
+						: keyText;
+				const duplicate =
+					keyText !== '' &&
+					keys.findIndex( ( other ) => other === keyText ) !== index;
+				return (
+					<div className="webhook-craft-entry" key={ index }>
+						<div className="webhook-craft-entry-head">
+							<TextControl
+								__next40pxDefaultSize
+								__nextHasNoMarginBottom
+								label={ sprintf(
+									/* translators: %d: entry number. */
+									__( 'Key of entry %d', 'webhook-craft' ),
+									index + 1
+								) }
+								help={
+									duplicate
+										? __(
+												'Another entry already uses this key.',
+												'webhook-craft'
+											)
+										: undefined
+								}
+								value={ keyText }
+								onChange={ ( next: string ) =>
+									set(
+										entries.map( ( other, at ) =>
+											at === index && entry !== null
+												? entry.with( 'key', next )
+												: other
+										)
+									)
+								}
+							/>
+							<RowControls
+								name={ name }
+								index={ index }
+								count={ entries.length }
+								onMove={ ( to ) => {
+									rows.moved( index, to );
+									set( swapped( entries, index, to ) );
+								} }
+								onRemove={ () => {
+									rows.removed( index );
+									set(
+										entries.filter(
+											( _, at ) => at !== index
+										)
+									);
+								} }
+							/>
+						</div>
+						{ entry === null ? (
+							<JsonTextField
+								draftKey={ `${ prefix }/${ index }` }
+								label={ sprintf(
+									/* translators: %s: entry name. */
+									__( '%s (JSON)', 'webhook-craft' ),
+									name
+								) }
+								value={ raw }
+								onChange={ ( next ) =>
+									set(
+										entries.map( ( other, at ) =>
+											at === index ? next : other
+										)
+									)
+								}
+							/>
+						) : (
+							<NodeEditor
+								label={ name }
+								value={ entry.get( 'value' ) ?? null }
+								path={ `${ prefix }/${ index }/value` }
+								allowOmit
+								onChange={ ( next ) =>
+									set(
+										entries.map( ( other, at ) =>
+											at === index
+												? entry.with( 'value', next )
+												: other
+										)
+									)
+								}
+								catalog={ catalog }
+								scope={ scope }
+							/>
+						) }
+					</div>
+				);
+			} ) }
+			<Button
+				variant="secondary"
+				onClick={ () =>
+					set( [
+						...entries,
+						new JsonObject( [
+							[ 'key', '' ],
+							[ 'value', starterNode( 'field', scope ) ],
+						] ),
+					] )
+				}
+			>
+				{ __( 'Add entry', 'webhook-craft' ) }
+			</Button>
+		</div>
+	);
+}
+
+function ArrayItems( {
+	node,
+	path,
+	onChange,
+	catalog,
+	scope,
+}: Omit< NodeBodyProps, 'kind' | 'label' > ) {
+	const prefix = `${ path }/items`;
+	const rows = useRows( prefix );
+	const items = asList( node.get( 'items' ) );
+	const set = ( next: JsonValue[] ) => onChange( node.with( 'items', next ) );
+
+	return (
+		<div className="webhook-craft-entries">
+			{ items.length === 0 && (
+				<p>{ __( 'This list has no items yet.', 'webhook-craft' ) }</p>
+			) }
+			{ items.map( ( item, index ) => {
+				const name = sprintf(
+					/* translators: %d: item number. */
+					__( 'item %d', 'webhook-craft' ),
+					index + 1
+				);
+				return (
+					<div className="webhook-craft-entry" key={ index }>
+						<RowControls
+							name={ name }
+							index={ index }
+							count={ items.length }
+							onMove={ ( to ) => {
+								rows.moved( index, to );
+								set( swapped( items, index, to ) );
+							} }
+							onRemove={ () => {
+								rows.removed( index );
+								set(
+									items.filter( ( _, at ) => at !== index )
+								);
+							} }
+						/>
+						<NodeEditor
+							label={ name }
+							value={ item }
+							path={ `${ prefix }/${ index }` }
+							onChange={ ( next ) =>
+								set(
+									items.map( ( other, at ) =>
+										at === index ? next : other
+									)
+								)
+							}
+							catalog={ catalog }
+							scope={ scope }
+						/>
+					</div>
+				);
+			} ) }
+			<Button
+				variant="secondary"
+				onClick={ () =>
+					set( [ ...items, starterNode( 'field', scope ) ] )
+				}
+			>
+				{ __( 'Add item', 'webhook-craft' ) }
+			</Button>
+		</div>
+	);
+}
+
+function operator( catalog: Catalog, id: string ): OperatorInfo | null {
+	return catalog.operators.find( ( entry ) => entry.id === id ) ?? null;
+}
+
+function rightHint( info: OperatorInfo, left: NodeType ): string {
+	switch ( info.relation ) {
+		case 'same_type':
+			return sprintf(
+				/* translators: %s: value type. */
+				__( 'Expects %s, like the left side.', 'webhook-craft' ),
+				typeLabel( { ...left, nullable: false } )
+			);
+		case 'element_of':
+			return __(
+				'Expects a list of values, such as ["processing","completed"].',
+				'webhook-craft'
+			);
+		default:
+			return info.rightTypes.length > 0
+				? sprintf(
+						/* translators: %s: value types. */
+						__( 'Expects %s.', 'webhook-craft' ),
+						info.rightTypes.join( ', ' )
+					)
+				: '';
+	}
+}
+
+/**
+ * A new rule on the first field in scope, with the first operator that fits it.
+ *
+ * @param catalog Catalog.
+ * @param scope   Scope.
+ */
+function starterRule( catalog: Catalog, scope: Scope ): JsonObject {
+	const left = starterNode( 'field', scope );
+	const first = operatorsFor(
+		catalog,
+		nodeType( left, scope, catalog )
+	)[ 0 ];
+	const rule = new JsonObject( [
+		[ 'kind', 'rule' ],
+		[ 'left', left ],
+		[ 'operator', first?.id ?? '' ],
+	] );
+	return first === undefined || first.relation === 'none'
+		? rule
+		: rule.with( 'right', literalNode( '' ) );
+}
+
+interface RuleEditorProps extends Context {
+	rule: JsonObject;
+	name: string;
+	path: string;
+	onChange: ( rule: JsonObject ) => void;
+}
+
+function RuleEditor( {
+	rule,
+	name,
+	path,
+	onChange,
+	catalog,
+	scope,
+}: RuleEditorProps ) {
+	const drafts = useDrafts();
+	const left = rule.get( 'left' ) ?? null;
+	const leftNode = asObject( left );
+	const leftType =
+		leftNode !== null
+			? nodeType( leftNode, scope, catalog )
+			: { type: null, nullable: false, itemType: null, itemSchema: null };
+	const id = rule.get( 'operator' );
+	const current = typeof id === 'string' ? id : '';
+	const info = operator( catalog, current );
+	const fitting = operatorsFor( catalog, leftType );
+	const offered =
+		info === null || fitting.includes( info )
+			? fitting
+			: [ ...fitting, info ];
+	const context = { catalog, scope };
+
+	return (
+		<div className="webhook-craft-rule">
+			<NodeEditor
+				label={ sprintf(
+					/* translators: %s: rule name. */
+					__( '%s: value to check', 'webhook-craft' ),
+					name
+				) }
+				value={ left }
+				path={ `${ path }/left` }
+				kinds={ OPERAND_KINDS }
+				onChange={ ( next ) => onChange( rule.with( 'left', next ) ) }
+				{ ...context }
+			/>
+			<SelectControl
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+				label={ sprintf(
+					/* translators: %s: rule name. */
+					__( '%s: comparison', 'webhook-craft' ),
+					name
+				) }
+				value={ current }
+				options={ [
+					...( info === null
+						? [
+								{
+									value: current,
+									label:
+										current === ''
+											? __( 'Choose…', 'webhook-craft' )
+											: sprintf(
+													/* translators: %s: operator ID. */
+													__(
+														'Unknown comparison %s',
+														'webhook-craft'
+													),
+													current
+												),
+								},
+							]
+						: [] ),
+					...offered.map( ( entry ) => ( {
+						value: entry.id,
+						label: entry.label,
+					} ) ),
+				] }
+				onChange={ ( next: string ) => {
+					const chosen = operator( catalog, next );
+					if ( chosen === null ) {
+						return;
+					}
+					let updated = rule.with( 'operator', next );
+					if ( chosen.relation === 'none' ) {
+						drafts?.clear( `${ path }/right` );
+						updated = updated.without( 'right' );
+					} else if ( ! rule.has( 'right' ) ) {
+						updated = updated.with(
+							'right',
+							literalNode(
+								chosen.relation === 'element_of' ? [] : ''
+							)
+						);
+					}
+					onChange( updated );
+				} }
+			/>
+			{ info !== null && info.relation !== 'none' && (
+				<>
+					<p className="webhook-craft-hint">
+						{ rightHint( info, leftType ) }
+					</p>
+					<NodeEditor
+						label={ sprintf(
+							/* translators: %s: rule name. */
+							__( '%s: compare with', 'webhook-craft' ),
+							name
+						) }
+						value={ rule.get( 'right' ) ?? null }
+						path={ `${ path }/right` }
+						kinds={ OPERAND_KINDS }
+						onChange={ ( next ) =>
+							onChange( rule.with( 'right', next ) )
+						}
+						{ ...context }
+					/>
+				</>
+			) }
+		</div>
+	);
+}
+
+interface GroupEditorProps extends Context {
+	label: string;
+	value: JsonValue;
+	path: string;
+	onChange: ( value: JsonValue ) => void;
+}
+
+/**
+ * A condition group: ALL or ANY of its rules and nested groups. A group must hold at least
+ * one rule or group before the flow can be published.
+ *
+ * @param props          Props.
+ * @param props.label
+ * @param props.value
+ * @param props.path
+ * @param props.onChange
+ * @param props.catalog
+ * @param props.scope
+ */
+export function GroupEditor( {
+	label,
+	value,
+	path,
+	onChange,
+	catalog,
+	scope,
+}: GroupEditorProps ) {
+	const prefix = `${ path }/children`;
+	const rows = useRows( prefix );
+	const group = asObject( value );
+
+	if ( group === null || group.get( 'kind' ) !== 'group' ) {
+		return (
+			<JsonTextField
+				draftKey={ path }
+				label={ sprintf(
+					/* translators: %s: group label. */
+					__( '%s (JSON)', 'webhook-craft' ),
+					label
+				) }
+				help={ __(
+					'The builder cannot show this part, so it is edited as JSON.',
+					'webhook-craft'
+				) }
+				value={ value }
+				onChange={ onChange }
+			/>
+		);
+	}
+
+	const children = asList( group.get( 'children' ) );
+	const mode = group.get( 'mode' );
+	const set = ( next: JsonValue[] ) =>
+		onChange( group.with( 'children', next ) );
+	const context = { catalog, scope };
+
+	return (
+		<fieldset className="webhook-craft-group">
+			<legend>{ label }</legend>
+			<SelectControl
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+				label={ sprintf(
+					/* translators: %s: group label. */
+					__( '%s: match', 'webhook-craft' ),
+					label
+				) }
+				value={ mode === 'any' ? 'any' : 'all' }
+				options={ [
+					{
+						value: 'all',
+						label: __( 'All of these are true', 'webhook-craft' ),
+					},
+					{
+						value: 'any',
+						label: __( 'Any of these is true', 'webhook-craft' ),
+					},
+				] }
+				onChange={ ( next: string ) =>
+					onChange( group.with( 'mode', next ) )
+				}
+			/>
+			{ children.length === 0 && (
+				<p className="webhook-craft-hint">
+					{ __(
+						'Add at least one rule or group: an empty group cannot be published.',
+						'webhook-craft'
+					) }
+				</p>
+			) }
+			{ children.map( ( raw, index ) => {
+				const child = asObject( raw );
+				const isGroup = child?.get( 'kind' ) === 'group';
+				const name = isGroup
+					? sprintf(
+							/* translators: %d: position in the group. */
+							__( 'group %d', 'webhook-craft' ),
+							index + 1
+						)
+					: sprintf(
+							/* translators: %d: position in the group. */
+							__( 'rule %d', 'webhook-craft' ),
+							index + 1
+						);
+				const replace = ( next: JsonValue ) =>
+					set(
+						children.map( ( other, at ) =>
+							at === index ? next : other
+						)
+					);
+				return (
+					<div className="webhook-craft-group-child" key={ index }>
+						<RowControls
+							name={ name }
+							index={ index }
+							count={ children.length }
+							onMove={ ( to ) => {
+								rows.moved( index, to );
+								set( swapped( children, index, to ) );
+							} }
+							onRemove={ () => {
+								rows.removed( index );
+								set(
+									children.filter( ( _, at ) => at !== index )
+								);
+							} }
+						/>
+						{ child !== null && child.get( 'kind' ) === 'rule' ? (
+							<RuleEditor
+								rule={ child }
+								name={
+									name.charAt( 0 ).toUpperCase() +
+									name.slice( 1 )
+								}
+								path={ `${ prefix }/${ index }` }
+								onChange={ replace }
+								{ ...context }
+							/>
+						) : (
+							<GroupEditor
+								label={
+									name.charAt( 0 ).toUpperCase() +
+									name.slice( 1 )
+								}
+								value={ raw }
+								path={ `${ prefix }/${ index }` }
+								onChange={ replace }
+								{ ...context }
+							/>
+						) }
+					</div>
+				);
+			} ) }
+			<div className="webhook-craft-group-actions">
+				<Button
+					variant="secondary"
+					onClick={ () =>
+						set( [ ...children, starterRule( catalog, scope ) ] )
+					}
+				>
+					{ sprintf(
+						/* translators: %s: group label. */
+						__( 'Add rule to %s', 'webhook-craft' ),
+						label.toLowerCase()
+					) }
+				</Button>
+				<Button
+					variant="tertiary"
+					onClick={ () => set( [ ...children, emptyGroup() ] ) }
+				>
+					{ sprintf(
+						/* translators: %s: group label. */
+						__( 'Add group to %s', 'webhook-craft' ),
+						label.toLowerCase()
+					) }
+				</Button>
+			</div>
+		</fieldset>
+	);
+}
+
+interface ConditionsBuilderProps extends Context {
+	value: JsonValue;
+	onChange: ( value: JsonValue ) => void;
+}
+
+/**
+ * The flow's conditions: none (every event sends), or a group of rules.
+ *
+ * @param props          Props.
+ * @param props.value
+ * @param props.onChange
+ * @param props.catalog
+ * @param props.scope
+ */
+export function ConditionsBuilder( {
+	value,
+	onChange,
+	catalog,
+	scope,
+}: ConditionsBuilderProps ) {
+	const drafts = useDrafts();
+	if ( value === null ) {
+		return (
+			<div className="webhook-craft-conditions">
+				<p>
+					{ __(
+						'No conditions: every event of the trigger sends.',
+						'webhook-craft'
+					) }
+				</p>
+				<Button
+					variant="secondary"
+					onClick={ () =>
+						onChange(
+							emptyGroup().with( 'children', [
+								starterRule( catalog, scope ),
+							] )
+						)
+					}
+				>
+					{ __( 'Add conditions', 'webhook-craft' ) }
+				</Button>
+			</div>
+		);
+	}
+
+	return (
+		<div className="webhook-craft-conditions">
+			<GroupEditor
+				label={ __( 'Send only when', 'webhook-craft' ) }
+				value={ value }
+				path="conditions/tree"
+				onChange={ onChange }
+				catalog={ catalog }
+				scope={ scope }
+			/>
+			<Button
+				variant="tertiary"
+				isDestructive
+				onClick={ () => {
+					drafts?.clear( 'conditions/tree' );
+					onChange( null );
+				} }
+			>
+				{ __( 'Remove all conditions', 'webhook-craft' ) }
+			</Button>
+		</div>
+	);
+}
+
+interface PayloadBuilderProps extends Context {
+	value: JsonValue;
+	onChange: ( value: JsonValue ) => void;
+}
+
+/**
+ * The payload tree, from its root node.
+ *
+ * @param props          Props.
+ * @param props.value
+ * @param props.onChange
+ * @param props.catalog
+ * @param props.scope
+ */
+export function PayloadBuilder( {
+	value,
+	onChange,
+	catalog,
+	scope,
+}: PayloadBuilderProps ) {
+	return (
+		<NodeEditor
+			label={ __( 'Payload', 'webhook-craft' ) }
+			value={ value }
+			path="payload/tree"
+			onChange={ onChange }
+			catalog={ catalog }
+			scope={ scope }
+		/>
+	);
+}

@@ -244,6 +244,47 @@ export interface TriggerInfo {
 	description: string;
 	source: string;
 	optionsSchema: OptionsSchema;
+	/** IDs of the providers whose fields the trigger offers. */
+	providers: string[];
+}
+
+export interface FieldInfo {
+	id: string;
+	label: string;
+	/** A value type name, such as `string` or `array`. */
+	type: string;
+	nullable: boolean;
+	sensitivity: string;
+	description: string;
+	/** For a list: the type of its items, when declared. */
+	itemType: string | null;
+	/** For a list of objects: the fields of each item, when declared. */
+	itemSchema: FieldInfo[] | null;
+}
+
+export interface ProviderInfo {
+	id: string;
+	label: string;
+	fields: FieldInfo[];
+}
+
+export interface TransformerInfo {
+	id: string;
+	label: string;
+	description: string;
+	category: string;
+	acceptedTypes: string[];
+	outputTypes: string[];
+	optionsSchema: OptionsSchema;
+}
+
+export interface OperatorInfo {
+	id: string;
+	label: string;
+	leftTypes: string[];
+	/** `none` (no right side), `same_type`, `element_of` or `independent`. */
+	relation: string;
+	rightTypes: string[];
 }
 
 export interface Catalog {
@@ -254,8 +295,33 @@ export interface Catalog {
 	limits: Record< string, number >;
 	/** Synthetic sample labels by trigger ID, then sample ID. */
 	samples: Record< string, Record< string, string > >;
-	/** The rest of the catalog (providers, transformers, operators) as sent. */
+	providers: ProviderInfo[];
+	transformers: TransformerInfo[];
+	operators: OperatorInfo[];
+	/** The catalog as sent. */
 	raw: Data;
+}
+
+function strings( value: unknown ): string[] {
+	return list( value ).filter(
+		( entry ): entry is string => typeof entry === 'string'
+	);
+}
+
+function fieldInfo( raw: unknown ): FieldInfo {
+	const item = obj( raw );
+	return {
+		id: str( item.id ),
+		label: str( item.label, str( item.id ) ),
+		type: str( item.type ),
+		nullable: item.nullable === true,
+		sensitivity: str( item.sensitivity, 'standard' ),
+		description: str( item.description ),
+		itemType: nstr( item.item_type ),
+		itemSchema: Array.isArray( item.item_schema )
+			? item.item_schema.map( fieldInfo )
+			: null,
+	};
 }
 
 export async function getCatalog( client: Client ): Promise< Catalog > {
@@ -288,16 +354,43 @@ export async function getCatalog( client: Client ): Promise< Catalog > {
 				description: str( item.description ),
 				source: str( item.source ),
 				optionsSchema: obj( item.options_schema ),
+				providers: strings( item.providers ),
 			};
 		} ),
-		methods: list( data.methods ).filter(
-			( m ): m is string => typeof m === 'string'
-		),
-		authenticationTypes: list( data.authentication_types ).filter(
-			( m ): m is string => typeof m === 'string'
-		),
+		methods: strings( data.methods ),
+		authenticationTypes: strings( data.authentication_types ),
 		limits,
 		samples,
+		providers: list( data.providers ).map( ( entry ) => {
+			const item = obj( entry );
+			return {
+				id: str( item.id ),
+				label: str( item.label, str( item.id ) ),
+				fields: list( item.fields ).map( fieldInfo ),
+			};
+		} ),
+		transformers: list( data.transformers ).map( ( entry ) => {
+			const item = obj( entry );
+			return {
+				id: str( item.id ),
+				label: str( item.label, str( item.id ) ),
+				description: str( item.description ),
+				category: str( item.category ),
+				acceptedTypes: strings( item.accepted_types ),
+				outputTypes: strings( item.output_types ),
+				optionsSchema: obj( item.options_schema ),
+			};
+		} ),
+		operators: list( data.operators ).map( ( entry ) => {
+			const item = obj( entry );
+			return {
+				id: str( item.id ),
+				label: str( item.label, str( item.id ) ),
+				leftTypes: strings( item.left_types ),
+				relation: str( item.relation, 'independent' ),
+				rightTypes: strings( item.right_types ),
+			};
+		} ),
 		raw: data,
 	};
 }
