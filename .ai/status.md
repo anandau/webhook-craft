@@ -1,19 +1,20 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-19 by Claude (checkpoint 3B2 round 1)_
+_Last updated: 2026-12-19 by Claude (checkpoint 3B2 merged)_
 
 ## Now
-- **Milestone:** Phase 3 (issue #4); 3A and 3B1 complete; 3B2 in review (D39).
-- **Active task:** checkpoint 3B2 (deliveries, cancel, replay, test sends), branch `feature/phase-3b2-deliveries`, draft PR #26, round 1.
+- **Milestone:** Phase 3 (issue #4); 3A, 3B1 and 3B2 complete; 3C next (D31).
+- **Active task:** checkpoint 3C (editor UI), starting with the DataViews evaluation ADR (D33).
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Reviewer: Codex review of PR #26 (round 1) at the handover head.
+- Implementer: write the DataViews evaluation ADR for 3C; product owner decides on it.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-19 Checkpoint 3B2 merged (PR #26, `1bb20ff`) after the round-1 Codex review approved `35ff3ce`; ADR-0021 accepted with corrections (D41 B, option 1); 169 integration tests green.
 - 2026-12-19 D41: B with option 1 (ADR-0021 accepted with corrections). Round 1 fixes F1–F3 of the 3B2 round-0 review; 169 integration tests green.
 - 2026-12-19 Checkpoint 3B1 merged (PR #25, `1c9c931`) after the round-1 Codex review approved `8d86b34`; ADR-0020 accepted with corrections (D40 B); 155 integration tests green.
 - 2026-12-19 D40: B (ADR-0020 accepted with corrections). Round 1 fixes F1–F2 of the 3B1 round-0 review.
