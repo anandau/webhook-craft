@@ -16,7 +16,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 3A REST core (complete 2026-12-18; PR #24; ADR-0019 accepted with corrections, D35 B)
   - [x] 3B1 REST operations: credentials, settings, health (complete 2026-12-19; PR #25; ADR-0020 accepted with corrections, D40 B)
   - [x] 3B2 REST operations: deliveries, replay, test sends (complete 2026-12-19; PR #26; ADR-0021 accepted with corrections, D41 B option 1)
-  - [ ] 3C1 Editor frame: admin shell, flows list, editor tabs, preview (in review; ADR-0022 accepted, D42 A; split D43)
+  - [x] 3C1 Editor frame: admin shell, flows list, editor tabs, preview (PR #27, `46cef5b`; ADR-0022 accepted, D42 A; split D43)
   - [ ] 3C2 Visual builders for conditions and payload
   - [ ] 3D Operations UI and browser tests
 - [ ] Phase 4: WooCommerce pilot
@@ -25,7 +25,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 3, checkpoint 3C1: what exists (in review)
+## Phase 3, checkpoint 3C1: what exists
 
 - The admin screen is a small React application: Flows and Status, with URLs per screen (`view`, `flow`). It loads only on the plugin's screen; the boot data holds the REST root, a REST nonce and the user's plugin capabilities.
 - The flows list uses DataViews (`@wordpress/dataviews/wp` 22.3.1, ADR-0022) with server paging, search, filters and order, and falls back to a plain table if DataViews fails.

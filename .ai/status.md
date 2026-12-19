@@ -1,19 +1,20 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-19 by Claude (checkpoint 3C1 round 2)_
+_Last updated: 2026-12-19 by Claude (checkpoint 3C1 complete)_
 
 ## Now
-- **Milestone:** Phase 3 (issue #4); 3A, 3B1 and 3B2 complete; 3C split into 3C1 and 3C2 (D43).
-- **Active task:** checkpoint 3C1 (admin shell, flows list, editor frame, preview), branch `feature/phase-3c-editor`, draft PR #27, round 2 (fix F8 of the round-1 review).
+- **Milestone:** Phase 3 (issue #4); 3A, 3B1, 3B2 and 3C1 complete; 3C2 next (D43).
+- **Active task:** none. Next: checkpoint 3C2 (visual builders for conditions and the payload tree with transform chains).
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Reviewer: Codex review of PR #27 at the handover head.
+- Implementer: start checkpoint 3C2 on a new branch from main, after the product owner's go-ahead.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-19 Checkpoint 3C1 merged (PR #27, `46cef5b`) after the round-2 Codex review approved `c5e070f`; 112 Jest tests, 172 integration tests green.
 - 2026-12-19 PR #27 round 2: F8 fixed (-0 refused in whole-number fields); 112 Jest tests.
 - 2026-12-19 PR #27 round 1: F1–F7 fixed (per-field drafts, publish blocked by text that is not accepted, leave guard, name kept, list order); 110 Jest tests; CI 8/8 green.
 - 2026-12-19 D42: A (ADR-0022 accepted; DataViews 22.3.1 bundled). D43: 3C split into 3C1 and 3C2. 3C1 handed over on PR #27 (round 0); CI 8/8 green, 172 integration tests.
