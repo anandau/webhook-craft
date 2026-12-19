@@ -4,7 +4,7 @@
  * records in each state the admin shows, written directly. Nothing is sent: the site is not a
  * production site, so the send gate holds every delivery, and outbound HTTP is blocked.
  *
- * Run with `wp eval-file` on the site of .wp-env.e2e.json only. It erases the plugin's flows,
+ * Load with `wp eval "require …"` on the site of .wp-env.e2e.json only. It erases the plugin's flows,
  * deliveries and credentials first, so it refuses any other site.
  *
  * @package WPVibes\WebhookCraft

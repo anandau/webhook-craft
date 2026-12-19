@@ -33,7 +33,7 @@ The browser site never sends:
 
 1. It is not a production site (`WP_ENVIRONMENT_TYPE` is `local`), so the send gate holds every delivery (ADR-0018).
 2. `WP_HTTP_BLOCK_EXTERNAL` makes WordPress refuse outbound HTTP.
-3. The plugin has no switch to replace its transport. Deliveries to look at are written by a test-only script (`tests/E2E/seed.php`, run with `wp eval-file`): a published, enabled flow sending to `example.com`, and one delivery each that was accepted, failed with HTTP 500, ended uncertain, and is waiting, with their attempt rows.
+3. The plugin has no switch to replace its transport. Deliveries to look at are written by a test-only script (`tests/E2E/seed.php`, loaded through `wp eval`): a published, enabled flow sending to `example.com`, and one delivery each that was accepted, failed with HTTP 500, ended uncertain, and is waiting, with their attempt rows.
 
 The browser tests check how these appear and what the admin lets a person do with them. That sending retries with the same body, and that an uncertain delivery is never sent again in safe-only mode (§17.3 item 4), stays proven by the integration suite with its fake transport (`DeliveryWorkerTest`, `TransportTest`).
 

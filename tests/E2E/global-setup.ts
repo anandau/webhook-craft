@@ -28,8 +28,9 @@ export default async function globalSetup(): Promise< void > {
 			'run',
 			'cli',
 			'wp',
-			'eval-file',
-			'wp-content/plugins/webhook-craft/tests/E2E/seed.php',
+			'eval',
+			// Required rather than run with eval-file, which cannot take its strict_types declaration.
+			"require ABSPATH . 'wp-content/plugins/webhook-craft/tests/E2E/seed.php';",
 		],
 		{ encoding: 'utf8' }
 	);
