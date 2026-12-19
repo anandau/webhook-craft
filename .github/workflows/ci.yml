@@ -1,9 +1,19 @@
 name: CI
 
+# Decision D44: documentation-only changes skip CI, and a merge to main whose exact tree already
+# passed in its pull request does not run the suite again. Code changes are always tested in full.
 on:
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '.ai/**'
+      - '**.md'
   push:
     branches: [ main ]
+    paths-ignore:
+      - 'docs/**'
+      - '.ai/**'
+      - '**.md'
 
 permissions:
   contents: read
@@ -13,8 +23,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  gate:
+    # Decision D44: on a push to main, look for a successful pull request run of this workflow that
+    # recorded the same git tree (job tested-tree). Pull request runs always test.
+    name: Skip when this exact tree already passed
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          tested=false
+          if [ "$EVENT" = "push" ]; then
+            tree=$(git rev-parse 'HEAD^{tree}')
+            echo "Tree of ${SHA}: ${tree}"
+            for pr in $(gh api "repos/${REPO}/commits/${SHA}/pulls" --jq '.[] | select(.merged_at != null) | .number'); do
+              head=$(gh api "repos/${REPO}/pulls/${pr}" --jq .head.sha)
+              for run in $(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head}&status=success" --jq '.workflow_runs[].id'); do
+                rm -rf tested && mkdir tested
+                if gh run download "$run" --repo "$REPO" --name tested-tree --dir tested && [ "$(cat tested/tree.txt)" = "$tree" ]; then
+                  echo "Run ${run} of pull request #${pr} passed on this exact tree"
+                  tested=true
+                  break 2
+                fi
+              done
+            done
+          fi
+          echo "tested=${tested}" >> "$GITHUB_OUTPUT"
+          echo "Exact tree already passed: ${tested}"
+
   js:
     name: JS lint, typecheck, unit tests, build
+    needs: [ gate ]
+    if: needs.gate.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +88,8 @@ jobs:
 
   php:
     name: PHP ${{ matrix.php }} lint, static analysis, unit tests
+    needs: [ gate ]
+    if: needs.gate.outputs.tested != 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -281,3 +335,18 @@ jobs:
           npx wp-env run cli bash -c 'if [ -f wp-content/debug.log ]; then cat wp-content/debug.log; ! grep -qiE "webhook.?craft|PHP Fatal" wp-content/debug.log; fi'
       - if: always()
         run: npx wp-env stop || true
+
+  tested-tree:
+    # Decision D44: records the git tree a fully successful pull request run tested, for job gate.
+    name: Record the tested tree
+    if: github.event_name == 'pull_request'
+    needs: [ js, php, integration, activation ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: git rev-parse 'HEAD^{tree}' | tee tree.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-tree
+          path: tree.txt
+          retention-days: 30

@@ -37,6 +37,7 @@ Tests never perform network calls and never use real customer data, credentials 
 - **Pure core (PHPUnit `unit`):** domain value objects, registries, definitions, the boundary rule (no platform calls in `src/Domain`), and consistency between the schema, its limits and the fixtures.
 - **Shared contract (Jest + Ajv):** `schema/flow-definition.v1.schema.json` against the canonical flow and negative cases.
 - **WordPress activation (CI `activation` job, wp-env):** WordPress 6.6/PHP 8.1 without WooCommerce and with WooCommerce 9.0, plus latest/PHP 8.3 with the latest WooCommerce. Each run covers activate, capability grant, deactivate/reactivate, an admin screen render, bundle scoping, and a debug.log check.
+- **When CI runs (decision D44):** every pull request and push to `main`, except changes that touch only `docs/**`, `.ai/**` or Markdown files. A newer commit cancels the older run on the same branch. A push to `main` whose exact git tree already passed in its pull request run (recorded by the `tested-tree` job) skips the suite; any other push to `main` runs it in full.
 - **Planned:** Playwright admin E2E with `@wordpress/e2e-test-utils-playwright` (Phase 3).
 
 ## Release packaging
