@@ -4,6 +4,7 @@ import { parseFlowSummary } from '../src/api/flows';
 import {
 	FlowsList,
 	activityLabel,
+	normalizeView,
 	queryOf,
 	statusLabel,
 } from '../src/screens/FlowsList';
@@ -61,6 +62,27 @@ describe( 'flows list', () => {
 			perPage: 20,
 			orderby: 'updated',
 		} );
+	} );
+
+	it( 'offers only the orders the server has: names A to Z, latest updated first', () => {
+		expect(
+			normalizeView( {
+				type: 'table',
+				sort: { field: 'name', direction: 'desc' },
+			} ).sort
+		).toEqual( { field: 'name', direction: 'asc' } );
+		expect(
+			normalizeView( {
+				type: 'table',
+				sort: { field: 'updated', direction: 'asc' },
+			} ).sort
+		).toEqual( { field: 'updated', direction: 'desc' } );
+		expect(
+			normalizeView( {
+				type: 'table',
+				sort: { field: 'trigger', direction: 'asc' },
+			} ).sort
+		).toEqual( { field: 'updated', direction: 'desc' } );
 	} );
 
 	it( 'labels state and recent deliveries', () => {

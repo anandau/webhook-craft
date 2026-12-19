@@ -1,13 +1,17 @@
+import { act } from 'react';
+
 import { ApiError } from '../src/api/client';
 import { getCatalog } from '../src/api/flows';
 import type { Catalog } from '../src/api/flows';
 import { issuesByTab, starterDefinition, tabOf } from '../src/editor/model';
 import { stringifyJson } from '../src/json/strict';
+import { useRoute } from '../src/router';
 import { FlowEditor } from '../src/screens/FlowEditor';
 import {
 	button,
 	catalog as rawCatalog,
 	click,
+	deferred,
 	fakeClient,
 	field,
 	flowSummary,
@@ -116,7 +120,87 @@ describe( 'flow editor', () => {
 		unmount();
 	} );
 
-	it( 'keeps JSON text that is not accepted out of the draft and blocks saving', async () => {
+	it( 'blocks saving and publishing while a field holds text that is not accepted', async () => {
+		// A saved draft with no issues, so Publish starts enabled.
+		const client = fakeClient( { 'GET flows/7': detail() } );
+		const { container, unmount } = await render(
+			<FlowEditor
+				client={ client }
+				catalog={ await catalogFixture() }
+				capabilities={ capabilities }
+				id={ 7 }
+			/>
+		);
+		await flush();
+		expect( button( container, 'Publish' )?.disabled ).toBe( false );
+
+		await click( button( container, 'Payload' ) );
+		const payload = container.querySelector( 'textarea' );
+		await type( payload, '{"kind":"literal","value":12.50}' );
+		expect( container.textContent ).toContain(
+			'numbers must be whole numbers'
+		);
+		expect( container.textContent ).toContain(
+			'Fix the fields marked on the tabs with ! before saving or publishing.'
+		);
+		expect( container.textContent ).toContain( 'Unsaved changes' );
+		expect( button( container, 'Payload !' ) ).not.toBeNull();
+		expect( button( container, 'Save draft' )?.disabled ).toBe( true );
+		expect( button( container, 'Publish' )?.disabled ).toBe( true );
+
+		// Back to the saved value: nothing to save, and Publish is allowed again.
+		await type(
+			payload,
+			'{"kind":"literal","value":{"b":1,"10":"x","2":{}}}'
+		);
+		expect( container.textContent ).not.toContain( 'Unsaved changes' );
+		expect( button( container, 'Publish' )?.disabled ).toBe( false );
+
+		await type( payload, '{"kind":"literal","value":"12.50"}' );
+		expect( button( container, 'Save draft' )?.disabled ).toBe( false );
+		expect( button( container, 'Publish' )?.disabled ).toBe( true );
+		expect( client.sent.map( ( sent ) => sent.method ) ).toEqual( [
+			'GET',
+		] );
+		unmount();
+	} );
+
+	it( 'saves null conditions, which send for every event', async () => {
+		const withConditions = DEFINITION.replace(
+			'"conditions":null',
+			'"conditions":{"kind":"group","match":"all","rules":[]}'
+		);
+		const client = fakeClient( {
+			'GET flows/7': detail( { definition: withConditions } ),
+			'PATCH flows/7': {
+				...flowSummary( { lock_version: 4 } ),
+				issues: [],
+			},
+		} );
+		const { container, unmount } = await render(
+			<FlowEditor
+				client={ client }
+				catalog={ await catalogFixture() }
+				capabilities={ capabilities }
+				id={ 7 }
+			/>
+		);
+		await flush();
+
+		await click( button( container, 'Conditions' ) );
+		await type( container.querySelector( 'textarea' ), 'null' );
+		expect( button( container, 'Save draft' )?.disabled ).toBe( false );
+		await click( button( container, 'Save draft' ) );
+
+		const patch = client.sent.find( ( sent ) => sent.method === 'PATCH' );
+		expect( patch?.body ).toEqual( {
+			lock_version: 3,
+			definition: DEFINITION,
+		} );
+		unmount();
+	} );
+
+	it( 'keeps text that is not accepted when switching tabs', async () => {
 		const client = fakeClient( { 'GET flows/7': detail() } );
 		const { container, unmount } = await render(
 			<FlowEditor
@@ -129,19 +213,183 @@ describe( 'flow editor', () => {
 		await flush();
 
 		await click( button( container, 'Payload' ) );
-		const payload = container.querySelector( 'textarea' );
-		await type( payload, '{"kind":"literal","value":12.50}' );
-		expect( container.textContent ).toContain(
-			'numbers must be whole numbers'
+		await type( container.querySelector( 'textarea' ), '{"kind":' );
+		await click( button( container, 'Destination' ) );
+		await type( field( container, 'Timeout (seconds)' ), '1.5' );
+		expect( container.textContent ).toContain( 'Enter a whole number.' );
+
+		await click( button( container, 'Delivery' ) );
+		await click( button( container, 'Payload !' ) );
+		expect( container.querySelector( 'textarea' )?.value ).toBe(
+			'{"kind":'
 		);
-		expect( container.textContent ).toContain(
-			'Fix the JSON marked below before saving.'
+		expect( container.textContent ).toContain( 'Invalid JSON' );
+
+		await click( button( container, 'Destination !' ) );
+		expect( field( container, 'Timeout (seconds)' )?.value ).toBe( '1.5' );
+		expect( container.textContent ).toContain( 'Enter a whole number.' );
+		expect( button( container, 'Save draft' )?.disabled ).toBe( true );
+		unmount();
+	} );
+
+	async function destination() {
+		const client = fakeClient( { 'GET flows/7': detail() } );
+		const rendered = await render(
+			<FlowEditor
+				client={ client }
+				catalog={ await catalogFixture() }
+				capabilities={ capabilities }
+				id={ 7 }
+			/>
 		);
+		await flush();
+		await click( button( rendered.container, 'Destination' ) );
+		return rendered;
+	}
+
+	it( 'keeps saving blocked by an invalid query after the timeout is fixed', async () => {
+		const { container, unmount } = await destination();
+		await type( field( container, 'Query (JSON)' ), '{}' );
+		expect( container.textContent ).toContain( 'The query must be a list' );
+		await type( field( container, 'Timeout (seconds)' ), '20' );
 		expect( button( container, 'Save draft' )?.disabled ).toBe( true );
 
-		await type( payload, '{"kind":"literal","value":"12.50"}' );
+		await type( field( container, 'Query (JSON)' ), '[]' );
 		expect( button( container, 'Save draft' )?.disabled ).toBe( false );
 		unmount();
+	} );
+
+	it( 'keeps saving blocked by an invalid timeout after the query is fixed', async () => {
+		const { container, unmount } = await destination();
+		await type( field( container, 'Timeout (seconds)' ), '1.5' );
+		await type( field( container, 'Query (JSON)' ), '[ ]' );
+		expect( button( container, 'Save draft' )?.disabled ).toBe( true );
+
+		await type( field( container, 'Timeout (seconds)' ), '20' );
+		expect( button( container, 'Save draft' )?.disabled ).toBe( false );
+		unmount();
+	} );
+
+	it( 'keeps a typed name across enable and across a pending save', async () => {
+		const published = {
+			active_revision: {
+				id: 1,
+				revision_no: 1,
+				trigger_id: 'wp.post.published',
+			},
+		};
+		const held = deferred< unknown >();
+		const client = fakeClient( {
+			'GET flows/7': detail( published ),
+			'POST flows/7/enable': flowSummary( {
+				...published,
+				enabled: true,
+				lock_version: 4,
+			} ),
+			'PATCH flows/7': () => held.promise,
+		} );
+		const { container, unmount } = await render(
+			<FlowEditor
+				client={ client }
+				catalog={ await catalogFixture() }
+				capabilities={ capabilities }
+				id={ 7 }
+			/>
+		);
+		await flush();
+
+		await type( field( container, 'Flow name' ), 'Renamed' );
+		await click( button( container, 'Enable' ) );
+		expect( container.textContent ).toContain( 'Enabled. The flow sends' );
+		expect( field( container, 'Flow name' )?.value ).toBe( 'Renamed' );
+		expect( container.textContent ).toContain( 'Unsaved changes' );
+
+		await click( button( container, 'Save draft' ) );
+		expect( client.sent[ client.sent.length - 1 ]?.body ).toEqual( {
+			lock_version: 4,
+			name: 'Renamed',
+		} );
+		await type( field( container, 'Flow name' ), 'Renamed again' );
+		held.resolve( {
+			...flowSummary( {
+				...published,
+				name: 'Renamed',
+				enabled: true,
+				lock_version: 5,
+			} ),
+			issues: [],
+		} );
+		await flush();
+
+		expect( field( container, 'Flow name' )?.value ).toBe(
+			'Renamed again'
+		);
+		expect( container.textContent ).toContain( 'Unsaved changes' );
+		await type( field( container, 'Flow name' ), 'Renamed' );
+		expect( container.textContent ).not.toContain( 'Unsaved changes' );
+		unmount();
+	} );
+
+	it( 'asks before leaving with unsaved changes, by link or by the back button', async () => {
+		window.history.replaceState(
+			null,
+			'',
+			'/wp-admin/admin.php?page=webhook-craft&view=flow&flow=7'
+		);
+		const loaded = await catalogFixture();
+		const client = fakeClient( { 'GET flows/7': detail() } );
+		function Shell() {
+			const route = useRoute();
+			return route.view === 'flow' ? (
+				<FlowEditor
+					client={ client }
+					catalog={ loaded }
+					capabilities={ capabilities }
+					id={ route.id }
+				/>
+			) : (
+				<p>{ 'Flows list' }</p>
+			);
+		}
+		const { container, unmount } = await render( <Shell /> );
+		await flush();
+
+		await click( button( container, 'Payload' ) );
+		await type( container.querySelector( 'textarea' ), '{"kind":' );
+
+		// A link inside the app.
+		await click( button( container, '← All flows' ) );
+		expect( document.body.textContent ).toContain(
+			'Leave with unsaved changes?'
+		);
+		expect( window.location.search ).toBe(
+			'?page=webhook-craft&view=flow&flow=7'
+		);
+		await click( button( document.body, 'Stay' ) );
+		expect( document.body.textContent ).not.toContain(
+			'Leave with unsaved changes?'
+		);
+		expect( container.querySelector( 'textarea' )?.value ).toBe(
+			'{"kind":'
+		);
+
+		// The browser's back button: the address is put back while the user decides.
+		window.history.pushState( null, '', '?page=webhook-craft' );
+		await act( async () => {
+			window.dispatchEvent( new PopStateEvent( 'popstate' ) );
+		} );
+		expect( document.body.textContent ).toContain(
+			'Leave with unsaved changes?'
+		);
+		expect( window.location.search ).toBe(
+			'?page=webhook-craft&view=flow&flow=7'
+		);
+
+		await click( button( document.body, 'Discard changes' ) );
+		expect( window.location.search ).toBe( '?page=webhook-craft' );
+		expect( container.textContent ).toBe( 'Flows list' );
+		unmount();
+		window.history.replaceState( null, '', '/' );
 	} );
 
 	it( 'shows the server’s issues on their tabs and a conflict as a reload hint', async () => {

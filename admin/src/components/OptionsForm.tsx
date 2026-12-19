@@ -16,6 +16,7 @@ import type { OptionsSchema } from '../api/flows';
 import { JsonObject } from '../json/strict';
 import type { JsonValue } from '../json/strict';
 import { JsonTextField } from './JsonTextField';
+import { WholeNumberField } from './WholeNumberField';
 
 type Schema = Record< string, unknown >;
 
@@ -53,7 +54,7 @@ function supported( property: Schema ): boolean {
 interface Props {
 	optionsSchema: OptionsSchema;
 	value: JsonObject;
-	onChange: ( value: JsonObject | null ) => void;
+	onChange: ( value: JsonObject ) => void;
 }
 
 /**
@@ -78,12 +79,23 @@ export function OptionsForm( { optionsSchema, value, onChange }: Props ) {
 	if ( ! properties.every( ( [ , property ] ) => supported( property ) ) ) {
 		return (
 			<JsonTextField
+				draftKey="trigger/options"
 				label={ __( 'Trigger options (JSON)', 'webhook-craft' ) }
 				value={ value }
 				rows={ 8 }
-				onChange={ ( next ) =>
-					onChange( next instanceof JsonObject ? next : null )
+				accept={ ( next ) =>
+					next instanceof JsonObject
+						? null
+						: __(
+								'The options must be an object, such as {}.',
+								'webhook-craft'
+							)
 				}
+				onChange={ ( next ) => {
+					if ( next instanceof JsonObject ) {
+						onChange( next );
+					}
+				} }
 			/>
 		);
 	}
@@ -150,28 +162,18 @@ export function OptionsForm( { optionsSchema, value, onChange }: Props ) {
 						);
 					case 'integer':
 						return (
-							<TextControl
+							<WholeNumberField
 								key={ name }
-								__next40pxDefaultSize
-								__nextHasNoMarginBottom
-								type="number"
+								draftKey={ `trigger/options/${ name }` }
 								label={ label }
 								help={ help }
+								optional
 								value={
-									typeof current === 'number'
-										? String( current )
-										: ''
+									typeof current === 'number' ? current : null
 								}
-								onChange={ ( next: string ) => {
-									const parsed = Number( next );
-									set(
-										name,
-										next === '' ||
-											! Number.isSafeInteger( parsed )
-											? undefined
-											: parsed
-									);
-								} }
+								onChange={ ( next ) =>
+									set( name, next ?? undefined )
+								}
 							/>
 						);
 					case 'array':

@@ -3,6 +3,7 @@
  */
 import {
 	Button,
+	Modal,
 	Notice,
 	Spinner,
 	TabPanel,
@@ -24,7 +25,14 @@ import { JsonTextField } from '../components/JsonTextField';
 import { JsonObject, stringifyJson } from '../json/strict';
 import type { JsonValue } from '../json/strict';
 import { failureMessage } from '../messages';
-import { navigate } from '../router';
+import { navigate, useLeaveGuard } from '../router';
+import {
+	DraftsContext,
+	invalidKeys,
+	withDraft,
+	withoutDrafts,
+} from '../editor/drafts';
+import type { Draft, Drafts } from '../editor/drafts';
 import { DeliveryTab, DestinationTab, TriggerTab } from '../editor/tabs';
 import {
 	issuesByTab,
@@ -47,6 +55,7 @@ interface Loaded {
 	root: JsonObject | null;
 	/** Compact text of the definition last read or saved, to tell whether there are changes. */
 	saved: string;
+	/** The name as typed; `flow.name` is the stored name. */
 	name: string;
 }
 
@@ -72,8 +81,8 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 	const [ error, setError ] = useState< string | null >( null );
 	const [ notice, setNotice ] = useState< string | null >( null );
 	const [ busy, setBusy ] = useState< string | null >( null );
-	const [ invalid, setInvalid ] = useState< ReadonlySet< TabName > >(
-		new Set()
+	const [ drafts, setDrafts ] = useState< ReadonlyMap< string, Draft > >(
+		new Map()
 	);
 	const [ previewing, setPreviewing ] = useState( false );
 	const [ generation, setGeneration ] = useState( 0 );
@@ -84,7 +93,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 			( flow ) => {
 				if ( current ) {
 					setState( load( flow, catalog ) );
-					setInvalid( new Set() );
+					setDrafts( new Map() );
 					setGeneration( ( value ) => value + 1 );
 				}
 			},
@@ -110,10 +119,22 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 	const dirty =
 		state !== null &&
 		( text !== state.saved || state.name !== state.flow.name );
-	const blocked = invalid.size > 0;
+	const invalidTabs = useMemo(
+		() =>
+			new Set(
+				invalidKeys( drafts ).map(
+					( key ) => key.split( '/' )[ 0 ] as TabName
+				)
+			),
+		[ drafts ]
+	);
+	const blocked = invalidTabs.size > 0;
+	// Text that is not accepted is an unsaved change too: it is on screen but in no definition.
+	const unsaved = dirty || blocked;
+	const guard = useLeaveGuard( unsaved );
 
 	useEffect( () => {
-		if ( ! dirty ) {
+		if ( ! unsaved ) {
 			return undefined;
 		}
 
@@ -122,7 +143,18 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 		};
 		window.addEventListener( 'beforeunload', warn );
 		return () => window.removeEventListener( 'beforeunload', warn );
-	}, [ dirty ] );
+	}, [ unsaved ] );
+
+	const draftsApi = useMemo< Drafts >(
+		() => ( {
+			get: ( key ) => drafts.get( key ),
+			set: ( key, draft ) =>
+				setDrafts( ( previous ) => withDraft( previous, key, draft ) ),
+			clear: ( prefix ) =>
+				setDrafts( ( previous ) => withoutDrafts( previous, prefix ) ),
+		} ),
+		[ drafts ]
+	);
 
 	const update = useCallback( ( root: JsonObject ) => {
 		setState( ( previous ) =>
@@ -130,41 +162,16 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 		);
 	}, [] );
 
-	const flag = useCallback( ( tab: TabName, bad: boolean ) => {
-		setInvalid( ( previous ) => {
-			if ( previous.has( tab ) === bad ) {
-				return previous;
-			}
-			const next = new Set( previous );
-			if ( bad ) {
-				next.add( tab );
-			} else {
-				next.delete( tab );
-			}
-			return next;
-		} );
-	}, [] );
-
 	/**
-	 * Sets one top-level part from its JSON text field, or flags it while the text is not
-	 * accepted.
+	 * Sets one top-level part from its JSON text field; null is a value like any other.
 	 */
-	const setPart = useCallback(
-		( tab: TabName, value: JsonValue | null ) => {
-			flag( tab, value === null );
-			if ( value !== null ) {
-				setState( ( previous ) =>
-					previous === null || previous.root === null
-						? previous
-						: {
-								...previous,
-								root: previous.root.with( tab, value ),
-							}
-				);
-			}
-		},
-		[ flag ]
-	);
+	const setPart = useCallback( ( tab: TabName, value: JsonValue ) => {
+		setState( ( previous ) =>
+			previous === null || previous.root === null
+				? previous
+				: { ...previous, root: previous.root.with( tab, value ) }
+		);
+	}, [] );
 
 	const applySummary = (
 		summary: FlowSummary,
@@ -185,8 +192,8 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 									? previous.flow.definitionSource
 									: 'draft',
 						},
+						// The typed name stays: a later edit, or a rename not yet saved, is kept.
 						saved: saved ?? previous.saved,
-						name: summary.name,
 					}
 		);
 	};
@@ -299,7 +306,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 			);
 		} );
 
-	const canPublish = flow.hasDraft && ! dirty && flow.issues.length === 0;
+	const canPublish = flow.hasDraft && ! unsaved && flow.issues.length === 0;
 
 	return (
 		<div
@@ -321,7 +328,9 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 					value={ state.name }
 					maxLength={ 191 }
 					onChange={ ( name: string ) =>
-						setState( { ...state, name } )
+						setState( ( previous ) =>
+							previous === null ? previous : { ...previous, name }
+						)
 					}
 				/>
 				<ul className="webhook-craft-flow-state">
@@ -345,7 +354,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 					{ flow.hasDraft && (
 						<li>{ __( 'Draft saved', 'webhook-craft' ) }</li>
 					) }
-					{ dirty && (
+					{ unsaved && (
 						<li>{ __( 'Unsaved changes', 'webhook-craft' ) }</li>
 					) }
 				</ul>
@@ -412,7 +421,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 			{ blocked && (
 				<Notice status="warning" isDismissible={ false }>
 					{ __(
-						'Fix the JSON marked below before saving.',
+						'Fix the fields marked on the tabs with ! before saving or publishing.',
 						'webhook-craft'
 					) }
 				</Notice>
@@ -428,131 +437,171 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 							) }
 						</Notice>
 					) : (
-						<TabPanel
-							key={ generation }
-							className="webhook-craft-tabs"
-							tabs={ [
-								{
-									name: 'trigger',
-									title: tabTitle(
-										__( 'Trigger', 'webhook-craft' ),
-										grouped.trigger.length
-									),
-								},
-								{
-									name: 'conditions',
-									title: tabTitle(
-										__( 'Conditions', 'webhook-craft' ),
-										grouped.conditions.length
-									),
-								},
-								{
-									name: 'payload',
-									title: tabTitle(
-										__( 'Payload', 'webhook-craft' ),
-										grouped.payload.length
-									),
-								},
-								{
-									name: 'destination',
-									title: tabTitle(
-										__( 'Destination', 'webhook-craft' ),
-										grouped.destination.length
-									),
-								},
-								{
-									name: 'delivery',
-									title: tabTitle(
-										__( 'Delivery', 'webhook-craft' ),
-										grouped.delivery.length
-									),
-								},
-							] }
-						>
-							{ ( tab ) => {
-								const name = tab.name as TabName;
-								return (
-									<div className="webhook-craft-tab">
-										<IssueList issues={ grouped[ name ] } />
-										{ name === 'trigger' && (
-											<TriggerTab
-												root={ root }
-												catalog={ catalog }
-												onChange={ update }
-												onInvalid={ ( bad ) =>
-													flag( 'trigger', bad )
-												}
+						<DraftsContext.Provider value={ draftsApi }>
+							<TabPanel
+								key={ generation }
+								className="webhook-craft-tabs"
+								tabs={ [
+									{
+										name: 'trigger',
+										title: tabTitle(
+											__( 'Trigger', 'webhook-craft' ),
+											grouped.trigger.length,
+											invalidTabs.has( 'trigger' )
+										),
+									},
+									{
+										name: 'conditions',
+										title: tabTitle(
+											__( 'Conditions', 'webhook-craft' ),
+											grouped.conditions.length,
+											invalidTabs.has( 'conditions' )
+										),
+									},
+									{
+										name: 'payload',
+										title: tabTitle(
+											__( 'Payload', 'webhook-craft' ),
+											grouped.payload.length,
+											invalidTabs.has( 'payload' )
+										),
+									},
+									{
+										name: 'destination',
+										title: tabTitle(
+											__(
+												'Destination',
+												'webhook-craft'
+											),
+											grouped.destination.length,
+											invalidTabs.has( 'destination' )
+										),
+									},
+									{
+										name: 'delivery',
+										title: tabTitle(
+											__( 'Delivery', 'webhook-craft' ),
+											grouped.delivery.length,
+											invalidTabs.has( 'delivery' )
+										),
+									},
+								] }
+							>
+								{ ( tab ) => {
+									const name = tab.name as TabName;
+									return (
+										<div className="webhook-craft-tab">
+											<IssueList
+												issues={ grouped[ name ] }
 											/>
-										) }
-										{ name === 'conditions' && (
-											<JsonTextField
-												label={ __(
-													'Conditions (JSON)',
-													'webhook-craft'
-												) }
-												help={ __(
-													'null sends for every event; a condition group limits which events send. A visual builder follows in a later update.',
-													'webhook-craft'
-												) }
-												value={
-													root.get( 'conditions' ) ??
-													null
-												}
-												onChange={ ( value ) =>
-													setPart(
-														'conditions',
-														value
-													)
-												}
-											/>
-										) }
-										{ name === 'payload' && (
-											<JsonTextField
-												label={ __(
-													'Payload (JSON)',
-													'webhook-craft'
-												) }
-												help={ __(
-													'The payload tree the flow builds. Use Preview to see the JSON it produces. A visual builder follows in a later update.',
-													'webhook-craft'
-												) }
-												value={
-													root.get( 'payload' ) ??
-													null
-												}
-												rows={ 24 }
-												onChange={ ( value ) =>
-													setPart( 'payload', value )
-												}
-											/>
-										) }
-										{ name === 'destination' && (
-											<DestinationTab
-												root={ root }
-												catalog={ catalog }
-												client={ client }
-												canListCredentials={
-													capabilities.manageCredentials
-												}
-												onChange={ update }
-												onInvalid={ ( bad ) =>
-													flag( 'destination', bad )
-												}
-											/>
-										) }
-										{ name === 'delivery' && (
-											<DeliveryTab
-												root={ root }
-												catalog={ catalog }
-												onChange={ update }
-											/>
-										) }
-									</div>
-								);
-							} }
-						</TabPanel>
+											{ name === 'trigger' && (
+												<TriggerTab
+													root={ root }
+													catalog={ catalog }
+													onChange={ update }
+												/>
+											) }
+											{ name === 'conditions' && (
+												<JsonTextField
+													draftKey="conditions"
+													label={ __(
+														'Conditions (JSON)',
+														'webhook-craft'
+													) }
+													help={ __(
+														'null sends for every event; a condition group limits which events send. A visual builder follows in a later update.',
+														'webhook-craft'
+													) }
+													value={
+														root.get(
+															'conditions'
+														) ?? null
+													}
+													onChange={ ( value ) =>
+														setPart(
+															'conditions',
+															value
+														)
+													}
+												/>
+											) }
+											{ name === 'payload' && (
+												<JsonTextField
+													draftKey="payload"
+													label={ __(
+														'Payload (JSON)',
+														'webhook-craft'
+													) }
+													help={ __(
+														'The payload tree the flow builds. Use Preview to see the JSON it produces. A visual builder follows in a later update.',
+														'webhook-craft'
+													) }
+													value={
+														root.get( 'payload' ) ??
+														null
+													}
+													rows={ 24 }
+													onChange={ ( value ) =>
+														setPart(
+															'payload',
+															value
+														)
+													}
+												/>
+											) }
+											{ name === 'destination' && (
+												<DestinationTab
+													root={ root }
+													catalog={ catalog }
+													client={ client }
+													canListCredentials={
+														capabilities.manageCredentials
+													}
+													onChange={ update }
+												/>
+											) }
+											{ name === 'delivery' && (
+												<DeliveryTab
+													root={ root }
+													catalog={ catalog }
+													onChange={ update }
+												/>
+											) }
+										</div>
+									);
+								} }
+							</TabPanel>
+						</DraftsContext.Provider>
 					) }
 				</div>
+				{ guard.pending !== null && (
+					<Modal
+						title={ __(
+							'Leave with unsaved changes?',
+							'webhook-craft'
+						) }
+						onRequestClose={ guard.stay }
+					>
+						<p>
+							{ __(
+								'This flow has changes that are not saved. Leaving discards them.',
+								'webhook-craft'
+							) }
+						</p>
+						<div className="webhook-craft-modal-actions">
+							<Button variant="primary" onClick={ guard.stay }>
+								{ __( 'Stay', 'webhook-craft' ) }
+							</Button>
+							<Button
+								variant="secondary"
+								isDestructive
+								onClick={ guard.leave }
+							>
+								{ __( 'Discard changes', 'webhook-craft' ) }
+							</Button>
+						</div>
+					</Modal>
+				) }
 				{ previewing && (
 					<PreviewPanel
 						client={ client }
@@ -562,9 +611,8 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 								? ( flow.activeRevision?.triggerId ?? '' )
 								: textOf( root )
 						}
-						unsaved={
-							dirty && root !== null && ! blocked ? text : null
-						}
+						unsaved={ dirty && root !== null ? text : null }
+						blocked={ blocked }
 						onClose={ () => setPreviewing( false ) }
 					/>
 				) }
@@ -579,13 +627,20 @@ function textOf( root: JsonObject ): string {
 	return typeof id === 'string' ? id : '';
 }
 
-function tabTitle( title: string, issues: number ): string {
+function tabTitle( title: string, issues: number, invalid: boolean ): string {
+	const named = invalid
+		? sprintf(
+				/* translators: %s: tab name, marked as holding text that is not accepted. */
+				__( '%s !', 'webhook-craft' ),
+				title
+			)
+		: title;
 	return issues === 0
-		? title
+		? named
 		: sprintf(
 				/* translators: 1: tab name, 2: number of issues. */
 				__( '%1$s (%2$d)', 'webhook-craft' ),
-				title,
+				named,
 				issues
 			);
 }

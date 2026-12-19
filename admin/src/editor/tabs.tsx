@@ -23,6 +23,8 @@ import { listCredentials } from '../api/flows';
 import type { Catalog, CredentialOption } from '../api/flows';
 import { JsonTextField } from '../components/JsonTextField';
 import { OptionsForm } from '../components/OptionsForm';
+import { WholeNumberField } from '../components/WholeNumberField';
+import { useDrafts } from './drafts';
 import { JsonObject, setIn } from '../json/strict';
 import { failureMessage } from '../messages';
 import { array, headerValues, headers, integer, object, text } from './model';
@@ -34,26 +36,8 @@ interface TabProps {
 	onChange: ( root: JsonObject ) => void;
 }
 
-/**
- * A whole number typed into a field, or null while it is not one.
- *
- * @param value Typed text.
- */
-function whole( value: string ): number | null {
-	if ( ! /^-?[0-9]+$/.test( value.trim() ) ) {
-		return null;
-	}
-
-	const parsed = Number( value.trim() );
-	return Number.isSafeInteger( parsed ) ? parsed : null;
-}
-
-export function TriggerTab( {
-	root,
-	catalog,
-	onChange,
-	onInvalid,
-}: TabProps & { onInvalid: ( bad: boolean ) => void } ) {
+export function TriggerTab( { root, catalog, onChange }: TabProps ) {
+	const drafts = useDrafts();
 	const id = text( root, '/trigger/id' );
 	const trigger = catalog.triggers.find( ( entry ) => entry.id === id );
 
@@ -75,7 +59,7 @@ export function TriggerTab( {
 				] }
 				onChange={ ( next: string ) => {
 					// Options belong to a trigger; another trigger starts with its defaults.
-					onInvalid( false );
+					drafts?.clear( 'trigger/options' );
 					onChange(
 						setIn(
 							setIn( root, [ 'trigger', 'id' ], next ),
@@ -98,18 +82,11 @@ export function TriggerTab( {
 					<OptionsForm
 						optionsSchema={ trigger.optionsSchema }
 						value={ object( root, '/trigger/options' ) }
-						onChange={ ( options ) => {
-							onInvalid( options === null );
-							if ( options !== null ) {
-								onChange(
-									setIn(
-										root,
-										[ 'trigger', 'options' ],
-										options
-									)
-								);
-							}
-						} }
+						onChange={ ( options ) =>
+							onChange(
+								setIn( root, [ 'trigger', 'options' ], options )
+							)
+						}
 					/>
 				</>
 			) }
@@ -127,15 +104,10 @@ export function DestinationTab( {
 	client,
 	canListCredentials,
 	onChange,
-	onInvalid,
 }: TabProps & {
 	client: Client;
 	canListCredentials: boolean;
-	onInvalid: ( bad: boolean ) => void;
 } ) {
-	const [ timeout, setTimeoutText ] = useState( () =>
-		String( integer( root, '/destination/timeout_seconds' ) ?? '' )
-	);
 	const set = (
 		member: string,
 		value: Parameters< JsonObject[ 'with' ] >[ 1 ]
@@ -188,18 +160,13 @@ export function DestinationTab( {
 					} ) ) }
 					onChange={ ( next: string ) => set( 'body_format', next ) }
 				/>
-				<TextControl
-					__next40pxDefaultSize
-					__nextHasNoMarginBottom
-					type="number"
+				<WholeNumberField
+					draftKey="destination/timeout_seconds"
 					label={ __( 'Timeout (seconds)', 'webhook-craft' ) }
 					min={ limits.min_timeout }
 					max={ limits.max_timeout }
-					value={ timeout }
-					onChange={ ( next: string ) => {
-						setTimeoutText( next );
-						const value = whole( next );
-						onInvalid( value === null );
+					value={ integer( root, '/destination/timeout_seconds' ) }
+					onChange={ ( value ) => {
 						if ( value !== null ) {
 							set( 'timeout_seconds', value );
 						}
@@ -317,6 +284,7 @@ export function DestinationTab( {
 
 			<h3>{ __( 'Query parameters', 'webhook-craft' ) }</h3>
 			<JsonTextField
+				draftKey="destination/query"
 				label={ __( 'Query (JSON)', 'webhook-craft' ) }
 				help={ __(
 					'A list of { "key": …, "value": node } entries, where each value is a literal or field node.',
@@ -324,12 +292,15 @@ export function DestinationTab( {
 				) }
 				value={ array( root, '/destination/query' ) }
 				rows={ 6 }
-				onChange={ ( value ) => {
-					onInvalid( ! Array.isArray( value ) );
-					if ( Array.isArray( value ) ) {
-						set( 'query', value );
-					}
-				} }
+				accept={ ( value ) =>
+					Array.isArray( value )
+						? null
+						: __(
+								'The query must be a list, such as [].',
+								'webhook-craft'
+							)
+				}
+				onChange={ ( value ) => set( 'query', value ) }
 			/>
 		</div>
 	);

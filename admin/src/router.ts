@@ -52,11 +52,34 @@ export function routeSearch( search: string, route: Route ): string {
 
 const CHANGE = 'webhook-craft-route';
 
-export function navigate( route: Route ): void {
+/**
+ * The query string of the route on screen, to return to when leaving is refused.
+ */
+let committed = typeof window === 'undefined' ? '' : window.location.search;
+
+/**
+ * Asked before the route changes; returns true to keep the current screen.
+ */
+let blocker: ( ( route: Route ) => boolean ) | null = null;
+
+/**
+ * Shows another screen. A screen with unsaved changes may hold the change back, unless
+ * `force` is set (after the user chose to discard them).
+ *
+ * @param route         Route.
+ * @param options       Options.
+ * @param options.force Whether to ignore a leave guard.
+ */
+export function navigate( route: Route, { force = false } = {} ): void {
+	if ( ! force && blocker !== null && blocker( route ) ) {
+		return;
+	}
+
 	const search = routeSearch( window.location.search, route );
 	if ( search !== window.location.search ) {
 		window.history.pushState( null, '', search );
 	}
+	committed = window.location.search;
 	window.dispatchEvent( new Event( CHANGE ) );
 }
 
@@ -66,14 +89,72 @@ export function useRoute(): Route {
 	);
 
 	useEffect( () => {
+		committed = window.location.search;
 		const update = () => setRoute( parseRoute( window.location.search ) );
-		window.addEventListener( 'popstate', update );
+		const back = () => {
+			const next = parseRoute( window.location.search );
+			if ( blocker !== null && blocker( next ) ) {
+				// The browser already moved; put the screen's address back while the user decides.
+				window.history.pushState(
+					null,
+					'',
+					window.location.pathname + committed
+				);
+				return;
+			}
+			committed = window.location.search;
+			update();
+		};
+		window.addEventListener( 'popstate', back );
 		window.addEventListener( CHANGE, update );
 		return () => {
-			window.removeEventListener( 'popstate', update );
+			window.removeEventListener( 'popstate', back );
 			window.removeEventListener( CHANGE, update );
 		};
 	}, [] );
 
 	return route;
+}
+
+/**
+ * Holds back leaving the screen, by the app's links or the browser's back and forward
+ * buttons, while `active`. The route asked for waits in `pending` until the user stays or
+ * leaves.
+ *
+ * @param active Whether there are unsaved changes.
+ */
+export function useLeaveGuard( active: boolean ): {
+	pending: Route | null;
+	stay: () => void;
+	leave: () => void;
+} {
+	const [ pending, setPending ] = useState< Route | null >( null );
+
+	useEffect( () => {
+		if ( ! active ) {
+			return undefined;
+		}
+
+		const block = ( route: Route ) => {
+			setPending( route );
+			return true;
+		};
+		blocker = block;
+		return () => {
+			if ( blocker === block ) {
+				blocker = null;
+			}
+		};
+	}, [ active ] );
+
+	return {
+		pending,
+		stay: () => setPending( null ),
+		leave: () => {
+			setPending( null );
+			if ( pending !== null ) {
+				navigate( pending, { force: true } );
+			}
+		},
+	};
 }

@@ -133,14 +133,16 @@ export function fakeClient(
 			);
 		}
 		const value = answers[ key ];
-		const data =
+		const result =
 			typeof value === 'function'
 				? ( value as ( sent: Sent ) => unknown )( entry )
 				: value;
-		if ( data instanceof ApiError ) {
-			return Promise.reject( data );
-		}
-		return Promise.resolve( { data, headers: {} as Headers, status: 200 } );
+		// An answer may be a promise, to hold the response back until a test releases it.
+		return Promise.resolve( result ).then( ( data ) =>
+			data instanceof ApiError
+				? Promise.reject( data )
+				: { data, headers: {} as Headers, status: 200 }
+		);
 	};
 
 	return {
@@ -206,4 +208,18 @@ export function flowSummary(
 		deliveries: { recent_days: 7, counts: {}, last_at: null },
 		...overrides,
 	};
+}
+
+/**
+ * A promise and its resolver, to hold a response back.
+ */
+export function deferred< T >(): {
+	promise: Promise< T >;
+	resolve: ( value: T ) => void;
+} {
+	let resolve: ( value: T ) => void = () => {};
+	const promise = new Promise< T >( ( done ) => {
+		resolve = done;
+	} );
+	return { promise, resolve };
 }

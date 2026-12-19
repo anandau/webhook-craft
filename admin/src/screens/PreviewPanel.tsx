@@ -21,6 +21,8 @@ interface Props {
 	triggerId: string;
 	/** Definition text with unsaved changes, or null to preview the stored flow. */
 	unsaved: string | null;
+	/** Whether a field holds text that is not accepted, so neither version is what is on screen. */
+	blocked?: boolean;
 	onClose: () => void;
 }
 
@@ -38,6 +40,7 @@ function sampleKey( sample: Sample ): string {
  * @param props.flow
  * @param props.triggerId
  * @param props.unsaved
+ * @param props.blocked
  * @param props.onClose
  */
 export function PreviewPanel( {
@@ -45,6 +48,7 @@ export function PreviewPanel( {
 	flow,
 	triggerId,
 	unsaved,
+	blocked = false,
 	onClose,
 }: Props ) {
 	const [ samples, setSamples ] = useState< Sample[] | null >( null );
@@ -150,11 +154,19 @@ export function PreviewPanel( {
 					onChange={ setChosen }
 				/>
 			) }
+			{ blocked && (
+				<Notice status="warning" isDismissible={ false }>
+					{ __(
+						'Fix the fields marked with ! to preview what is on screen.',
+						'webhook-craft'
+					) }
+				</Notice>
+			) }
 			<Button
 				variant="primary"
 				onClick={ () => void start() }
 				isBusy={ running }
-				disabled={ running || sample === undefined }
+				disabled={ running || blocked || sample === undefined }
 			>
 				{ __( 'Run preview', 'webhook-craft' ) }
 			</Button>

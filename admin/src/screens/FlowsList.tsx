@@ -95,6 +95,20 @@ function triggerLabel(
 }
 
 /**
+ * The view with its order set to one the server supports: names A to Z, or the most
+ * recently updated first. The server has no other direction, so the list never shows one.
+ *
+ * @param view View.
+ */
+export function normalizeView( view: View ): View {
+	const field = view.sort?.field === 'name' ? 'name' : 'updated';
+	return {
+		...view,
+		sort: { field, direction: field === 'name' ? 'asc' : 'desc' },
+	};
+}
+
+/**
  * The list query a DataViews view asks for: the server pages, searches, filters and sorts.
  *
  * @param view View.
@@ -393,7 +407,9 @@ export function FlowsList( { client, triggers }: Props ) {
 						data={ items }
 						fields={ fields }
 						view={ view }
-						onChangeView={ setView }
+						onChangeView={ ( next ) =>
+							setView( normalizeView( next ) )
+						}
 						actions={ actions }
 						isLoading={ loading }
 						getItemId={ ( item ) => String( item.id ) }
