@@ -100,13 +100,18 @@ final class AdminPageTest extends IntegrationTestCase {
 		self::assertFalse( $boot['capabilities']['viewSensitive'] );
 	}
 
-	public function test_the_menu_opens_for_flow_managers_and_settings_managers_only(): void {
+	public function test_the_menu_opens_for_users_with_a_screen_capability_only(): void {
 		foreach (
 			array(
 				array( 'administrator', array(), true ),
 				array( 'editor', array( Capabilities::MANAGE_FLOWS ), true ),
 				array( 'editor', array( Capabilities::MANAGE_SETTINGS ), true ),
-				array( 'editor', array( Capabilities::VIEW_LOGS ), false ),
+				array( 'editor', array( Capabilities::VIEW_LOGS ), true ),
+				array( 'editor', array( Capabilities::MANAGE_CREDENTIALS ), true ),
+				// Capabilities that act only from other screens do not open it on their own.
+				array( 'editor', array( Capabilities::REPLAY ), false ),
+				array( 'editor', array( Capabilities::SEND_TESTS ), false ),
+				array( 'editor', array( Capabilities::VIEW_SENSITIVE ), false ),
 				array( 'subscriber', array(), false ),
 			) as list( $role, $capabilities, $expected )
 		) {
@@ -114,7 +119,7 @@ final class AdminPageTest extends IntegrationTestCase {
 
 			// WordPress shows the menu entry, and opens the page, only to users with this capability.
 			$capability = AdminPage::menu_capability();
-			self::assertContains( $capability, array( Capabilities::MANAGE_FLOWS, Capabilities::MANAGE_SETTINGS ) );
+			self::assertContains( $capability, array( Capabilities::MANAGE_FLOWS, Capabilities::MANAGE_SETTINGS, Capabilities::VIEW_LOGS, Capabilities::MANAGE_CREDENTIALS ) );
 			self::assertSame( $expected, current_user_can( $capability ), $role . ' ' . implode( ',', $capabilities ) );
 		}
 	}

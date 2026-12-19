@@ -16,8 +16,9 @@ use WPVibes\WebhookCraft\Rest\Routes;
  * screen only (ARCHITECTURE.md §2.1, §5). Script dependencies and version come from the
  * generated assets/build/index.asset.php manifest.
  *
- * - The screen is open to a user with any of the plugin's screen capabilities; each REST
- *   route checks its own capability again, so the screen only decides what it offers.
+ * - The screen is open to a user with any of the plugin's screen capabilities (flows,
+ *   settings, delivery logs, credentials); each REST route checks its own capability again,
+ *   so the screen only decides which of its sections it offers.
  * - The boot data holds the REST root, the REST nonce (which is never an authorization on
  *   its own) and the user's plugin capabilities. The status snapshot is included only for
  *   users who manage settings.
@@ -32,7 +33,7 @@ final class AdminPage {
 	/**
 	 * Capabilities that open the screen, in the order the menu checks them.
 	 */
-	private const SCREEN_CAPABILITIES = array( Capabilities::MANAGE_FLOWS, Capabilities::MANAGE_SETTINGS );
+	private const SCREEN_CAPABILITIES = array( Capabilities::MANAGE_FLOWS, Capabilities::MANAGE_SETTINGS, Capabilities::VIEW_LOGS, Capabilities::MANAGE_CREDENTIALS );
 
 	/**
 	 * Hook suffix returned by add_menu_page(), or null before registration.

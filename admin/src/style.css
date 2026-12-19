@@ -220,3 +220,83 @@
 		flex-basis: 100%;
 	}
 }
+
+/* Preview results on the builder rows and in the preview panel (3D1). */
+#webhook-craft-admin-root .webhook-craft-preview-note {
+	margin: 4px 0;
+	padding: 4px 8px;
+	border-left: 3px solid #2271b1;
+	background: #f6f7f7;
+}
+
+#webhook-craft-admin-root .webhook-craft-preview-note p {
+	margin: 2px 0;
+}
+
+#webhook-craft-admin-root .webhook-craft-preview-failed {
+	font-weight: 600;
+	color: #b32d2e;
+}
+
+#webhook-craft-admin-root .webhook-craft-steps ol {
+	margin-left: 20px;
+}
+
+#webhook-craft-admin-root .webhook-craft-test-send {
+	margin-top: 16px;
+	padding-top: 8px;
+	border-top: 1px solid #dcdcde;
+}
+
+/* Operations screens: deliveries, credentials, sending and health (3D1). */
+#webhook-craft-admin-root .webhook-craft-facts th {
+	width: 30%;
+}
+
+#webhook-craft-admin-root .webhook-craft-facts {
+	margin-bottom: 16px;
+}
+
+#webhook-craft-admin-root .webhook-craft-attempts {
+	margin-left: 20px;
+}
+
+#webhook-craft-admin-root .webhook-craft-delivery-actions,
+#webhook-craft-admin-root .webhook-craft-sending-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 12px 0;
+}
+
+#webhook-craft-admin-root .webhook-craft-delivery-actions h2 {
+	flex-basis: 100%;
+}
+
+#webhook-craft-admin-root .webhook-craft-sending,
+#webhook-craft-admin-root .webhook-craft-health {
+	margin-bottom: 16px;
+}
+
+#webhook-craft-admin-root .webhook-craft-health .components-card__header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+
+#webhook-craft-admin-root .webhook-craft-credentials .components-base-control {
+	max-width: 240px;
+	margin-bottom: 12px;
+}
+
+.webhook-craft-form > .components-base-control,
+.webhook-craft-form > .components-notice {
+	margin-bottom: 12px;
+}
+
+@media (max-width: 600px) {
+	#webhook-craft-admin-root .webhook-craft-facts th {
+		width: auto;
+	}
+}

@@ -621,6 +621,10 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 
 		self::assertNull( $items[ $unpublished->id ]['destination_host'] );
 		self::assertEquals( new \stdClass(), $items[ $unpublished->id ]['deliveries']['counts'] );
+
+		// The detail names the published revision's host too, for the test send's confirmation.
+		self::assertSame( 'example.com', self::data( self::call( 'GET', '/flows/' . $flow_id ) )['destination_host'] );
+		self::assertNull( self::data( self::call( 'GET', '/flows/' . $unpublished->id ) )['destination_host'] );
 		self::assertNull( $items[ $unpublished->id ]['deliveries']['last_at'] );
 	}
 

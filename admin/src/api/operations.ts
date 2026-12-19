@@ -1,0 +1,252 @@
+/**
+ * Credentials, settings and health (ADR-0020). Secrets are write-only: they are sent to the
+ * server and never come back. Answers are parsed defensively.
+ */
+
+/**
+ * Internal dependencies
+ */
+import type { Client } from './client';
+import { bool, int, list, nint, nstr, obj, str } from './parse';
+
+export const CREDENTIAL_TYPES = [
+	'bearer',
+	'basic',
+	'api_key_header',
+] as const;
+
+export type CredentialType = ( typeof CREDENTIAL_TYPES )[ number ];
+
+/**
+ * The secret members a type takes, in the order the server expects (`CredentialRules`).
+ *
+ * @param type Type.
+ */
+export function secretMembers( type: CredentialType ): string[] {
+	switch ( type ) {
+		case 'basic':
+			return [ 'username', 'password' ];
+		case 'api_key_header':
+			return [ 'value' ];
+		default:
+			return [ 'token' ];
+	}
+}
+
+export interface Credential {
+	id: number;
+	uuid: string;
+	name: string;
+	type: string;
+	header: string | null;
+	active: boolean;
+	createdAt: string | null;
+	updatedAt: string | null;
+	revokedAt: string | null;
+	/** Enabled flows that use it; null when unknown. */
+	references: number | null;
+}
+
+export interface CredentialPage {
+	items: Credential[];
+	total: number;
+	totalPages: number;
+}
+
+export function parseCredential( raw: unknown ): Credential {
+	const data = obj( raw );
+	return {
+		id: int( data.id ),
+		uuid: str( data.uuid ),
+		name: str( data.name ),
+		type: str( data.type ),
+		header: nstr( data.header ),
+		active: bool( data.active ),
+		createdAt: nstr( data.created_at ),
+		updatedAt: nstr( data.updated_at ),
+		revokedAt: nstr( data.revoked_at ),
+		references: nint( data.references ),
+	};
+}
+
+export async function listCredentialPage(
+	client: Client,
+	status: 'active' | 'revoked' | 'all',
+	page: number,
+	perPage: number
+): Promise< CredentialPage > {
+	const { data } = await client.get( 'credentials', {
+		status,
+		page,
+		per_page: perPage,
+	} );
+	const answer = obj( data );
+	return {
+		items: list( answer.items ).map( parseCredential ),
+		total: int( answer.total ),
+		totalPages: int( answer.total_pages, 1 ),
+	};
+}
+
+export async function createCredential(
+	client: Client,
+	name: string,
+	type: CredentialType,
+	secret: Record< string, string >,
+	header?: string
+): Promise< Credential > {
+	const body: Record< string, unknown > = { name, type, secret };
+	if ( type === 'api_key_header' ) {
+		body.public_config = { header: header ?? '' };
+	}
+
+	return parseCredential(
+		( await client.send( 'POST', 'credentials', body ) ).data
+	);
+}
+
+export async function rotateCredential(
+	client: Client,
+	id: number,
+	secret: Record< string, string >
+): Promise< Credential > {
+	return parseCredential(
+		( await client.send( 'PATCH', `credentials/${ id }`, { secret } ) ).data
+	);
+}
+
+/**
+ * Revokes a credential for good. The answer counts the waiting deliveries it blocked; null
+ * when they could not be counted.
+ *
+ * @param client Client.
+ * @param id     Credential ID.
+ */
+export async function revokeCredential(
+	client: Client,
+	id: number
+): Promise< { credential: Credential; blocked: number | null } > {
+	const { data } = await client.send( 'DELETE', `credentials/${ id }` );
+	return {
+		credential: parseCredential( data ),
+		blocked: nint( obj( data ).blocked_deliveries ),
+	};
+}
+
+export interface Settings {
+	paused: boolean;
+	resumeRequired: boolean;
+	origin: { recorded: string | null; current: string; matches: boolean };
+	sendGate: string;
+	/** Deliveries waiting to be sent; null when it could not be read. */
+	waiting: number | null;
+}
+
+export function parseSettings( raw: unknown ): Settings {
+	const data = obj( raw );
+	const origin = obj( data.origin );
+	return {
+		paused: bool( data.paused ),
+		resumeRequired: bool( data.resume_required ),
+		origin: {
+			recorded: nstr( origin.recorded ),
+			current: str( origin.current ),
+			matches: bool( origin.matches ),
+		},
+		sendGate: str( data.send_gate, 'unknown' ),
+		waiting: nint( data.waiting ),
+	};
+}
+
+export async function getSettings( client: Client ): Promise< Settings > {
+	return parseSettings( ( await client.get( 'settings' ) ).data );
+}
+
+export interface SettingsChange {
+	paused?: boolean;
+	acknowledgeResume?: boolean;
+	recordOrigin?: boolean;
+	/** What happens to deliveries that waited while sending was held. */
+	waiting?: 'send' | 'cancel';
+}
+
+export async function updateSettings(
+	client: Client,
+	change: SettingsChange
+): Promise< Settings > {
+	const body: Record< string, unknown > = {};
+	if ( change.paused !== undefined ) {
+		body.paused = change.paused;
+	}
+	if ( change.acknowledgeResume === true ) {
+		body.acknowledge_resume = true;
+	}
+	if ( change.recordOrigin === true ) {
+		body.record_origin = true;
+	}
+	if ( change.waiting !== undefined ) {
+		body.waiting = change.waiting;
+	}
+
+	return parseSettings(
+		( await client.send( 'PATCH', 'settings', body ) ).data
+	);
+}
+
+export interface Health {
+	schema: string | null;
+	masterKey: { current: string; previous: string };
+	/** Records awaiting re-encryption; null when unknown or no key is ready. */
+	reencryption: number | null;
+	sendGate: string;
+	queue: { waiting: number | null; oldestWaitingAt: string | null };
+	scheduler: {
+		available: boolean;
+		watchdogScheduled: boolean | null;
+		wpCronDisabled: boolean;
+	};
+	dispatch: {
+		failures: number;
+		lastCode: string | null;
+		lastAt: string | null;
+	};
+	environment: string;
+}
+
+export function parseHealth( raw: unknown ): Health {
+	const data = obj( raw );
+	const key = obj( data.master_key );
+	const queue = obj( data.queue );
+	const scheduler = obj( data.scheduler );
+	const dispatch = obj( data.dispatch );
+	const watchdog = scheduler.watchdog_scheduled;
+
+	return {
+		schema: nstr( data.schema ),
+		masterKey: {
+			current: str( key.current, 'unknown' ),
+			previous: str( key.previous, 'unknown' ),
+		},
+		reencryption: nint( data.reencryption ),
+		sendGate: str( data.send_gate, 'unknown' ),
+		queue: {
+			waiting: nint( queue.waiting ),
+			oldestWaitingAt: nstr( queue.oldest_waiting_at ),
+		},
+		scheduler: {
+			available: bool( scheduler.available ),
+			watchdogScheduled: typeof watchdog === 'boolean' ? watchdog : null,
+			wpCronDisabled: bool( scheduler.wp_cron_disabled ),
+		},
+		dispatch: {
+			failures: int( dispatch.failures ),
+			lastCode: nstr( dispatch.last_code ),
+			lastAt: nstr( dispatch.last_at ),
+		},
+		environment: str( data.environment, 'unknown' ),
+	};
+}
+
+export async function getHealth( client: Client ): Promise< Health > {
+	return parseHealth( ( await client.get( 'health' ) ).data );
+}

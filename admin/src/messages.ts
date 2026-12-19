@@ -71,6 +71,107 @@ function known( code: string ): string | null {
 				'You may not use that record as a sample.',
 				'webhook-craft'
 			);
+		case 'webhook_craft_sample_excluded_by_trigger_options':
+			return __(
+				"That sample does not match the trigger's options.",
+				'webhook-craft'
+			);
+		case 'webhook_craft_conditions_not_matched':
+			return __(
+				'The sample does not pass the conditions, so a test would send nothing.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_delivery_not_found':
+			return __( 'This delivery no longer exists.', 'webhook-craft' );
+		case 'webhook_craft_delivery_in_flight':
+			return __(
+				'This delivery is being sent right now, so it cannot be cancelled.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_delivery_not_waiting':
+			return __(
+				'This delivery is no longer waiting, so there is nothing to cancel. Reload to see its state.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_delivery_not_replayable':
+			return __(
+				'Only a finished live delivery can be replayed.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_delivery_request_erased':
+		case 'webhook_craft_request_not_found':
+			return __(
+				'The stored request was erased, so this delivery cannot be replayed.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_flow_disabled':
+			return __(
+				'The flow is disabled. Enable it before replaying its deliveries.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_credential_unavailable':
+			return __(
+				'The credential this delivery used was revoked or is unreadable.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_destination_not_allowed':
+			return __(
+				'The destination address is no longer allowed.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_idempotency_unsupported':
+			return __(
+				'This request has no idempotency header, so the original key cannot be kept. Replay with a new key.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_replay_limit':
+			return __(
+				'This delivery has been replayed the maximum number of times.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_replay_conflict':
+			return __(
+				'This delivery was replayed since you opened it. Reload to see the latest replays before replaying again.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_credential_not_found':
+			return __( 'This credential no longer exists.', 'webhook-craft' );
+		case 'webhook_craft_credential_revoked':
+			return __(
+				'This credential is revoked and cannot be changed.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_credential_secret_invalid':
+			return __(
+				'A secret value was not accepted. Tokens and keys use visible ASCII characters without spaces at either end; a username cannot contain a colon; nothing may hold line breaks or exceed 4096 bytes.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_credential_header_invalid':
+		case 'webhook_craft_credential_config_invalid':
+			return __(
+				'Enter a valid header name (letters, digits and hyphens).',
+				'webhook-craft'
+			);
+		case 'webhook_craft_credential_header_reserved':
+			return __(
+				'That header is reserved by HTTP or the plugin. Choose another name.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_waiting_choice_required':
+			return __(
+				'Deliveries are waiting. Choose whether to send or cancel them.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_origin_unavailable':
+			return __(
+				"The site's address could not be read, so it was not recorded.",
+				'webhook-craft'
+			);
+		case 'webhook_craft_setting_not_saved':
+			return __(
+				'The setting could not be saved. Try again.',
+				'webhook-craft'
+			);
 		case 'rest_cookie_invalid_nonce':
 			return __(
 				'Your session expired. Reload the page.',

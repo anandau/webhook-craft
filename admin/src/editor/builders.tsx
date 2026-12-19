@@ -31,6 +31,7 @@ import { WholeNumberField } from '../components/WholeNumberField';
 import { JsonObject } from '../json/strict';
 import type { JsonValue } from '../json/strict';
 import { useDrafts } from './drafts';
+import { PreviewNote } from './PreviewNote';
 import {
 	itemScope,
 	nodeType,
@@ -630,10 +631,15 @@ function TransformChain( {
 										) }
 								</strong>{ ' ' }
 								<span className="webhook-craft-type-transition">
-									{ `${ typeLabel( before ) } → ${ typeLabel(
-										after
-									) }` }
+									{ `${ typeLabel( before ) } → ${ typeLabel( after ) }` }
 								</span>
+								<PreviewNote
+									path={ `${ prefix }/${ index }` }
+									steps={ [
+										'transform.applied',
+										'transform.skipped',
+									] }
+								/>
 								<RowControls
 									name={ name }
 									index={ index }
@@ -911,6 +917,14 @@ export function NodeEditor( {
 							) }
 				</span>
 			</div>
+			<PreviewNote
+				path={ path }
+				steps={ [
+					'node.evaluated',
+					'missing.policy',
+					'collection.iterated',
+				] }
+			/>
 			<NodeBody
 				node={ node }
 				kind={ kind }
@@ -1400,6 +1414,10 @@ function RuleEditor( {
 
 	return (
 		<div className="webhook-craft-rule">
+			<PreviewNote
+				path={ path }
+				steps={ [ 'condition.rule', 'condition.skipped' ] }
+			/>
 			<NodeEditor
 				label={ sprintf(
 					/* translators: %s: rule name. */
@@ -1549,6 +1567,14 @@ export function GroupEditor( {
 	return (
 		<fieldset className="webhook-craft-group">
 			<legend>{ label }</legend>
+			<PreviewNote
+				path={ path }
+				steps={ [
+					'conditions.evaluated',
+					'condition.group',
+					'condition.skipped',
+				] }
+			/>
 			<SelectControl
 				__next40pxDefaultSize
 				__nextHasNoMarginBottom

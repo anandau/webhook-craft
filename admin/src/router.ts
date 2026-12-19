@@ -9,21 +9,51 @@
 import { useEffect, useState } from '@wordpress/element';
 
 export type Route =
-	{ view: 'flows' } | { view: 'flow'; id: number } | { view: 'status' };
+	| { view: 'flows' }
+	| { view: 'flow'; id: number }
+	| { view: 'deliveries'; flow?: number }
+	| { view: 'delivery'; id: number }
+	| { view: 'credentials' }
+	| { view: 'status' };
+
+/**
+ * A positive safe integer from a query parameter, or null.
+ *
+ * @param raw Parameter value.
+ */
+function idOf( raw: string | null ): number | null {
+	if ( raw === null || ! /^[1-9][0-9]{0,15}$/.test( raw ) ) {
+		return null;
+	}
+
+	const id = Number( raw );
+	return Number.isSafeInteger( id ) ? id : null;
+}
 
 export function parseRoute( search: string ): Route {
 	const params = new URLSearchParams( search );
 	const view = params.get( 'view' );
 	if ( view === 'flow' ) {
-		const raw = params.get( 'flow' ) ?? '';
-		const id = Number( raw );
-		if ( /^[1-9][0-9]{0,15}$/.test( raw ) && Number.isSafeInteger( id ) ) {
+		const id = idOf( params.get( 'flow' ) );
+		if ( id !== null ) {
 			return { view: 'flow', id };
 		}
 	}
 
-	if ( view === 'status' ) {
-		return { view: 'status' };
+	if ( view === 'delivery' ) {
+		const id = idOf( params.get( 'delivery' ) );
+		return id === null ? { view: 'deliveries' } : { view: 'delivery', id };
+	}
+
+	if ( view === 'deliveries' ) {
+		const flow = idOf( params.get( 'flow' ) );
+		return flow === null
+			? { view: 'deliveries' }
+			: { view: 'deliveries', flow };
+	}
+
+	if ( view === 'status' || view === 'credentials' ) {
+		return { view };
 	}
 
 	return { view: 'flows' };
@@ -40,11 +70,18 @@ export function routeSearch( search: string, route: Route ): string {
 	const params = new URLSearchParams( search );
 	params.delete( 'view' );
 	params.delete( 'flow' );
+	params.delete( 'delivery' );
 	if ( route.view !== 'flows' ) {
 		params.set( 'view', route.view );
 	}
 	if ( route.view === 'flow' ) {
 		params.set( 'flow', String( route.id ) );
+	}
+	if ( route.view === 'deliveries' && route.flow !== undefined ) {
+		params.set( 'flow', String( route.flow ) );
+	}
+	if ( route.view === 'delivery' ) {
+		params.set( 'delivery', String( route.id ) );
 	}
 
 	return '?' + params.toString();
