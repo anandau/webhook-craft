@@ -1,19 +1,23 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-19 by Claude (checkpoint 3C1 complete)_
+_Last updated: 2026-12-19 by Claude (checkpoint 3C2 handed over)_
 
 ## Now
-- **Milestone:** Phase 3 (issue #4); 3A, 3B1, 3B2 and 3C1 complete; 3C2 next (D43).
-- **Active task:** none. Next: checkpoint 3C2 (visual builders for conditions and the payload tree with transform chains).
+- **Milestone:** Phase 3 (issue #4); 3A, 3B1, 3B2 and 3C1 complete; 3C2 in review (D43).
+- **Active task:** checkpoint 3C2, visual builders (branch `feature/phase-3c2-builders`, draft PR), round 0.
+- **Side PR:** #28, CI cost changes (D44) and the temporary outage rule (D45); waits for a Codex review the product owner runs (Codex could not reach GitHub from here) and the product owner's merge.
+- **CI:** GitHub Actions cannot start jobs (billing). Under D45 a full local run of the matrix replaces "CI green" until Actions works again; full GitHub CI on main is required before any release.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Implementer: start checkpoint 3C2 on a new branch from main, after the product owner's go-ahead.
+- Reviewer: review the 3C2 PR at its handover head (`$ai-review <PR>`).
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-19 3C2 handed over (round 0): conditions and payload builders with type-filtered transformers and comparisons; 135 Jest tests; local CI matrix under D45.
+- 2026-12-19 D44 (CI cost) and D45 (temporary local-CI rule during the Actions billing outage) recorded on PR #28; local matrix 8/8 passed at `546b927`.
 - 2026-12-19 Checkpoint 3C1 merged (PR #27, `46cef5b`) after the round-2 Codex review approved `c5e070f`; 112 Jest tests, 172 integration tests green.
 - 2026-12-19 PR #27 round 2: F8 fixed (-0 refused in whole-number fields); 112 Jest tests.
 - 2026-12-19 PR #27 round 1: F1–F7 fixed (per-field drafts, publish blocked by text that is not accepted, leave guard, name kept, list order); 110 Jest tests; CI 8/8 green.
@@ -37,4 +41,4 @@ _Last updated: 2026-12-19 by Claude (checkpoint 3C1 complete)_
 ## Notes for the next session
 - Phases 2–8 are authorized (`.ai/policy.md`); each checkpoint still stops for review.
 - After each handover, Claude launches the Codex review itself and reports the verdict; the product owner still decides and merges.
-- No local PHP or Docker daemon. PHP tests run under `@php-wasm/node` (PHP 8.1/8.4) with a small PHPUnit shim; PHPStan and PHPCS also run under php-wasm. php-wasm has no ext-sodium, so the local vault tests use sodium_compat. CI is authoritative, and the integration suite runs only there.
+- No local PHP. Quick PHP checks run under `@php-wasm/node`. The full CI matrix (including wp-env integration and activation) runs locally in a dedicated Colima VM (`webhook-craft-ci`), never in the other project's Docker context. CI on GitHub is authoritative once Actions works again.
