@@ -20,6 +20,7 @@ use WPVibes\WebhookCraft\Integrations\WooCommerce\OrderAccess;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\Samples\OrderSamples;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\Triggers\OrderSubmitted;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\WooCommerceSupport;
+use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 use WPVibes\WebhookCraft\Rest\Routes;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
@@ -31,13 +32,21 @@ final class PilotPayloadTest extends WooCommerceTestCase {
 
 	private const TEST_NAMESPACE = 'webhook-craft-woo-test/v1';
 
+	/**
+	 * The current test's vault, for the test routes.
+	 *
+	 * @var Vault|null
+	 */
+	private static ?Vault $routes_vault = null;
+
 	protected function setUp(): void {
 		parent::setUp();
 
 		Capabilities::grant_defaults();
-		$vault = $this->vault;
+		// The routes are registered once; each test has a fresh vault, which they read here.
+		self::$routes_vault = $this->vault;
 		if ( ! isset( rest_get_server()->get_routes()[ '/' . self::TEST_NAMESPACE . '/flows' ] ) ) {
-			( new Routes( static fn () => Plugin::rest_services( $vault ), self::TEST_NAMESPACE ) )->routes();
+			( new Routes( static fn () => Plugin::rest_services( self::$routes_vault ), self::TEST_NAMESPACE ) )->routes();
 		}
 		wp_set_current_user( self::user( 'administrator' ) );
 	}
@@ -252,7 +261,8 @@ final class PilotPayloadTest extends WooCommerceTestCase {
 			$refused = $send( $denied );
 			self::assertSame( array( 403, 'webhook_craft_sample_not_authorized' ), array( $refused->get_status(), self::data( $refused )['code'] ?? null ) );
 			self::assertSame( array(), $this->all(), 'Nothing is queued for a denied order.' );
-			self::assertSame( 202, $send( $allowed )->get_status() );
+			$queued = $send( $allowed );
+			self::assertSame( 202, $queued->get_status(), (string) wp_json_encode( self::data( $queued )['code'] ?? null ) );
 			self::assertCount( 1, $this->all() );
 		} finally {
 			remove_filter( 'map_meta_cap', $deny, 10 );
