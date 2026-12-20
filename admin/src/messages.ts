@@ -204,6 +204,15 @@ function known( code: string ): string | null {
  *
  * @param failure What was thrown.
  */
+/**
+ * The human message for a stable code, or null when it has none and is shown as the code.
+ *
+ * @param code Code.
+ */
+export function codeMessage( code: string ): string | null {
+	return known( code );
+}
+
 export function failureMessage( failure: unknown ): string {
 	if ( failure instanceof ApiError ) {
 		return (

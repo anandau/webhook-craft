@@ -75,6 +75,8 @@ export interface Delivery {
 }
 
 export interface Report {
+	/** WooCommerce version. */
+	woocommerce: string;
 	orders: Order[];
 	deliveries: Delivery[];
 }

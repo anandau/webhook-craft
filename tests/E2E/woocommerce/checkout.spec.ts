@@ -2,8 +2,8 @@
  * Checkout (decision D56; 4C criteria 1 to 3). A guest places real cash-on-delivery orders on
  * the classic and the block checkout. Each order queues exactly one delivery of the pilot flow,
  * frozen with the ARCHITECTURE.md §16 A payload and held by the send gate, so nothing is sent.
- * An abandoned block-checkout draft queues nothing, and the same checkout submitted twice
- * queues one delivery.
+ * An abandoned block checkout (a draft order on WooCommerce 9.0) queues nothing, and the same
+ * checkout submitted twice queues one delivery.
  */
 import { expect, test } from '@wordpress/e2e-test-utils-playwright';
 import type { Page } from '@playwright/test';
@@ -236,25 +236,24 @@ for ( const checkout of [ 'classic', 'block' ] as const ) {
 	} );
 }
 
-test( 'an abandoned block-checkout draft queues nothing', async ( {
-	page,
-} ) => {
+test( 'an abandoned block checkout queues nothing', async ( { page } ) => {
 	const before = inspect();
 	await fillCart( page );
-	await page.goto( seed().block );
-	await expect( page.locator( '#email' ) ).toBeVisible();
-	await page.locator( '#email' ).fill( CUSTOMER.email );
-	await page.locator( '#email' ).blur();
+	await fillBlock( page );
 	// The customer leaves without placing the order.
 	await page.goto( '/' );
 
-	// The block checkout keeps a draft order for the session; drafts are not submissions.
+	// WooCommerce 9.0 keeps a draft order for the session from the moment the checkout opens;
+	// later versions create the order only when it is placed. Either way nothing is submitted.
+	const expected = before.woocommerce.startsWith( '9.0.' )
+		? [ 'checkout-draft' ]
+		: [];
 	await expect
 		.poll(
 			() =>
 				newOrders( before, inspect() ).map( ( order ) => order.status ),
-			{ timeout: 30_000 }
+			{ timeout: 10_000 }
 		)
-		.toEqual( [ 'checkout-draft' ] );
+		.toEqual( expected );
 	expect( inspect().deliveries ).toHaveLength( before.deliveries.length );
 } );

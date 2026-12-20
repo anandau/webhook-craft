@@ -1,8 +1,8 @@
 <?php
 /**
- * Reports the checkout test site's orders and deliveries to the browser tests, read only: each
- * order's ID, number, status and how it was created, and each delivery's state with its frozen
- * body. The bodies hold the synthetic checkout details the tests typed, nothing else.
+ * Reports the checkout test site's WooCommerce version, orders and deliveries to the browser
+ * tests, read only: each order's ID, number, status and how it was created, and each delivery's
+ * state with its frozen body. The bodies hold the synthetic checkout details the tests typed, nothing else.
  *
  * Load with `wp eval "require …"` on the site of .wp-env.e2e-woocommerce.json only.
  *
@@ -22,8 +22,9 @@ if ( ! defined( 'WEBHOOK_CRAFT_E2E_CHECKOUT_SITE' ) || true !== constant( 'WEBHO
 global $wpdb;
 
 $webhook_craft_report = array(
-	'orders'     => array(),
-	'deliveries' => array(),
+	'woocommerce' => WC_VERSION,
+	'orders'      => array(),
+	'deliveries'  => array(),
 );
 
 $webhook_craft_orders = wc_get_orders(

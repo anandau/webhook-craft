@@ -355,14 +355,20 @@ function Outcome( { result }: { result: PreviewResult } ) {
 		<div className="webhook-craft-preview-outcome">
 			<IssueList issues={ result.errors } status="error" />
 			<IssueList issues={ result.warnings } />
-			{ result.valid && ! result.matched && (
-				<Notice status="info" isDismissible={ false }>
-					{ __(
-						'This sample does not pass the conditions, so nothing would be sent for it.',
-						'webhook-craft'
-					) }
-				</Notice>
-			) }
+			{ result.valid &&
+				! result.matched &&
+				! result.warnings.some(
+					( warning ) =>
+						warning.code ===
+						'webhook_craft_sample_excluded_by_trigger_options'
+				) && (
+					<Notice status="info" isDismissible={ false }>
+						{ __(
+							'This sample does not pass the conditions, so nothing would be sent for it.',
+							'webhook-craft'
+						) }
+					</Notice>
+				) }
 			{ result.redacted && (
 				<Notice status="info" isDismissible={ false }>
 					{ __(
@@ -427,7 +433,13 @@ function Outcome( { result }: { result: PreviewResult } ) {
 			{ result.payloadJson !== null && (
 				<>
 					<h3>{ __( 'Payload', 'webhook-craft' ) }</h3>
-					<pre className="webhook-craft-code">
+					{ /* Focusable, so the keyboard can scroll a long payload. */ }
+					<pre
+						className="webhook-craft-code"
+						role="region"
+						aria-label={ __( 'Payload', 'webhook-craft' ) }
+						tabIndex={ 0 }
+					>
 						{ formatJsonText( result.payloadJson ) }
 					</pre>
 				</>
@@ -470,7 +482,12 @@ function Outcome( { result }: { result: PreviewResult } ) {
 				result.request?.body !== undefined && (
 					<>
 						<h3>{ __( 'Body', 'webhook-craft' ) }</h3>
-						<pre className="webhook-craft-code">
+						<pre
+							className="webhook-craft-code"
+							role="region"
+							aria-label={ __( 'Body', 'webhook-craft' ) }
+							tabIndex={ 0 }
+						>
 							{ result.request.body }
 						</pre>
 					</>

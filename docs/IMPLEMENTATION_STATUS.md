@@ -34,7 +34,9 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 
 - Checkout browser tests (D56) on a disposable WooCommerce site that never sends (`.wp-env.e2e-woocommerce.json`; D50). CI job `checkout` runs them on WooCommerce 9.0 (WP 6.6, PHP 8.1) and the latest (latest WP, PHP 8.3).
   - A guest places a cash-on-delivery order on the classic checkout and on the block checkout. Each order queues exactly one delivery of the pilot flow. Its frozen body equals the §16 A payload, and the delivery stays queued with no attempt, because the send gate holds it.
-  - The same checkout request reaching the site twice queues one delivery. An abandoned block-checkout draft queues nothing.
+  - The same checkout request reaching the site twice queues one delivery. An abandoned block checkout queues nothing. On WooCommerce 9.0 it leaves a draft order; later versions create the order only when it is placed.
+- A fix the browser tests found: WooCommerce 9.0 fires the block checkout's hook while the order is still a draft, so `wc.order.submitted` missed block orders there. It now fires when such an order leaves the draft status in the same request (integration test of both orders of events).
+- Preview fixes the tests found: a warning shows its message next to its code; a sample left out by the trigger options no longer also says it failed the conditions; the payload and body boxes can be scrolled from the keyboard (axe `scrollable-region-focusable`).
 - The pilot in the editor (§17.3 item 2): the browser test builds the nested §16 A payload with lists built from each item, a join and a converter chain. The preview equals the fixture and writes no delivery. The status trigger's "From statuses" and "To statuses" selectors are edited, saved and decide whether the sample matches. Each screen passes the axe scan (D49).
 - The options form shows a list option's description under its field.
 - `docs/PILOT_OPEN_QUESTIONS.md` lists the pilot's open provider-contract questions: the Pabbly field mapping, the event to send on, and how Chatflow authenticates. No provider behaviour is assumed.
