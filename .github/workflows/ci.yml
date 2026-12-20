@@ -499,7 +499,8 @@ jobs:
   checkout:
     # Decision D56 (4C): Playwright tests that place real cash-on-delivery orders on the classic
     # and the block checkout, and build the pilot payload in the editor, with an axe scan of each
-    # screen (D49). WooCommerce 9.0 on the oldest and the latest on the latest WordPress (D55).
+    # screen (D49). WooCommerce 9.0 on the oldest and the latest on the latest WordPress (D55),
+    # one with each order storage.
     # The site of .wp-env.e2e-woocommerce.json never sends: it is not a production site, so the
     # send gate holds every delivery, and WordPress blocks outbound HTTP (D50).
     name: Checkout browser tests, WooCommerce ${{ matrix.label }}
@@ -509,14 +510,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: '9.0 on WP 6.6 / PHP 8.1'
+          - label: '9.0 on WP 6.6 / PHP 8.1, HPOS off'
             core: 'https://wordpress.org/wordpress-6.6.2.zip'
             php: '8.1'
             woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip'
-          - label: 'latest on WP latest / PHP 8.3'
+            hpos: 'no'
+          - label: 'latest on WP latest / PHP 8.3, HPOS on'
             core: null
             php: '8.3'
             woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.zip'
+            hpos: 'yes'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -540,9 +543,18 @@ jobs:
           printf '{"core": %s, "phpVersion": "%s", "plugins": [".", "%s"], "config": {"WEBHOOK_CRAFT_MASTER_KEY": "%s"}}' \
             '${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}' '${{ matrix.php }}' '${{ matrix.woocommerce }}' "$key" > .wp-env.e2e-woocommerce.override.json
       - run: npx wp-env --config=.wp-env.e2e-woocommerce.json start
-      - name: Versions under test
+      - name: Select the order storage, and show the versions under test
         run: |
-          npx wp-env --config=.wp-env.e2e-woocommerce.json run cli wp --exec="ini_set('memory_limit', '512M');" eval 'echo "WordPress " . get_bloginfo( "version" ) . ", WooCommerce " . WC_VERSION . ", HPOS " . ( \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? "on" : "off" ) . "\n";'
+          # Decision D10: WP-CLI with 512 MB, which the latest WooCommerce needs.
+          wpcli() {
+            npx wp-env --config=.wp-env.e2e-woocommerce.json run cli wp --exec="ini_set('memory_limit', '512M');" "$@"
+          }
+          wpcli option update woocommerce_custom_orders_table_data_sync_enabled no
+          wpcli option update woocommerce_custom_orders_table_enabled ${{ matrix.hpos }}
+          versions=$(wpcli eval 'echo "WordPress " . get_bloginfo( "version" ) . ", WooCommerce " . WC_VERSION . ", HPOS " . ( \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? "on" : "off" ) . "\n";')
+          echo "$versions"
+          expected=$([ '${{ matrix.hpos }}' = 'yes' ] && echo 'HPOS on' || echo 'HPOS off')
+          printf '%s\n' "$versions" | grep -q "$expected" || { echo "::error::Expected ${expected}"; exit 1; }
       - run: npx playwright test --config tests/E2E/playwright.woocommerce.config.ts
       - if: failure()
         uses: actions/upload-artifact@v4
