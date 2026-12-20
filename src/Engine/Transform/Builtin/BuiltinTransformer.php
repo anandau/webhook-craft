@@ -9,12 +9,15 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Engine\Transform\Builtin;
 
+use DateTimeZone;
 use WPVibes\WebhookCraft\Domain\Contracts\TransformerInterface;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
 use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 use WPVibes\WebhookCraft\Domain\Registry\TransformerDefinition;
+use WPVibes\WebhookCraft\Domain\Transform\TransformContext;
 use WPVibes\WebhookCraft\Domain\Transform\TransformException;
+use WPVibes\WebhookCraft\Engine\Number\DecimalMath;
 
 /**
  * Shared helpers for the built-in transformers. Options have already passed the definition's
@@ -186,5 +189,72 @@ abstract class BuiltinTransformer implements TransformerInterface {
 		}
 
 		return $count;
+	}
+
+	/**
+	 * The canonical text of an integer or decimal input.
+	 *
+	 * @param DataValue $input Input.
+	 * @throws TransformException When the input is not an integer or decimal.
+	 */
+	final protected static function number_text( DataValue $input ): string {
+		$raw = $input->raw();
+		if ( ValueType::INTEGER === $input->type() && is_int( $raw ) ) {
+			return (string) $raw;
+		}
+
+		if ( ValueType::DECIMAL === $input->type() && is_string( $raw ) ) {
+			return $raw;
+		}
+
+		throw new TransformException( 'webhook_craft_transform_type_mismatch' );
+	}
+
+	/**
+	 * A decimal option written as text, such as `"0.18"`: canonical, and short enough for
+	 * exact arithmetic (DecimalMath::MAX_OPERAND_DIGITS).
+	 *
+	 * @param array<string, mixed> $options Options.
+	 * @param string               $key     Key.
+	 * @throws TransformException When absent, or not a canonical decimal.
+	 */
+	final protected static function decimal_option( array $options, string $key ): string {
+		$text = self::string_option( $options, $key, '' );
+		if ( ! DecimalMath::is_canonical( $text ) || DecimalMath::digit_count( $text ) > DecimalMath::MAX_OPERAND_DIGITS ) {
+			throw new TransformException( 'webhook_craft_invalid_transform_options' );
+		}
+
+		return $text;
+	}
+
+	/**
+	 * The `timezone` option as a zone, or the site timezone when it is absent. Only IANA
+	 * identifiers are accepted, never offsets or abbreviations.
+	 *
+	 * @param array<string, mixed> $options Options.
+	 * @param TransformContext     $context Context.
+	 * @throws TransformException When the option is not an IANA timezone identifier.
+	 */
+	final protected static function timezone( array $options, TransformContext $context ): DateTimeZone {
+		$name = self::string_option( $options, 'timezone', '' );
+		if ( '' === $name ) {
+			return $context->timezone;
+		}
+
+		return self::named_timezone( $name );
+	}
+
+	/**
+	 * An IANA timezone identifier as a zone.
+	 *
+	 * @param string $name Identifier, such as `Asia/Kolkata`.
+	 * @throws TransformException When it is not an IANA identifier.
+	 */
+	final protected static function named_timezone( string $name ): DateTimeZone {
+		if ( ! in_array( $name, DateTimeZone::listIdentifiers(), true ) ) {
+			throw new TransformException( 'webhook_craft_invalid_timezone' );
+		}
+
+		return new DateTimeZone( $name );
 	}
 }

@@ -98,18 +98,18 @@ final class CoreTransformersTest extends TestCase {
 		};
 	}
 
-	public function test_core_set_matches_the_phase_1_matrix(): void {
+	public function test_core_set_matches_the_section_8_catalog(): void {
 		$ids = array();
 		foreach ( CoreTransformers::all() as $transformer ) {
 			$ids[] = $transformer->definition()->id();
 			self::assertSame( $transformer->definition(), $transformer->definition(), 'Definitions are built once.' );
 		}
 
+		// The Phase 1 matrix, plus the rest of ARCHITECTURE.md §8 (checkpoint 4A).
 		self::assertSame(
-			array( 'text.trim', 'text.upper', 'text.lower', 'text.replace', 'text.truncate', 'text.default', 'value.map', 'type.string', 'type.integer', 'type.decimal', 'type.boolean', 'number.round', 'number.to_json_number', 'collection.join', 'collection.count', 'collection.first', 'collection.last' ),
+			array( 'text.trim', 'text.upper', 'text.lower', 'text.replace', 'text.truncate', 'text.title', 'text.strip_html', 'text.split', 'text.default', 'value.map', 'type.string', 'type.integer', 'type.decimal', 'type.boolean', 'number.round', 'number.multiply', 'number.divide', 'number.minor_units', 'number.format', 'currency.format', 'number.to_json_number', 'date.format', 'date.timestamp', 'date.add', 'phone.normalize', 'collection.join', 'collection.count', 'collection.first', 'collection.last', 'collection.sum', 'collection.unique', 'json.stringify', 'url.encode' ),
 			$ids
 		);
-		self::assertNotContains( 'phone.normalize', $ids, 'Deferred to Phase 4.' );
 	}
 
 	public function test_text_trim_removes_unicode_whitespace_only(): void {
@@ -300,10 +300,18 @@ final class CoreTransformersTest extends TestCase {
 			}
 
 			$options = array(
-				'text.replace'  => '{"search":"a","replace":"b"}',
-				'text.truncate' => '{"max_characters":1}',
-				'value.map'     => '{"pairs":[{"from":1,"to":2}]}',
-				'number.round'  => '{"scale":0}',
+				'text.replace'       => '{"search":"a","replace":"b"}',
+				'text.truncate'      => '{"max_characters":1}',
+				'value.map'          => '{"pairs":[{"from":1,"to":2}]}',
+				'number.round'       => '{"scale":0}',
+				'text.split'         => '{"delimiter":","}',
+				'number.multiply'    => '{"factor":"2","scale":0}',
+				'number.divide'      => '{"divisor":"2","scale":0}',
+				'number.minor_units' => '{"currency":"INR"}',
+				'number.format'      => '{"decimals":2}',
+				'currency.format'    => '{"currency":"INR","symbol":"₹"}',
+				'date.format'        => '{"format":"Y"}',
+				'date.add'           => '{"amount":1,"unit":"days"}',
 			);
 
 			self::assertTrue( self::run_transform( $definition->id(), DataValue::missing(), $options[ $definition->id() ] ?? '{}' )->is_missing(), $definition->id() );

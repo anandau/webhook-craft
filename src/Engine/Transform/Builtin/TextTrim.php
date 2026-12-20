@@ -21,7 +21,7 @@ use WPVibes\WebhookCraft\Domain\Transform\TransformException;
  */
 final class TextTrim extends BuiltinTransformer {
 
-	private const WHITESPACE = '\x{0009}-\x{000D}\x{0020}\x{0085}\x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}';
+	public const WHITESPACE = '\x{0009}-\x{000D}\x{0020}\x{0085}\x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}';
 
 	/**
 	 * Definition.

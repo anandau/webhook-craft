@@ -112,4 +112,48 @@ final class DecimalMathTest extends TestCase {
 			}
 		}
 	}
+
+	public function test_add_is_exact_and_keeps_the_larger_scale(): void {
+		self::assertSame( '3.75', DecimalMath::add( '1.5', '2.25' ) );
+		self::assertSame( '849.00', DecimalMath::add( '598.00', '251.00' ) );
+		self::assertSame( '-0.5', DecimalMath::add( '1', '-1.5' ) );
+		self::assertSame( '0.0', DecimalMath::add( '-1.5', '1.5' ), 'Zero is never negative.' );
+		self::assertSame( '10000000000000000000', DecimalMath::add( '9999999999999999999', '1' ), 'Beyond the integer range.' );
+		self::assertSame( '-3', DecimalMath::add( '-1', '-2' ) );
+	}
+
+	public function test_multiply_is_exact(): void {
+		self::assertSame( '152.8200', DecimalMath::multiply( '849.00', '0.18' ) );
+		self::assertSame( '0.03', DecimalMath::multiply( '0.1', '0.3' ) );
+		self::assertSame( '-6', DecimalMath::multiply( '-2', '3' ) );
+		self::assertSame( '0.00', DecimalMath::multiply( '-0.1', '0.0' ), 'Zero is never negative.' );
+		self::assertSame( '99999999999999999998900000000000000000001', DecimalMath::multiply( '99999999999999999999', '999999999999999999999' ) );
+	}
+
+	public function test_divide_rounds_the_exact_quotient(): void {
+		self::assertSame( '3.33', DecimalMath::divide( '10', '3', 2, DecimalMath::HALF_UP ) );
+		self::assertSame( '3.34', DecimalMath::divide( '10', '3', 2, DecimalMath::UP ) );
+		self::assertSame( '0.12', DecimalMath::divide( '0.125', '1', 2, DecimalMath::HALF_EVEN ) );
+		self::assertSame( '0.14', DecimalMath::divide( '0.135', '1', 2, DecimalMath::HALF_EVEN ) );
+		self::assertSame( '0.13', DecimalMath::divide( '0.125', '1', 2, DecimalMath::HALF_UP ) );
+		self::assertSame( '-0.67', DecimalMath::divide( '2', '-3', 2, DecimalMath::HALF_UP ), 'Ties and rounding are by magnitude.' );
+		self::assertSame( '84900', DecimalMath::divide( '849.00', '0.01', 0, DecimalMath::DOWN ) );
+		self::assertSame( '0.00', DecimalMath::divide( '-1', '1000', 2, DecimalMath::HALF_UP ), 'Zero is never negative.' );
+	}
+
+	public function test_arithmetic_refuses_bad_operands(): void {
+		foreach ( array(
+			static fn () => DecimalMath::divide( '1', '0.000', 2, DecimalMath::HALF_UP ),
+			static fn () => DecimalMath::divide( '1', '3', 11, DecimalMath::HALF_UP ),
+			static fn () => DecimalMath::add( '1.', '1' ),
+			static fn () => DecimalMath::multiply( str_repeat( '9', 61 ), '1' ),
+		) as $index => $call ) {
+			try {
+				$call();
+				self::fail( 'Case ' . $index . ' did not fail.' );
+			} catch ( InvalidArgumentException $e ) {
+				self::assertMatchesRegularExpression( '/^webhook_craft_[a-z_]+\z/', $e->getMessage() );
+			}
+		}
+	}
 }

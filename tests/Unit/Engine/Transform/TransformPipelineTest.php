@@ -121,7 +121,8 @@ final class TransformPipelineTest extends TestCase {
 	public function test_options_are_checked_at_execution(): void {
 		self::assertSame( 'webhook_craft_option_unknown@/payload/transforms/0/options', self::failure( array(), '[{"id":"text.trim","options":{"x":1}}]', DataValue::string( 'a' ) ) );
 		self::assertSame( 'webhook_craft_unknown_transformer@/payload/transforms/0/id', self::failure( array(), '[{"id":"text.nope","options":{}}]', DataValue::string( 'a' ) ) );
-		self::assertSame( 'webhook_craft_unknown_transformer@/payload/transforms/0/id', self::failure( array(), '[{"id":"phone.normalize","options":{"region":"IN"}}]', DataValue::string( '9876543210' ) ), 'Not shipped in 1B.' );
+		self::assertSame( 'webhook_craft_unknown_transformer@/payload/transforms/0/id', self::failure( array(), '[{"id":"text.regex","options":{}}]', DataValue::string( 'a' ) ), 'No regex transformer in the MVP (§8).' );
+		self::assertSame( 'webhook_craft_invalid_region@/payload/transforms/0/options', self::failure( array(), '[{"id":"phone.normalize","options":{"region":"QQ"}}]', DataValue::string( '9876543210' ) ), 'Option rules beyond the schema run at execution too.' );
 	}
 
 	public function test_outputs_are_checked(): void {

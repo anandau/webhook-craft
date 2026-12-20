@@ -24,7 +24,6 @@ use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
 use WPVibes\WebhookCraft\Engine\Payload\CompilationResult;
 use WPVibes\WebhookCraft\Engine\Payload\FlowCompiler;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
-use WPVibes\WebhookCraft\Tests\Support\PhoneNormalizeFixtureDouble;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
 
 /**
@@ -107,24 +106,21 @@ final class FlowCompilerTest extends TestCase {
 		self::assertIsArray( $expected_trace );
 		self::assertSame( $expected_trace['entries'], $trace->entries() );
 		self::assertSame( $expected_trace['truncated'], $trace->is_truncated() );
-
-		self::assertSame( 1, $catalog->phone->calls, 'The phone step ran once, on the fixture double.' );
-		self::assertSame( 0, $catalog->phone->unexpected_calls );
 	}
 
-	public function test_the_phone_fixture_double_normalizes_nothing_else(): void {
+	public function test_the_pilot_phone_runs_on_the_real_library(): void {
+		// A national number with its trunk prefix normalizes to the same E.164 number.
 		$catalog = PilotCatalog::runtime( array( 'order.billing.phone' => DataValue::string( '09876543210' ) ) );
-
-		self::assertSame( 'webhook_craft_transform_failed@/payload/entries/2/value/transforms/0', self::failure( self::pilot_flow(), $catalog ) );
-		self::assertSame( 1, $catalog->phone->unexpected_calls );
+		self::assertSame( '+919876543210', self::compile( self::pilot_flow(), $catalog )->payload()->object_get( 'phone' )->raw() );
 
 		$flow = self::pilot_flow();
 
 		$flow->payload->entries[2]->value->transforms[0]->options->format = 'digits';
+		self::assertSame( '919876543210', self::compile( $flow )->payload()->object_get( 'phone' )->raw() );
 
-		$other = PilotCatalog::runtime();
-		self::assertSame( 'webhook_craft_transform_failed@/payload/entries/2/value/transforms/0', self::failure( $flow, $other ), 'Other options fail too.' );
-		self::assertSame( PhoneNormalizeFixtureDouble::OUTPUT, '+919876543210' );
+		// An invalid number is an error at the phone step, never a guess.
+		$invalid = PilotCatalog::runtime( array( 'order.billing.phone' => DataValue::string( '12345' ) ) );
+		self::assertSame( 'webhook_craft_invalid_phone@/payload/entries/2/value/transforms/0', self::failure( self::pilot_flow(), $invalid ) );
 	}
 
 	public function test_the_trace_never_holds_personal_values(): void {

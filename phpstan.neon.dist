@@ -9,6 +9,9 @@ parameters:
 		- src
 		- tests
 	treatPhpDocTypesAsCertain: false
+	# Runtime libraries bundled under the plugin's namespace prefix (D54) have their own autoloader.
+	bootstrapFiles:
+		- vendor-prefixed/autoload.php
 	# The bundled Action Scheduler (D12, D24) is loaded by the plugin file, not autoloaded.
 	scanFiles:
 		- vendor/woocommerce/action-scheduler/functions.php

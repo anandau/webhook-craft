@@ -14,6 +14,8 @@ composer install
 npm run build
 ```
 
+`composer install` (and `composer update`) then bundles the runtime libraries listed in `composer.json` `extra.strauss` under the plugin's namespace prefix, in `vendor-prefixed/` (D54, ADR-0024). It downloads Strauss 0.32.0 once into `tools/bin/`, checks its SHA-256, and runs it. Offline, place that release's `strauss.phar` at `tools/bin/strauss-0.32.0.phar` first.
+
 ## Commands
 
 | Command | What it runs |

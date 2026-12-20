@@ -61,15 +61,8 @@ final class PilotCatalog {
 	public EngineCatalog $catalog;
 
 	/**
-	 * The `phone.normalize` fixture double, registered when the core engine is used.
-	 *
-	 * @var PhoneNormalizeFixtureDouble
-	 */
-	public PhoneNormalizeFixtureDouble $phone;
-
-	/**
 	 * The catalog for end-to-end compilation: pilot providers and triggers, the real core
-	 * transformers and operators, and the `phone.normalize` fixture double.
+	 * transformers (with the real `phone.normalize`, D54) and operators.
 	 *
 	 * @param array<string, DataValue> $overrides Replacement values by field ID.
 	 */
@@ -84,14 +77,13 @@ final class PilotCatalog {
 	 * @param array<string, DataValue>         $overrides          Replacement values by field ID.
 	 * @param array<int, TransformerInterface> $extra_transformers Additional transformers.
 	 * @param string|null                      $order_failure      Failure mode of the order provider (see SyntheticProvider).
-	 * @param bool                             $core_engine        Register the real core transformers and operators, plus
-	 *                                                             the `phone.normalize` fixture double, instead of stubs.
+	 * @param bool                             $core_engine        Register the real core transformers and operators
+	 *                                                             instead of stubs.
 	 * @param bool                             $order_trigger      Register the `wc.order.submitted` trigger; false
 	 *                                                             models an integration that has gone away.
 	 */
 	public function __construct( bool $order_supported = true, array $overrides = array(), array $extra_transformers = array(), ?string $order_failure = null, bool $core_engine = false, bool $order_trigger = true ) {
-		$values      = array_merge( self::sample_values(), $overrides );
-		$this->phone = new PhoneNormalizeFixtureDouble();
+		$values = array_merge( self::sample_values(), $overrides );
 
 		$this->providers = array(
 			'event' => new SyntheticProvider( self::event_definition(), self::only( $values, 'event.' ) ),
@@ -112,7 +104,7 @@ final class PilotCatalog {
 		}
 		$providers->freeze();
 
-		$builtin      = $core_engine ? array_merge( CoreTransformers::all(), array( $this->phone ) ) : self::transformers();
+		$builtin      = $core_engine ? CoreTransformers::all() : self::transformers();
 		$transformers = new Registry( TransformerInterface::class );
 		foreach ( array_merge( $builtin, $extra_transformers ) as $transformer ) {
 			$transformers->register( $transformer );

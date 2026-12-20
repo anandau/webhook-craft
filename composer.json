@@ -5,6 +5,7 @@
 	"license": "GPL-2.0-or-later",
 	"require": {
 		"php": ">=8.1",
+		"giggsey/libphonenumber-for-php-lite": "9.0.45",
 		"woocommerce/action-scheduler": "^3.9.3"
 	},
 	"require-dev": {
@@ -39,6 +40,13 @@
 		}
 	},
 	"scripts": {
+		"prefix-dependencies": "@php tools/prefix-dependencies.php",
+		"post-install-cmd": [
+			"@prefix-dependencies"
+		],
+		"post-update-cmd": [
+			"@prefix-dependencies"
+		],
 		"lint:php": "phpcs",
 		"analyse": "phpstan analyse --memory-limit=1G",
 		"test:php": "phpunit --testsuite unit",
@@ -48,5 +56,25 @@
 			"@analyse",
 			"@test:php"
 		]
+	},
+	"extra": {
+		"strauss": {
+			"target_directory": "vendor-prefixed",
+			"namespace_prefix": "WPVibes\\WebhookCraft\\Vendor\\",
+			"classmap_prefix": "WPVibes_WebhookCraft_Vendor_",
+			"packages": [
+				"giggsey/libphonenumber-for-php-lite"
+			],
+			"exclude_from_copy": {
+				"packages": [
+					"symfony/polyfill-mbstring"
+				]
+			},
+			"delete_vendor_packages": true,
+			"include_modified_date": false,
+			"include_author": false,
+			"parallel": false,
+			"optimize_autoloader": false
+		}
 	}
 }
