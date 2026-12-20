@@ -712,7 +712,10 @@ final class RestApiTest extends IntegrationTestCase {
 	private static function field_definition( string $trigger, string $field ): string {
 		$definition = json_decode( self::definition(), true );
 		self::assertIsArray( $definition );
-		$definition['trigger']['id'] = $trigger;
+		$definition['trigger']       = array(
+			'id'      => $trigger,
+			'options' => new \stdClass(),
+		);
 		$definition['payload']       = array(
 			'kind'    => 'object',
 			'entries' => array(

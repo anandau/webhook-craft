@@ -139,7 +139,7 @@ final class PilotPayloadTest extends WooCommerceTestCase {
 
 	public function test_the_integration_loads_and_declares_compatibility(): void {
 		self::assertNull( WooCommerceSupport::unavailable_reason() );
-		self::assertSame( WooCommerceSupport::TRIGGER_IDS, array_values( array_diff( array_keys( TriggerSet::for_site( new FixedClock() )->triggers ), array( 'wp.post.published' ) ) ) );
+		self::assertSame( WooCommerceSupport::TRIGGER_IDS, array_values( array_diff( array_keys( TriggerSet::for_site( new FixedClock() )->triggers ), array( 'wp.post.published', 'wp.post.updated', 'wp.user.registered', 'wp.comment.approved' ) ) ) );
 
 		$catalog = self::data( self::call( 'GET', '/catalog' ) );
 		self::assertSame( array(), $catalog['unavailable_triggers'] );
