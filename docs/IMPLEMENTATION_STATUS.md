@@ -23,14 +23,14 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 4: WooCommerce pilot (plan: `docs/PHASE_4_PLAN.md`, in review; D53–D56)
   - [x] 4A Converter catalog, with `phone.normalize` (D54, D57, D58; ADR-0024 accepted with corrections; PR #33, `da70efc`)
   - [x] 4B WooCommerce adapter: order fields, triggers, HPOS (D55; ADR-0025 accepted with corrections, D61; D59, D60, D62; capture overhead in `docs/PERFORMANCE.md`; PR #34, `c7b12fb`)
-  - [ ] 4C Checkout browser tests and pilot payload (D56; in review)
+  - [x] 4C Checkout browser tests and pilot payload (D56, D63; PR #35, `5dfd0c4`)
   - [ ] 4D WordPress triggers: post updated, user registered, comment approved (D53)
 - [ ] Phase 5: Hardening
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 4, checkpoint 4C: what exists (in review)
+## Phase 4, checkpoint 4C: what exists
 
 - Checkout browser tests (D56) on a disposable WooCommerce site that never sends (`.wp-env.e2e-woocommerce.json`; D50). CI job `checkout` runs them on WooCommerce 9.0 (WP 6.6, PHP 8.1) and the latest (latest WP, PHP 8.3), each with HPOS on and off (D55).
   - A guest places a cash-on-delivery order on the classic checkout and on the block checkout. Each order queues exactly one delivery of the pilot flow. Its frozen body equals the §16 A payload, and the delivery stays queued with no attempt, because the send gate holds it.
@@ -339,4 +339,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phases 2 and 3 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) is in progress: checkpoints 4A (converter catalog) and 4B (WooCommerce adapter) are merged and 4C (checkout browser tests and pilot payload) is in progress; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phases 2 and 3 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) is in progress: checkpoints 4A (converter catalog), 4B (WooCommerce adapter) and 4C (checkout browser tests and pilot payload) are merged and 4D (WordPress triggers) is in progress; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
