@@ -1,21 +1,22 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-20 by Claude (checkpoint 4C merged; 4D started)_
+_Last updated: 2026-12-20 by Claude (4D handed over, round 0)_
 
 ## Now
 - **Milestone:** Phase 4 (issue #5), WooCommerce pilot; Phase 3 complete on 2026-12-20.
-- **Active task:** checkpoint 4D, WordPress triggers: post updated, user registered, comment approved (D53), branch `feature/phase-4d-wordpress-triggers`; no PR yet.
+- **Active task:** checkpoint 4D, WordPress triggers: post updated, user registered, comment approved (D53), branch `feature/phase-4d-wordpress-triggers`, draft PR #36, round 0.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Follow-ups:** WP 6.6 components do not know the Button prop `accessibleWhenDisabled` (console warning; decide whether to keep it). Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Claude implements 4D and opens a draft PR.
+- Codex reviews PR #36 (round 0); the product owner answers D64.
 
 ## Open decisions
-- None.
+- D64: accept ADR-0026 (WordPress triggers). It uses `wp_insert_comment` in place of §6.1's `comment_post`, selects published posts and plain comments by default, and adds `comment.type`.
 
 ## Recently done
+- 2026-12-20 4D handed over (round 0): `wp.post.updated`, `wp.user.registered`, `wp.comment.approved`, user and comment fields and samples, ADR-0026 proposed (D64); CI 20/20.
 - 2026-12-20 Checkpoint 4C merged (PR #35, `5dfd0c4`) after the round-2 Codex review approved `b8fe0bb`; CI 20/20.
 - 2026-12-20 PR #35 round 2: F3 fixed (the WooCommerce integration job's matrix restored as on main; round 1 had duplicated two of its cells). Round 1 was approved at `e143e72` with F3 as non-blocking.
 - 2026-12-20 PR #35 round 1: F1 (checkout browser tests in all four D55 cells: 9.0 and latest, HPOS on and off) and F2 (axe scans of the flow list, Add flow dialog and Destination tab) fixed; D63: A (checkout site config excluded from releases).
