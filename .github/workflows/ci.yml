@@ -191,11 +191,6 @@ jobs:
             php: '8.1'
             woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip'
             hpos: 'yes'
-          - label: '9.0 on WP 6.6 / PHP 8.1, HPOS on'
-            core: 'https://wordpress.org/wordpress-6.6.2.zip'
-            php: '8.1'
-            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip'
-            hpos: 'yes'
           - label: '9.0 on WP 6.6 / PHP 8.1, HPOS off'
             core: 'https://wordpress.org/wordpress-6.6.2.zip'
             php: '8.1'
@@ -206,11 +201,6 @@ jobs:
             php: '8.3'
             woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.zip'
             hpos: 'yes'
-          - label: 'latest on WP latest / PHP 8.3, HPOS off'
-            core: null
-            php: '8.3'
-            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.zip'
-            hpos: 'no'
           - label: 'latest on WP latest / PHP 8.3, HPOS off'
             core: null
             php: '8.3'
