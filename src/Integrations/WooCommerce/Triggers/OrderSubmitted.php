@@ -17,7 +17,9 @@ use WPVibes\WebhookCraft\Domain\Event\EventEnvelope;
  * (`woocommerce_checkout_order_processed`) or block (`woocommerce_store_api_checkout_order_processed`).
  *
  * It is not a payment event: a cash-on-delivery or failed order is submitted too. Block
- * checkout drafts never fire. One delivery per order and flow: the event's dedupe key is the
+ * checkout drafts never fire. WooCommerce before 9.x fires the block hook while the order is still
+ * a draft and moves it to pending just after, in the same request; such an order fires once it
+ * leaves the draft status. One delivery per order and flow: the event's dedupe key is the
  * order, so a repeated hook or a double submit queues nothing new. Orders created in the admin,
  * imported or created through the REST API do not pass the checkout hooks; use the status
  * triggers for them.
@@ -32,6 +34,13 @@ final class OrderSubmitted extends OrderTrigger {
 	 * @var array<int, true>
 	 */
 	private array $emitted = array();
+
+	/**
+	 * Orders the block checkout submitted while still drafts, in this request.
+	 *
+	 * @var array<int, true>
+	 */
+	private array $submitted_drafts = array();
 
 	/**
 	 * Trigger ID.
@@ -81,11 +90,52 @@ final class OrderSubmitted extends OrderTrigger {
 		add_action(
 			'woocommerce_store_api_checkout_order_processed',
 			function ( mixed $order ) use ( $sink ): void {
-				self::emit_safely( $sink, fn (): ?EventEnvelope => $this->event( $order ) );
+				self::emit_safely( $sink, fn (): ?EventEnvelope => $this->block_submission( $order ) );
 			},
 			10,
 			1
 		);
+		add_action(
+			'woocommerce_order_status_changed',
+			function ( mixed $order_id, mixed $from = null, mixed $to = null, mixed $order = null ) use ( $sink ): void {
+				self::emit_safely( $sink, fn (): ?EventEnvelope => $this->left_draft( $order ?? $order_id, $from ) );
+			},
+			10,
+			4
+		);
+	}
+
+	/**
+	 * The block checkout's submission: the event, or none yet while the order is still a draft,
+	 * which then fires when it leaves the draft status.
+	 *
+	 * @param mixed $order Order from the hook.
+	 */
+	public function block_submission( mixed $order ): ?EventEnvelope {
+		$order = self::order( $order );
+		if ( null !== $order && self::DRAFT === $order->get_status() ) {
+			$this->submitted_drafts[ $order->get_id() ] = true;
+			return null;
+		}
+
+		return $this->event( $order );
+	}
+
+	/**
+	 * The event of a submitted draft that has just left the draft status, or none for any other
+	 * status change.
+	 *
+	 * @param mixed $order Order from the hook.
+	 * @param mixed $from  Old status from the hook.
+	 */
+	public function left_draft( mixed $order, mixed $from ): ?EventEnvelope {
+		$order = self::order( $order );
+		if ( null === $order || self::DRAFT !== self::status( $from ) || ! isset( $this->submitted_drafts[ $order->get_id() ] ) ) {
+			return null;
+		}
+		unset( $this->submitted_drafts[ $order->get_id() ] );
+
+		return $this->event( $order );
 	}
 
 	/**

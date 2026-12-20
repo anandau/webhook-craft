@@ -75,6 +75,90 @@ describe( 'preview panel', () => {
 		unmount();
 	} );
 
+	it( 'says why a sample is left out: the trigger options or the conditions', async () => {
+		const cases = [
+			{
+				warnings: [
+					{
+						code: 'webhook_craft_sample_excluded_by_trigger_options',
+						pointer: '',
+					},
+				],
+				says: "That sample does not match the trigger's options.",
+				not: 'does not pass the conditions',
+			},
+			{
+				warnings: [],
+				says: 'This sample does not pass the conditions',
+				not: "the trigger's options",
+			},
+		];
+		for ( const entry of cases ) {
+			const client = fakeClient( {
+				'GET samples': {
+					items: [
+						{
+							kind: 'synthetic',
+							id: 'synthetic.post.basic',
+							label: 'Sample post (synthetic)',
+						},
+					],
+				},
+				'POST preview': {
+					...answer,
+					matched: false,
+					payload_json: null,
+					warnings: entry.warnings,
+				},
+			} );
+			const { container, unmount } = await render(
+				<PreviewPanel
+					client={ client }
+					flow={ flow }
+					triggerId="wp.post.published"
+					unsaved={ null }
+					onClose={ () => {} }
+				/>
+			);
+			await flush();
+			await click( button( container, 'Run preview' ) );
+			expect( container.textContent ).toContain( entry.says );
+			expect( container.textContent ).not.toContain( entry.not );
+			unmount();
+		}
+	} );
+
+	it( 'lets the keyboard reach a long payload', async () => {
+		const client = fakeClient( {
+			'GET samples': {
+				items: [
+					{
+						kind: 'synthetic',
+						id: 'synthetic.post.basic',
+						label: 'Sample post (synthetic)',
+					},
+				],
+			},
+			'POST preview': answer,
+		} );
+		const { container, unmount } = await render(
+			<PreviewPanel
+				client={ client }
+				flow={ flow }
+				triggerId="wp.post.published"
+				unsaved={ null }
+				onClose={ () => {} }
+			/>
+		);
+		await flush();
+		await click( button( container, 'Run preview' ) );
+		const payload = container.querySelector( 'pre' );
+		expect( payload?.getAttribute( 'tabindex' ) ).toBe( '0' );
+		expect( payload?.getAttribute( 'role' ) ).toBe( 'region' );
+		expect( payload?.getAttribute( 'aria-label' ) ).toBe( 'Payload' );
+		unmount();
+	} );
+
 	it( 'previews unsaved text without saving it', async () => {
 		const client = fakeClient( {
 			'GET samples': {

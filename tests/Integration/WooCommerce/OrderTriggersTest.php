@@ -93,6 +93,31 @@ final class OrderTriggersTest extends WooCommerceTestCase {
 		self::assertSame( array(), $this->events( OrderPaid::ID ), 'Submission is not payment.' );
 	}
 
+	public function test_a_block_submission_of_a_draft_fires_once_the_order_leaves_the_draft_status(): void {
+		$this->recording();
+
+		// WooCommerce 9.0: the block hook sees the draft, and payment moves it to pending after.
+		$early = self::pilot_order( 'checkout-draft' );
+		do_action( 'woocommerce_store_api_checkout_order_processed', $early );
+		self::assertSame( array(), $this->events( OrderSubmitted::ID ), 'Nothing while the order is a draft.' );
+		$early->update_status( 'pending' );
+		$early->update_status( 'processing' );
+
+		// Later WooCommerce: pending first, then the hook.
+		$late = self::pilot_order( 'checkout-draft' );
+		$late->update_status( 'pending' );
+		do_action( 'woocommerce_store_api_checkout_order_processed', $late );
+		$late->update_status( 'processing' );
+
+		// A draft that leaves the draft status without a checkout submission does not fire.
+		$other = self::pilot_order( 'checkout-draft' );
+		$other->update_status( 'pending' );
+
+		$submitted = $this->events( OrderSubmitted::ID );
+		self::assertSame( array( $early->get_id(), $late->get_id() ), array_map( static fn ( EventEnvelope $event ): int => $event->entities[0]->id, $submitted ) );
+		self::assertSame( array( '->pending', '->pending' ), self::transitions( $submitted ) );
+	}
+
 	public function test_a_repeated_submission_queues_one_delivery_per_flow(): void {
 		$order = self::pilot_order();
 		$first = ( new OrderSubmitted( new FixedClock() ) )->event( $order );

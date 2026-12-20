@@ -496,11 +496,92 @@ jobs:
           npx wp-env --config=.wp-env.e2e.json destroy --force || npx wp-env --config=.wp-env.e2e.json stop || true
           rm -f .wp-env.e2e.override.json
 
+  checkout:
+    # Decision D56 (4C): Playwright tests that place real cash-on-delivery orders on the classic
+    # and the block checkout, and build the pilot payload in the editor, with an axe scan of each
+    # screen (D49). WooCommerce 9.0 on the oldest and the latest on the latest WordPress, each
+    # with HPOS on and off (D55).
+    # The site of .wp-env.e2e-woocommerce.json never sends: it is not a production site, so the
+    # send gate holds every delivery, and WordPress blocks outbound HTTP (D50).
+    name: Checkout browser tests, WooCommerce ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    needs: [ js, php ]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: '9.0 on WP 6.6 / PHP 8.1, HPOS on'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip'
+            hpos: 'yes'
+          - label: '9.0 on WP 6.6 / PHP 8.1, HPOS off'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip'
+            hpos: 'no'
+          - label: 'latest on WP latest / PHP 8.3, HPOS on'
+            core: null
+            php: '8.3'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.zip'
+            hpos: 'yes'
+          - label: 'latest on WP latest / PHP 8.3, HPOS off'
+            core: null
+            php: '8.3'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.zip'
+            hpos: 'no'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22'
+          cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          tools: composer:v2
+          coverage: none
+      - run: npm ci
+      - run: npm run build
+      - run: composer install --no-dev --no-interaction --no-progress --prefer-dist
+      - run: npx playwright install --with-deps chromium
+      - name: Select WordPress, PHP and WooCommerce versions, with a master key made for this run only
+        run: |
+          # A throwaway key: 32 random bytes, masked in the log, never stored or reused.
+          key=$(openssl rand -base64 32)
+          echo "::add-mask::${key}"
+          printf '{"core": %s, "phpVersion": "%s", "plugins": [".", "%s"], "config": {"WEBHOOK_CRAFT_MASTER_KEY": "%s"}}' \
+            '${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}' '${{ matrix.php }}' '${{ matrix.woocommerce }}' "$key" > .wp-env.e2e-woocommerce.override.json
+      - run: npx wp-env --config=.wp-env.e2e-woocommerce.json start
+      - name: Select the order storage, and show the versions under test
+        run: |
+          # Decision D10: WP-CLI with 512 MB, which the latest WooCommerce needs.
+          wpcli() {
+            npx wp-env --config=.wp-env.e2e-woocommerce.json run cli wp --exec="ini_set('memory_limit', '512M');" "$@"
+          }
+          wpcli option update woocommerce_custom_orders_table_data_sync_enabled no
+          wpcli option update woocommerce_custom_orders_table_enabled ${{ matrix.hpos }}
+          versions=$(wpcli eval 'echo "WordPress " . get_bloginfo( "version" ) . ", WooCommerce " . WC_VERSION . ", HPOS " . ( \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? "on" : "off" ) . "\n";')
+          echo "$versions"
+          expected=$([ '${{ matrix.hpos }}' = 'yes' ] && echo 'HPOS on' || echo 'HPOS off')
+          printf '%s\n' "$versions" | grep -q "$expected" || { echo "::error::Expected ${expected}"; exit 1; }
+      - run: npx playwright test --config tests/E2E/playwright.woocommerce.config.ts
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkout-results-${{ strategy.job-index }}
+          path: artifacts/e2e-woocommerce/results
+          retention-days: 7
+      - if: always()
+        run: |
+          npx wp-env --config=.wp-env.e2e-woocommerce.json destroy --force || npx wp-env --config=.wp-env.e2e-woocommerce.json stop || true
+          rm -f .wp-env.e2e-woocommerce.override.json
+
   tested-tree:
     # Decision D44: records the git tree a fully successful pull request run tested, for job gate.
     name: Record the tested tree
     if: github.event_name == 'pull_request'
-    needs: [ js, php, integration, woocommerce, activation, e2e ]
+    needs: [ js, php, integration, woocommerce, activation, e2e, checkout ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
