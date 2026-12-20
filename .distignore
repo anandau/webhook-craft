@@ -4,6 +4,7 @@
 /.wp-env.json
 /.wp-env.integration.json
 /.wp-env.e2e.json
+/.wp-env.e2e-woocommerce.json
 /.wp-env.woocommerce.json
 /admin
 /docs

@@ -75,8 +75,14 @@ class OrderStatusChanged extends OrderTrigger implements EventFilterInterface {
 		return array(
 			'type'       => 'object',
 			'properties' => array(
-				'from' => $statuses + array( 'description' => 'Old statuses that fire, without the wc- prefix; any when not set.' ),
-				'to'   => $statuses + array( 'description' => 'New statuses that fire, without the wc- prefix; any when not set.' ),
+				'from' => $statuses + array(
+					'title'       => 'From statuses',
+					'description' => 'Old statuses that fire, without the wc- prefix, such as pending; any when not set.',
+				),
+				'to'   => $statuses + array(
+					'title'       => 'To statuses',
+					'description' => 'New statuses that fire, without the wc- prefix, such as processing; any when not set.',
+				),
 			),
 		);
 	}

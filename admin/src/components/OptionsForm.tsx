@@ -197,32 +197,41 @@ export function OptionsForm( {
 							/>
 						);
 					case 'array':
+						// The token field takes no help text, so the description follows it.
 						return (
-							<FormTokenField
-								key={ name }
-								__next40pxDefaultSize
-								__nextHasNoMarginBottom
-								label={ label }
-								value={
-									Array.isArray( current )
-										? current.filter(
-												( item ): item is string =>
-													typeof item === 'string'
-											)
-										: []
-								}
-								onChange={ ( tokens ) => {
-									const items = tokens.map( ( token ) =>
-										typeof token === 'string'
-											? token
-											: token.value
-									);
-									set(
-										name,
-										items.length === 0 ? undefined : items
-									);
-								} }
-							/>
+							<div key={ name }>
+								<FormTokenField
+									__next40pxDefaultSize
+									__nextHasNoMarginBottom
+									label={ label }
+									value={
+										Array.isArray( current )
+											? current.filter(
+													( item ): item is string =>
+														typeof item === 'string'
+												)
+											: []
+									}
+									onChange={ ( tokens ) => {
+										const items = tokens.map( ( token ) =>
+											typeof token === 'string'
+												? token
+												: token.value
+										);
+										set(
+											name,
+											items.length === 0
+												? undefined
+												: items
+										);
+									} }
+								/>
+								{ help !== undefined && (
+									<p className="components-base-control__help">
+										{ help }
+									</p>
+								) }
+							</div>
 						);
 					default:
 						// Multiline, so a text option such as a separator can hold a
