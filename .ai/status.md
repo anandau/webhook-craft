@@ -1,21 +1,22 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-20 by Claude (PR #34 round 1: F1 fixed; D59–D62 decided)_
+_Last updated: 2026-12-20 by Claude (checkpoint 4B merged; 4C started)_
 
 ## Now
 - **Milestone:** Phase 4 (issue #5), WooCommerce pilot; Phase 3 complete on 2026-12-20.
-- **Active task:** checkpoint 4B, WooCommerce adapter: draft PR #34 (branch `feature/phase-4b-woocommerce`), round 1 handed over.
+- **Active task:** checkpoint 4C, checkout browser tests and pilot payload (D56), branch `feature/phase-4c-checkout`; no PR yet.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Follow-ups:** WP 6.6 components do not know the Button prop `accessibleWhenDisabled` (console warning; decide whether to keep it). Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews PR #34 round 1 at the handover SHA.
+- Claude implements 4C and opens a draft PR.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-20 Checkpoint 4B merged (PR #34, `c7b12fb`) after the round-1 Codex review approved `a1f1933`; CI 16/16.
 - 2026-12-20 PR #34 round 1: F1 fixed (real-order samples need permission to edit that order; denied orders are not listed and are refused for previews and test sends). D59 approved, D60: A, D61: A (ADR-0025 accepted with corrections), D62: A.
 - 2026-12-20 4B handed over (round 0): WooCommerce adapter, five order triggers, 39 order fields, real-order samples, HPOS and checkout-blocks compatibility, ADR-0025 proposed; WooCommerce suite green on 9.0 and 11.4.1 with HPOS on and off; one-flow capture p95 9–16 ms (`docs/PERFORMANCE.md`).
 - 2026-12-20 Checkpoint 4A merged (PR #33, `da70efc`) after the round-1 Codex review approved `c833b04`; CI 13/13.
