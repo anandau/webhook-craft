@@ -21,7 +21,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 3D1 Operations UI: deliveries, test sends, credentials, sending and health, preview steps (PR #30, `562b913`; split D46; site-timezone dates D47)
   - [x] 3D2 Browser tests (Playwright, D32) and real-browser checks (PR #31, `23ed0e6`; split D46; D48–D52; ADR-0023 accepted with corrections)
 - [ ] Phase 4: WooCommerce pilot (plan: `docs/PHASE_4_PLAN.md`, in review; D53–D56)
-  - [ ] 4A Converter catalog, with `phone.normalize` (D54; ADR-0024 proposed; in review)
+  - [ ] 4A Converter catalog, with `phone.normalize` (D54, D57, D58; ADR-0024 accepted with corrections; in review)
   - [ ] 4B WooCommerce adapter: order fields, triggers, HPOS (D55)
   - [ ] 4C Checkout browser tests and pilot payload (D56)
   - [ ] 4D WordPress triggers: post updated, user registered, comment approved (D53)
@@ -42,11 +42,10 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - **The ISO 4217 minor-unit table:** `CurrencyMinorUnits`, 165 currencies, generated from the list of 2026-09-17.
 - **Number formatting** with standard or Indian grouping (`NumberText`).
 - **No locale data or `ext-intl`** anywhere.
-- **`phone.normalize`** runs on `giggsey/libphonenumber-for-php-lite` 9.0.45, bundled under `WPVibes\WebhookCraft\Vendor\` with Strauss 0.32.0 (D54, ADR-0024 proposed). The original package and Strauss's alias file are removed, so no other plugin gets our copy.
+- **`phone.normalize`** runs on `giggsey/libphonenumber-for-php-lite` 9.0.45, bundled under `WPVibes\WebhookCraft\Vendor\` with Strauss 0.32.0 (D54, ADR-0024). The original package and Strauss's alias file are removed, so no other plugin gets our copy.
 - **The pilot fixture** compiles byte for byte on the real phone step. The test-only phone double is gone.
-- Open:
-  - ADR-0024 awaits acceptance.
-  - Plugin Check of the release zip runs in Phase 5 (ADR-0006).
+- **Extensions (D57):** `phone.normalize` alone needs `mbstring`, or `iconv` for the polyfill. Without both, it is refused with `webhook_craft_phone_unavailable`, and health and the Status screen report "Phone formatting" unavailable; CI checks both cases under `php -n`.
+- **Packaging (D58):** the activation jobs check the shipped files for the prefixed library, its licence and no build tools. The release zip and Plugin Check run in Phase 5 (ADR-0006).
 
 ## Phase 3, checkpoint 3D2: what exists
 

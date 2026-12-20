@@ -17,7 +17,8 @@ use WPVibes\WebhookCraft\Domain\Transform\TransformException;
 
 /**
  * `text.strip_html`: plain text from HTML. Comments, and `script` and `style` elements with
- * their content, are removed; other tags are removed and their text kept. A tag is `<`
+ * their content, are removed (only those exact tag names: a custom element such as
+ * `<script-widget>` is an ordinary tag, and its text is kept); other tags are removed and their text kept. A tag is `<`
  * followed by a letter, `/`, `!` or `?`, up to the next `>` outside quoted attribute values,
  * so "a < b" stays as text. Character references such as `&amp;` are then decoded once,
  * unless `decode_entities` is false, so the result may contain `<` as text. Whitespace is
@@ -71,7 +72,7 @@ final class TextStripHtml extends BuiltinTransformer {
 		$text = preg_replace(
 			array(
 				'/<!--.*?(?:-->|\z)/su',
-				'#<(script|style)\b[^>]*+>.*?(?:</\1\s*+>|\z)#isu',
+				'#<(script|style)(?=[\s/>])(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>.*?(?:</\1(?=[\s/>])[^>]*+>|\z)#isu',
 				'#<(?:/?[a-z][^\s/>]*+|!|\?)(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>#iu',
 			),
 			'',

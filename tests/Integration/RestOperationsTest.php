@@ -507,6 +507,7 @@ final class RestOperationsTest extends IntegrationTestCase {
 		self::assertIsString( $health['queue']['oldest_waiting_at'] );
 		self::assertContains( $health['scheduler']['available'], array( true, false ) );
 		self::assertArrayHasKey( 'failures', $health['dispatch'] );
+		self::assertSame( array( 'phone' => true ), $health['converters'], 'The test site has mbstring, so phone formatting is available (D57).' );
 		self::assertStringNotContainsString( 'http', strtolower( (string) wp_json_encode( $health ) ), 'No URL in health.' );
 
 		// While the schema is not current, health still answers.

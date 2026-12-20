@@ -210,6 +210,8 @@ export interface Health {
 		lastCode: string | null;
 		lastAt: string | null;
 	};
+	/** Whether `phone.normalize` can run here (D57); null when not reported. */
+	phoneFormatting: boolean | null;
 	environment: string;
 }
 
@@ -220,6 +222,7 @@ export function parseHealth( raw: unknown ): Health {
 	const scheduler = obj( data.scheduler );
 	const dispatch = obj( data.dispatch );
 	const watchdog = scheduler.watchdog_scheduled;
+	const phone = obj( data.converters ).phone;
 
 	return {
 		schema: nstr( data.schema ),
@@ -243,6 +246,7 @@ export function parseHealth( raw: unknown ): Health {
 			lastCode: nstr( dispatch.last_code ),
 			lastAt: nstr( dispatch.last_at ),
 		},
+		phoneFormatting: typeof phone === 'boolean' ? phone : null,
 		environment: str( data.environment, 'unknown' ),
 	};
 }

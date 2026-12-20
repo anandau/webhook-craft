@@ -107,6 +107,14 @@ jobs:
       - run: composer lint:php
       - run: composer analyse
       - run: composer test:php
+      - name: Phone formatting without mbstring, and without mbstring and iconv (D57)
+        run: |
+          # PHPUnit needs mbstring, so these two cases run a plain script with no php.ini extensions.
+          extension_dir=$(php -r 'echo ini_get("extension_dir");')
+          php -n -d extension_dir="$extension_dir" -d extension=iconv tests/Smoke/phone-without-mbstring.php | tee polyfill.log
+          grep -qx 'phone-without-mbstring: polyfill ok' polyfill.log
+          php -n tests/Smoke/phone-without-mbstring.php | tee unavailable.log
+          grep -qx 'phone-without-mbstring: unavailable ok' unavailable.log
 
   integration:
     # Decisions D14 and D17: WordPress integration suite (persistence, migrations, vault) in a
@@ -205,6 +213,29 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: composer install --no-dev --no-interaction --no-progress --prefer-dist
+      - name: The shipped files hold the bundled phone library, without the build tools (D58)
+        run: |
+          # The release zip takes the tree minus .distignore (ADR-0006); the zip itself and Plugin Check come in Phase 5.
+          ship=$(mktemp -d)
+          rsync -a --exclude-from=.distignore ./ "$ship/"
+          for file in vendor/autoload.php vendor-prefixed/autoload.php \
+            vendor-prefixed/giggsey/libphonenumber-for-php-lite/LICENSE.txt \
+            vendor-prefixed/giggsey/libphonenumber-for-php-lite/src/PhoneNumberUtil.php \
+            vendor/symfony/polyfill-mbstring/LICENSE vendor/symfony/polyfill-mbstring/bootstrap.php; do
+            test -f "$ship/$file" || { echo "Missing from the shipped files: $file"; exit 1; }
+          done
+          for path in tools vendor/giggsey vendor/composer/autoload_aliases.php; do
+            test ! -e "$ship/$path" || { echo "Must not ship: $path"; exit 1; }
+          done
+          cat > "$RUNNER_TEMP/shipped-phone.php" <<'PHP'
+          <?php
+          require $argv[1] . '/vendor/autoload.php';
+          require $argv[1] . '/vendor-prefixed/autoload.php';
+          if ( class_exists( 'libphonenumber\\PhoneNumberUtil' ) ) { exit( 1 ); }
+          $util = \WPVibes\WebhookCraft\Vendor\libphonenumber\PhoneNumberUtil::getInstance();
+          echo $util->format( $util->parse( '98765 43210', 'IN' ), \WPVibes\WebhookCraft\Vendor\libphonenumber\PhoneNumberFormat::E164 ), "\n";
+          PHP
+          test "$(php "$RUNNER_TEMP/shipped-phone.php" "$ship")" = '+919876543210'
       - name: Select WordPress and PHP versions
         run: |
           echo '{"core": ${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}, "phpVersion": "${{ matrix.php }}"}' > .wp-env.override.json

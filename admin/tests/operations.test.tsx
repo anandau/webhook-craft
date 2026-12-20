@@ -1,6 +1,7 @@
 import { ApiError } from '../src/api/client';
 import { Credentials } from '../src/screens/Credentials';
 import { HealthPanel, SendingControls } from '../src/screens/Settings';
+import { parseHealth } from '../src/api/operations';
 import {
 	button,
 	choose,
@@ -376,6 +377,7 @@ describe( 'health', () => {
 					last_code: 'webhook_craft_database_error',
 					last_at: '2026-12-19T10:00:00Z',
 				},
+				converters: { phone: false },
 				environment: 'staging',
 			},
 		} );
@@ -394,6 +396,19 @@ describe( 'health', () => {
 		expect( text ).toContain( 'Waiting deliveriesUnknown' );
 		expect( text ).toContain( '2 (last: webhook_craft_database_error' );
 		expect( text ).toContain( 'Environment typestaging' );
+		expect( text ).toContain(
+			'Phone formattingNot available: PHP on this server has neither the mbstring nor the iconv extension'
+		);
 		unmount();
+	} );
+
+	it( 'shows phone formatting as available, or unknown when not reported', () => {
+		expect(
+			parseHealth( { converters: { phone: true } } ).phoneFormatting
+		).toBe( true );
+		expect( parseHealth( {} ).phoneFormatting ).toBeNull();
+		expect(
+			parseHealth( { converters: { phone: 'yes' } } ).phoneFormatting
+		).toBeNull();
 	} );
 } );

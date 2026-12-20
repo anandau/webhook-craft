@@ -24,10 +24,37 @@ use WPVibes\WebhookCraft\Vendor\libphonenumber\PhoneNumberUtil;
  * number written without a country code needs `region`, the ISO 3166 country it is dialled
  * in; nothing is ever prefixed blindly. A number the metadata does not accept as valid is
  * `webhook_craft_invalid_phone`, never a guess. Extensions are not kept.
+ *
+ * The library needs PHP's `mbstring` extension, or else `iconv`, which the bundled mbstring
+ * polyfill is built on (D57). On a host with neither, this transformer alone is unavailable:
+ * publish and runtime refuse it with `webhook_craft_phone_unavailable`, and health reports it.
  */
 final class PhoneNormalize extends BuiltinTransformer {
 
 	private const MAX_INPUT_BYTES = 64;
+
+	/**
+	 * Whether the host can run the library.
+	 *
+	 * @var bool
+	 */
+	private readonly bool $available;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param bool|null $available Whether the host can run the library; null detects it.
+	 */
+	public function __construct( ?bool $available = null ) {
+		$this->available = $available ?? self::host_supports();
+	}
+
+	/**
+	 * Whether this PHP has `mbstring`, or `iconv` for the polyfill (D57).
+	 */
+	public static function host_supports(): bool {
+		return extension_loaded( 'mbstring' ) || extension_loaded( 'iconv' );
+	}
 
 	/**
 	 * Definition.
@@ -73,9 +100,12 @@ final class PhoneNormalize extends BuiltinTransformer {
 	 * The region must be one the metadata supports.
 	 *
 	 * @param array<string, mixed> $options Options.
-	 * @throws TransformException When it is not.
+	 * @throws TransformException When it is not, or the host cannot run the library.
 	 */
 	public function validate_options( array $options ): void {
+		if ( ! $this->available ) {
+			throw new TransformException( 'webhook_craft_phone_unavailable' );
+		}
 		if ( null !== self::option( $options, 'region' ) && ! in_array( self::string_option( $options, 'region', '' ), PhoneNumberUtil::getInstance()->getSupportedRegions(), true ) ) {
 			throw new TransformException( 'webhook_craft_invalid_region' );
 		}
@@ -87,7 +117,7 @@ final class PhoneNormalize extends BuiltinTransformer {
 	 * @param DataValue            $input   Input.
 	 * @param array<string, mixed> $options Options.
 	 * @param TransformContext     $context Context.
-	 * @throws TransformException When the number is not valid.
+	 * @throws TransformException When the number is not valid, or the host cannot run the library.
 	 */
 	public function transform( DataValue $input, array $options, TransformContext $context ): DataValue {
 		$this->validate_options( $options );

@@ -20,6 +20,8 @@ The same rules apply as in Phase 3:
 | D54 | Phone normalization dependency | `giggsey/libphonenumber-for-php-lite` 9.0.45 (Apache-2.0; 547 KB zipped, 2.5 MB installed; PHP ^8.1; requires `symfony/polyfill-mbstring`) is approved as a runtime dependency for `phone.normalize`. It is bundled under the plugin's own namespace prefix with Strauss (MIT), a development-only build tool, so another plugin's copy cannot replace it. The ADR in 4A records the full evaluation (size, licence, transitive packages, maintenance, alternatives) |
 | D55 | WooCommerce versions | Minimum WooCommerce 9.0. Every WooCommerce test runs on 9.0 and the latest version, each with HPOS on and with HPOS off (posts storage). On an older WooCommerce, or without WooCommerce, the order triggers are unavailable with a stated reason, and the WordPress triggers still work |
 | D56 | Checkout tests | Browser tests place real cash-on-delivery orders on both the classic and the block checkout of the disposable test site, which never sends (D50). They check that exactly one delivery is queued with the expected frozen payload, and that an abandoned block-checkout draft queues nothing. PHP integration tests with WooCommerce loaded cover paid, status-change, completed and cancelled events, HPOS on and off, and the other §17.2 cases |
+| D57 | Phone library extensions (4A, PR #33) | `phone.normalize` alone needs `mbstring`, or `iconv` for the bundled polyfill. On a host with neither, the plugin activates, `phone.normalize` is refused with `webhook_craft_phone_unavailable`, and health reports it. ADR-0024 accepted with corrections |
+| D58 | 4A packaging gate (PR #33) | CI checks the shipped files (tree minus `.distignore`) for the prefixed library, its licence and no build tools; the release zip and Plugin Check run in Phase 5 |
 
 ## Checkpoints
 
@@ -41,7 +43,7 @@ The same rules apply as in Phase 3:
    - empty arrays; stable `collection.unique`; `collection.sum` of decimals and integers without floating point.
 3. `phone.normalize` uses the bundled, prefixed library. A region is required for national numbers, and the output is E.164 or digits only. An invalid number is an error, never a guess. Results do not depend on another plugin's copy of the library.
 4. The pilot fixture `order-pilot.v1.json` with `order-1042.synthetic.json` compiles byte for byte to `order-pilot.payload.json` with every real transformer. `PhoneNormalizeFixtureDouble` is gone.
-5. The release zip contains the prefixed library and its licence, and no development tool. Plugin Check and the activation jobs pass.
+5. The shipped files (the tree minus `.distignore`, after `composer install --no-dev`) contain the prefixed library and its licence, and no development tool, and normalize a phone number from their own autoloaders; the activation jobs pass. The release zip itself and Plugin Check run in Phase 5 (D58, amended 2026-12-20).
 6. All CI jobs are green on the final head.
 
 ## 4B acceptance criteria

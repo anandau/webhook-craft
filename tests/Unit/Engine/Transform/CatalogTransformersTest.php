@@ -11,14 +11,18 @@ namespace WPVibes\WebhookCraft\Tests\Unit\Engine\Transform;
 
 use DateTimeZone;
 use PHPUnit\Framework\TestCase;
+use Symfony\Polyfill\Mbstring\Mbstring;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\Path;
 use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
+use WPVibes\WebhookCraft\Domain\Transform\TransformContext;
+use WPVibes\WebhookCraft\Domain\Transform\TransformException;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationContext;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationException;
 use WPVibes\WebhookCraft\Engine\Json\JsonSerializer;
 use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
 use WPVibes\WebhookCraft\Engine\Number\CurrencyMinorUnits;
+use WPVibes\WebhookCraft\Engine\Transform\Builtin\PhoneNormalize;
 use WPVibes\WebhookCraft\Engine\Transform\TransformPipeline;
 use WPVibes\WebhookCraft\Tests\Support\CoreCatalog;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
@@ -112,6 +116,10 @@ final class CatalogTransformersTest extends TestCase {
 		self::assertSame( 'link', self::raw( 'text.strip_html', DataValue::string( '<a href="x>y" title=\'a>b\'>link</a>' ) ), '> inside quoted attributes.' );
 		self::assertSame( 'x', self::raw( 'text.strip_html', DataValue::string( '<!DOCTYPE html><?xml version="1.0"?>x' ) ) );
 		self::assertSame( 'kept', self::raw( 'text.strip_html', DataValue::string( '<SCRIPT>gone</SCRIPT>kept<script>unclosed' ) ), 'Case-insensitive; an unclosed script runs to the end.' );
+		self::assertSame( 'Keep thisAfter', self::raw( 'text.strip_html', DataValue::string( '<script-widget>Keep this</script-widget><p>After</p>' ) ), 'A custom element named script-… is an ordinary tag (F1).' );
+		self::assertSame( 'Guide: ok', self::raw( 'text.strip_html', DataValue::string( '<style-guide data-x="1">Guide: </style-guide><b>ok</b>' ) ), 'Likewise style-….' );
+		self::assertSame( 'ab', self::raw( 'text.strip_html', DataValue::string( 'a<script type="t" data-x="a>b"></script-x>gone</script >b' ) ), 'A real script ends only at its own end tag; > inside its quoted attributes.' );
+		self::assertSame( 'ab', self::raw( 'text.strip_html', DataValue::string( 'a<style/>gone</style/>b' ) ) );
 		self::assertSame( 'webhook_craft_invalid_utf8@/transforms/0', self::failure( 'text.strip_html', DataValue::string( "<p>\xFF</p>" ) ) );
 	}
 
@@ -286,6 +294,43 @@ final class CatalogTransformersTest extends TestCase {
 	public function test_phone_normalize_uses_the_bundled_copy_only(): void {
 		self::assertFalse( class_exists( 'libphonenumber\PhoneNumberUtil' ), 'The original class name is never defined or aliased (D54).' );
 		self::assertTrue( class_exists( 'WPVibes\WebhookCraft\Vendor\libphonenumber\PhoneNumberUtil' ) );
+	}
+
+	public function test_phone_normalize_is_unavailable_without_mbstring_and_iconv(): void {
+		$unavailable = new PhoneNormalize( false );
+		$options     = array( 'region' => DataValue::string( 'IN' ) );
+		$context     = new TransformContext( 'en_US', new DateTimeZone( 'UTC' ), new FixedClock() );
+		$stages      = array(
+			'publish' => static fn () => $unavailable->validate_options( $options ),
+			'runtime' => static fn () => $unavailable->transform( DataValue::string( '98765 43210' ), $options, $context ),
+		);
+		foreach ( $stages as $stage => $call ) {
+			try {
+				$call();
+				self::fail( 'The ' . $stage . ' check passed without the extensions.' );
+			} catch ( TransformException $e ) {
+				self::assertSame( 'webhook_craft_phone_unavailable', $e->getMessage(), $stage );
+			}
+		}
+
+		self::assertSame( '+919876543210', ( new PhoneNormalize( true ) )->transform( DataValue::string( '98765 43210' ), $options, $context )->raw() );
+		self::assertSame( extension_loaded( 'mbstring' ) || extension_loaded( 'iconv' ), PhoneNormalize::host_supports() );
+	}
+
+	public function test_the_mbstring_polyfill_matches_the_extension_on_phone_input(): void {
+		self::assertSame( '+919876543210', self::raw( 'phone.normalize', DataValue::string( '０９８７６ ５４３２１０' ), '{"region":"IN"}' ), 'Full-width digits go through the mb_* calls.' );
+
+		// Without mbstring, the library's mb_strlen, mb_substr and mb_strtoupper calls are the polyfill's (D57).
+		foreach ( array( '+91 98765-43210', '０９８７６ ５４３２１０', '+९१ ९८७६५', 'tel:+1-650-253-0000;ext=12', "\u{FF0B}44 ab" ) as $text ) {
+			self::assertSame( mb_strlen( $text, 'UTF-8' ), Mbstring::mb_strlen( $text, 'UTF-8' ), $text );
+			self::assertSame( mb_strlen( $text ), Mbstring::mb_strlen( $text ), $text );
+			$length = mb_strlen( $text, 'UTF-8' );
+			for ( $i = 0; $i < $length; $i++ ) {
+				$character = mb_substr( $text, $i, 1, 'UTF-8' );
+				self::assertSame( $character, Mbstring::mb_substr( $text, $i, 1, 'UTF-8' ), $text );
+				self::assertSame( mb_strtoupper( $character, 'UTF-8' ), Mbstring::mb_strtoupper( $character, 'UTF-8' ), $text );
+			}
+		}
 	}
 
 	public function test_collection_sum_is_exact(): void {
