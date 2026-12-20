@@ -2,8 +2,9 @@
  * The pilot in the editor (4C criteria 4 and 5; ARCHITECTURE.md §17.3 item 2). An
  * administrator builds the nested §16 A order payload with lists built from each item, a join
  * and a chain of converters, and the preview equals the fixture without writing a delivery.
- * The status trigger's from and to selectors are editable, and every screen passes the axe
- * scan (D49).
+ * The status trigger's from and to selectors are editable. Every plugin screen, tab, dialog
+ * and panel the tests open passes the axe scan (D49): the flow list, the Add flow dialog, the
+ * Trigger, Payload and Destination tabs and the Preview panel.
  */
 import { expect, test } from '@wordpress/e2e-test-utils-playwright';
 import type { RequestUtils } from '@wordpress/e2e-test-utils-playwright';
@@ -30,11 +31,13 @@ async function deliveryCount( requestUtils: RequestUtils ): Promise< number > {
  */
 async function createFlow( page: Page, name: string ): Promise< void > {
 	await open( page );
+	// The flow list, with the seeded pilot flow and the flows earlier tests made.
+	await expectAccessible( page );
 	await page.getByRole( 'button', { name: 'Add flow', exact: true } ).click();
-	await page
-		.getByRole( 'dialog', { name: 'Add flow' } )
-		.getByLabel( 'Name' )
-		.fill( name );
+	const dialog = page.getByRole( 'dialog', { name: 'Add flow' } );
+	await expect( dialog ).toBeVisible();
+	await dialog.getByLabel( 'Name' ).fill( name );
+	await expectAccessible( page );
 	await page.getByRole( 'button', { name: 'Create' } ).click();
 	await expect( page.getByLabel( 'Flow name' ) ).toHaveValue( name );
 }
@@ -49,6 +52,7 @@ async function setDestination( page: Page ): Promise< void > {
 	await page
 		.getByLabel( 'Send to (HTTPS address)' )
 		.fill( 'https://example.com/webhook' );
+	await expectAccessible( page );
 }
 
 async function saveDraft( page: Page ): Promise< void > {

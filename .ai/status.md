@@ -1,21 +1,22 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-20 by Claude (4C handed over, round 0)_
+_Last updated: 2026-12-20 by Claude (PR #35 round 1: F1, F2 fixed; D63: A)_
 
 ## Now
 - **Milestone:** Phase 4 (issue #5), WooCommerce pilot; Phase 3 complete on 2026-12-20.
-- **Active task:** checkpoint 4C, checkout browser tests and pilot payload (D56): draft PR #35 (branch `feature/phase-4c-checkout`), round 0 handed over.
+- **Active task:** checkpoint 4C, checkout browser tests and pilot payload (D56): draft PR #35 (branch `feature/phase-4c-checkout`), round 1 handed over.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Follow-ups:** WP 6.6 components do not know the Button prop `accessibleWhenDisabled` (console warning; decide whether to keep it). Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews PR #35 round 0 at the handover SHA.
+- Codex reviews PR #35 round 1 at the handover SHA.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-20 PR #35 round 1: F1 (checkout browser tests in all four D55 cells: 9.0 and latest, HPOS on and off) and F2 (axe scans of the flow list, Add flow dialog and Destination tab) fixed; D63: A (checkout site config excluded from releases).
 - 2026-12-20 4C handed over (round 0): checkout browser tests (7 per cell; WooCommerce 9.0 HPOS off, latest HPOS on), the pilot payload built and previewed in the editor, status selectors, `docs/PILOT_OPEN_QUESTIONS.md`. Found and fixed: block orders on WooCommerce 9.0 queued nothing; preview warning text; keyboard scrolling of the payload.
 - 2026-12-20 Checkpoint 4B merged (PR #34, `c7b12fb`) after the round-1 Codex review approved `a1f1933`; CI 16/16.
 - 2026-12-20 PR #34 round 1: F1 fixed (real-order samples need permission to edit that order; denied orders are not listed and are refused for previews and test sends). D59 approved, D60: A, D61: A (ADR-0025 accepted with corrections), D62: A.

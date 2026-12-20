@@ -191,6 +191,11 @@ jobs:
             php: '8.1'
             woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip'
             hpos: 'yes'
+          - label: '9.0 on WP 6.6 / PHP 8.1, HPOS on'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip'
+            hpos: 'yes'
           - label: '9.0 on WP 6.6 / PHP 8.1, HPOS off'
             core: 'https://wordpress.org/wordpress-6.6.2.zip'
             php: '8.1'
@@ -201,6 +206,11 @@ jobs:
             php: '8.3'
             woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.zip'
             hpos: 'yes'
+          - label: 'latest on WP latest / PHP 8.3, HPOS off'
+            core: null
+            php: '8.3'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.zip'
+            hpos: 'no'
           - label: 'latest on WP latest / PHP 8.3, HPOS off'
             core: null
             php: '8.3'
@@ -499,8 +509,8 @@ jobs:
   checkout:
     # Decision D56 (4C): Playwright tests that place real cash-on-delivery orders on the classic
     # and the block checkout, and build the pilot payload in the editor, with an axe scan of each
-    # screen (D49). WooCommerce 9.0 on the oldest and the latest on the latest WordPress (D55),
-    # one with each order storage.
+    # screen (D49). WooCommerce 9.0 on the oldest and the latest on the latest WordPress, each
+    # with HPOS on and off (D55).
     # The site of .wp-env.e2e-woocommerce.json never sends: it is not a production site, so the
     # send gate holds every delivery, and WordPress blocks outbound HTTP (D50).
     name: Checkout browser tests, WooCommerce ${{ matrix.label }}
@@ -510,6 +520,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - label: '9.0 on WP 6.6 / PHP 8.1, HPOS on'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip'
+            hpos: 'yes'
           - label: '9.0 on WP 6.6 / PHP 8.1, HPOS off'
             core: 'https://wordpress.org/wordpress-6.6.2.zip'
             php: '8.1'
@@ -520,6 +535,11 @@ jobs:
             php: '8.3'
             woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.zip'
             hpos: 'yes'
+          - label: 'latest on WP latest / PHP 8.3, HPOS off'
+            core: null
+            php: '8.3'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.zip'
+            hpos: 'no'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
