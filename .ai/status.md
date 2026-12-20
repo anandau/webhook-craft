@@ -1,21 +1,22 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-20 by Claude (PR #35 round 2: F3 fixed)_
+_Last updated: 2026-12-20 by Claude (checkpoint 4C merged; 4D started)_
 
 ## Now
 - **Milestone:** Phase 4 (issue #5), WooCommerce pilot; Phase 3 complete on 2026-12-20.
-- **Active task:** checkpoint 4C, checkout browser tests and pilot payload (D56): draft PR #35 (branch `feature/phase-4c-checkout`), round 2 handed over.
+- **Active task:** checkpoint 4D, WordPress triggers: post updated, user registered, comment approved (D53), branch `feature/phase-4d-wordpress-triggers`; no PR yet.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Follow-ups:** WP 6.6 components do not know the Button prop `accessibleWhenDisabled` (console warning; decide whether to keep it). Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews PR #35 round 2 at the handover SHA.
+- Claude implements 4D and opens a draft PR.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-20 Checkpoint 4C merged (PR #35, `5dfd0c4`) after the round-2 Codex review approved `b8fe0bb`; CI 20/20.
 - 2026-12-20 PR #35 round 2: F3 fixed (the WooCommerce integration job's matrix restored as on main; round 1 had duplicated two of its cells). Round 1 was approved at `e143e72` with F3 as non-blocking.
 - 2026-12-20 PR #35 round 1: F1 (checkout browser tests in all four D55 cells: 9.0 and latest, HPOS on and off) and F2 (axe scans of the flow list, Add flow dialog and Destination tab) fixed; D63: A (checkout site config excluded from releases).
 - 2026-12-20 4C handed over (round 0): checkout browser tests (7 per cell; WooCommerce 9.0 HPOS off, latest HPOS on), the pilot payload built and previewed in the editor, status selectors, `docs/PILOT_OPEN_QUESTIONS.md`. Found and fixed: block orders on WooCommerce 9.0 queued nothing; preview warning text; keyboard scrolling of the payload.
