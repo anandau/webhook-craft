@@ -1,21 +1,23 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-20 by Claude (Phase 3 complete)_
+_Last updated: 2026-12-20 by Claude (Phase 4 plan)_
 
 ## Now
-- **Milestone:** Phase 3 (issue #4) complete on 2026-12-20; Phase 4 (WooCommerce pilot) next.
-- **Active task:** none.
+- **Milestone:** Phase 4 (issue #5), WooCommerce pilot; Phase 3 complete on 2026-12-20.
+- **Active task:** Phase 4 plan (branch `docs/phase-4-plan`), draft PR #32, round 1.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Follow-ups:** WP 6.6 components do not know the Button prop `accessibleWhenDisabled` (console warning; decide whether to keep it). Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Claude: draft the Phase 4 (WooCommerce pilot) plan for product-owner review.
+- Codex reviews the plan PR; the product owner accepts it by merging; then 4A starts.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-20 PR #32 round 1: F1 fixed (4B measures capture overhead: one-flow, 10-line p95 against the 100 ms target, and a 10-flow, 100-line profile).
+- 2026-12-20 Phase 4 plan drafted: checkpoints 4A–4D; D53 (WordPress triggers in 4D), D54 (libphonenumber-for-php-lite 9.0.45, prefixed with Strauss), D55 (WooCommerce 9.0 and latest, HPOS on and off), D56 (real browser checkout tests). Issue #4 closed.
 - 2026-12-20 Checkpoint 3D2 merged (PR #31, `23ed0e6`) after the round-1 Codex review approved `d1a4624`. Phase 3 complete.
 - 2026-12-20 PR #31 round 1: F1 (every dialog and panel scanned) and F2 (every credential answer and field checked for the secrets) fixed; D52: A, ADR-0023 accepted with corrections (Claude+Codex under the PO's delegation); CI 13/13.
 - 2026-12-20 3D2 handed over (round 0): 9 Playwright tests with axe scans, green on WP 6.6 and latest; D48–D50 (PO), D51 (Claude+Codex under the PO's delegation); PR #28 (D44) merged as `08dded1`.
