@@ -22,14 +22,22 @@ use WPVibes\WebhookCraft\Integrations\WooCommerce\Triggers\OrderPaid;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\Triggers\OrderStatusChanged;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\Triggers\OrderSubmitted;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\WooCommerceSupport;
+use WPVibes\WebhookCraft\Integrations\WordPress\Providers\CommentProvider;
 use WPVibes\WebhookCraft\Integrations\WordPress\Providers\EventProvider;
 use WPVibes\WebhookCraft\Integrations\WordPress\Providers\PostProvider;
 use WPVibes\WebhookCraft\Integrations\WordPress\Providers\SiteProvider;
+use WPVibes\WebhookCraft\Integrations\WordPress\Providers\UserProvider;
+use WPVibes\WebhookCraft\Integrations\WordPress\Samples\CommentSamples;
 use WPVibes\WebhookCraft\Integrations\WordPress\Samples\PostSamples;
+use WPVibes\WebhookCraft\Integrations\WordPress\Samples\UserSamples;
+use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\CommentApproved;
 use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
+use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostUpdated;
+use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\UserRegistered;
 
 /**
- * The triggers, providers and synthetic samples of this site: the WordPress ones always,
+ * The triggers, providers and synthetic samples of this site: the WordPress ones (post
+ * published and updated, user registered, comment approved; ADR-0026) always,
  * and the WooCommerce ones only with WooCommerce 9.0 or later (D55, ADR-0025). Otherwise the
  * order triggers are listed as unavailable with the reason.
  */
@@ -69,7 +77,7 @@ final class TriggerSet {
 	 * @return list<TriggerInterface>
 	 */
 	public static function site_triggers( ClockInterface $clock ): array {
-		$triggers = array( new PostPublished( $clock ) );
+		$triggers = array( new PostPublished( $clock ), new PostUpdated( $clock ), new UserRegistered( $clock ), new CommentApproved( $clock ) );
 		if ( null === WooCommerceSupport::unavailable_reason() ) {
 			array_push( $triggers, new OrderSubmitted( $clock ), new OrderStatusChanged( $clock ), new OrderPaid( $clock ), new OrderCompleted( $clock ), new OrderCancelled( $clock ) );
 		}
@@ -87,7 +95,7 @@ final class TriggerSet {
 	 */
 	public static function of( array $triggers, array $unavailable = array() ): self {
 		$by_id     = array();
-		$providers = array( new EventProvider(), new SiteProvider(), new PostProvider() );
+		$providers = array( new EventProvider(), new SiteProvider(), new PostProvider(), new UserProvider(), new CommentProvider() );
 		$orders    = false;
 		foreach ( $triggers as $trigger ) {
 			$by_id[ $trigger->definition()->id() ] = $trigger;
@@ -117,7 +125,13 @@ final class TriggerSet {
 	public function sample_labels(): array {
 		$labels = array();
 		foreach ( $this->triggers as $id => $trigger ) {
-			$labels[ $id ] = in_array( 'order', $trigger->definition()->provider_ids(), true ) ? OrderSamples::labels() : PostSamples::labels();
+			$providers     = $trigger->definition()->provider_ids();
+			$labels[ $id ] = match ( true ) {
+				in_array( 'order', $providers, true )   => OrderSamples::labels(),
+				in_array( 'comment', $providers, true ) => CommentSamples::labels(),
+				in_array( 'user', $providers, true )    => UserSamples::labels(),
+				default                                 => PostSamples::labels(),
+			};
 		}
 
 		return $labels;
@@ -133,6 +147,20 @@ final class TriggerSet {
 		$post = PostSamples::fields( $sample_id );
 		if ( null !== $post ) {
 			return array( 'post' => $post );
+		}
+
+		$user = UserSamples::fields( $sample_id );
+		if ( null !== $user ) {
+			return array( 'user' => $user );
+		}
+
+		// A synthetic comment is on the synthetic post.
+		$comment = CommentSamples::fields( $sample_id );
+		if ( null !== $comment ) {
+			return array(
+				'comment' => $comment,
+				'post'    => PostSamples::fields( PostSamples::BASIC ) ?? array(),
+			);
 		}
 
 		$order = OrderSamples::fields( $sample_id );

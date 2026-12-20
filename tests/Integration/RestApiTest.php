@@ -17,7 +17,9 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
+use WPVibes\WebhookCraft\Integrations\WordPress\Samples\CommentSamples;
 use WPVibes\WebhookCraft\Integrations\WordPress\Samples\PostSamples;
+use WPVibes\WebhookCraft\Integrations\WordPress\Samples\UserSamples;
 use WPVibes\WebhookCraft\Rest\RestServices;
 use WPVibes\WebhookCraft\Rest\Routes;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
@@ -311,6 +313,11 @@ final class RestApiTest extends IntegrationTestCase {
 		self::assertNotSame( array(), $catalog['transformers'] );
 		self::assertNotSame( array(), $catalog['operators'] );
 		self::assertSame( array( PostSamples::BASIC => 'Sample post (synthetic)' ), $catalog['samples']['wp.post.published'] );
+		self::assertSame( array( PostSamples::BASIC => 'Sample post (synthetic)' ), $catalog['samples']['wp.post.updated'] );
+		self::assertSame( UserSamples::labels(), $catalog['samples']['wp.user.registered'] );
+		self::assertSame( CommentSamples::labels(), $catalog['samples']['wp.comment.approved'] );
+		self::assertContains( 'user', array_column( $catalog['providers'], 'id' ) );
+		self::assertContains( 'comment', array_column( $catalog['providers'], 'id' ) );
 		self::assertSame( 8, $catalog['limits']['max_attempts'] );
 	}
 
@@ -680,5 +687,96 @@ final class RestApiTest extends IntegrationTestCase {
 		$revealed = self::data( self::preview( $definition, self::record( $post ), true ) );
 		self::assertFalse( $revealed['redacted'] );
 		self::assertStringContainsString( '"title":' . $this->admin, (string) $revealed['payload_json'] );
+	}
+
+	/**
+	 * A record sample of a type.
+	 *
+	 * @param string $type Record type.
+	 * @param int    $id   Record ID.
+	 * @return array<string, mixed>
+	 */
+	private static function sample_of( string $type, int $id ): array {
+		return array(
+			'type' => $type,
+			'id'   => $id,
+		);
+	}
+
+	/**
+	 * A definition on a trigger with one field in its payload.
+	 *
+	 * @param string $trigger Trigger ID.
+	 * @param string $field   Field ID.
+	 */
+	private static function field_definition( string $trigger, string $field ): string {
+		$definition = json_decode( self::definition(), true );
+		self::assertIsArray( $definition );
+		$definition['trigger']['id'] = $trigger;
+		$definition['payload']       = array(
+			'kind'    => 'object',
+			'entries' => array(
+				array(
+					'key'   => 'value',
+					'value' => array(
+						'kind' => 'field',
+						'ref'  => $field,
+					),
+				),
+			),
+		);
+
+		return (string) wp_json_encode( $definition );
+	}
+
+	public function test_user_and_comment_samples_need_permission_to_edit_that_record(): void {
+		$own_post   = self::created(
+			wp_insert_post(
+				array(
+					'post_title'  => 'Admin post',
+					'post_status' => 'publish',
+				)
+			)
+		);
+		$admin_note = self::created(
+			wp_insert_comment(
+				array(
+					'comment_post_ID'  => $own_post,
+					'comment_author'   => 'Synthetic author',
+					'comment_content'  => 'On the administrator\'s post',
+					'comment_approved' => 1,
+				)
+			)
+		);
+		$user       = self::field_definition( 'wp.user.registered', 'user.display_name' );
+		$comment    = self::field_definition( 'wp.comment.approved', 'comment.content' );
+
+		$admin_user = self::data( self::preview( $user, self::sample_of( 'user', $this->admin ) ) );
+		self::assertTrue( $admin_user['matched'] );
+		$admin_comment = self::data( self::preview( $comment, self::sample_of( 'comment', $admin_note ) ) );
+		self::assertTrue( $admin_comment['redacted'], 'Comment content is personal data.' );
+		self::assertStringContainsString( 'On the administrator', (string) self::data( self::preview( $comment, self::sample_of( 'comment', $admin_note ), true ) )['payload_json'] );
+
+		$author = self::user( 'author' );
+		( new \WP_User( $author ) )->add_cap( Capabilities::MANAGE_FLOWS );
+		wp_set_current_user( $author );
+
+		$denied_user = self::preview( $user, self::sample_of( 'user', $this->admin ) );
+		self::assertSame( array( 403, 'webhook_craft_sample_not_authorized' ), array( $denied_user->get_status(), self::code( $denied_user ) ) );
+		$denied_comment = self::preview( $comment, self::sample_of( 'comment', $admin_note ) );
+		self::assertSame( array( 403, 'webhook_craft_sample_not_authorized' ), array( $denied_comment->get_status(), self::code( $denied_comment ) ) );
+		self::assertSame( 200, self::preview( $user, self::sample_of( 'user', $author ) )->get_status(), 'A user may use their own record.' );
+
+		$users = self::data( self::call( 'GET', '/samples', array( 'trigger' => 'wp.user.registered' ) ) )['items'];
+		self::assertSame( array( 'synthetic', UserSamples::BASIC ), array( $users[0]['kind'], $users[0]['id'] ) );
+		self::assertNotContains( $this->admin, array_column( $users, 'id' ), 'Only users the user may edit.' );
+		self::assertContains( $author, array_column( $users, 'id' ) );
+
+		$comments = self::data( self::call( 'GET', '/samples', array( 'trigger' => 'wp.comment.approved' ) ) )['items'];
+		self::assertSame( array( 'synthetic', CommentSamples::BASIC ), array( $comments[0]['kind'], $comments[0]['id'] ) );
+		self::assertNotContains( $admin_note, array_column( $comments, 'id' ), 'Only comments the user may edit.' );
+
+		$unknown = self::preview( $user, self::sample_of( 'term', 1 ) );
+		self::assertSame( 400, $unknown->get_status() );
 	}
 }
