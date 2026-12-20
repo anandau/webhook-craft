@@ -127,7 +127,7 @@ final class WordPressTriggersTest extends IntegrationTestCase {
 
 		$this->recording( new PostUpdated( new FixedClock() ) );
 		self::post( array( 'post_title' => 'Another new post' ) );
-		self::assertSame( array(), $this->sink->events, 'Creating a post is not an update.' );
+		self::assertCount( 0, $this->sink->events, 'Creating a post is not an update.' );
 
 		self::retitle( $id, 'Edited' );
 		self::assertCount( 1, $this->sink->events );
@@ -142,7 +142,7 @@ final class WordPressTriggersTest extends IntegrationTestCase {
 
 		$this->recording( new PostUpdated( new FixedClock() ) );
 		self::retitle( $id, 'Edited again' );
-		self::assertSame( array(), $this->sink->events, 'A save without a change does not fire.' );
+		self::assertCount( 0, $this->sink->events, 'A save without a change does not fire.' );
 
 		self::retitle( $id, 'Edited in a new request' );
 		self::assertCount( 1, $this->sink->events, 'An update in a new request fires.' );
@@ -154,7 +154,7 @@ final class WordPressTriggersTest extends IntegrationTestCase {
 		$trigger = $this->recording( new PostUpdated( new FixedClock() ) );
 		wp_trash_post( $id );
 		wp_untrash_post( $id );
-		self::assertSame( array(), $this->sink->events, 'Moving into or out of the trash is not an update.' );
+		self::assertCount( 0, $this->sink->events, 'Moving into or out of the trash is not an update.' );
 
 		$revision   = wp_save_post_revision( $id );
 		$autosave   = self::post(
@@ -314,7 +314,7 @@ final class WordPressTriggersTest extends IntegrationTestCase {
 		wp_spam_comment( $pending );
 		wp_trash_comment( $pending );
 		wp_untrash_comment( $pending );
-		self::assertSame( array(), $this->sink->events, 'Spam, trash and restore are not approvals.' );
+		self::assertCount( 0, $this->sink->events, 'Spam, trash and restore are not approvals.' );
 
 		wp_set_comment_status( $pending, 'approve' );
 		self::assertCount( 1, $this->sink->events );

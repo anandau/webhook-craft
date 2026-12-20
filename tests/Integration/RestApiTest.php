@@ -738,18 +738,17 @@ final class RestApiTest extends IntegrationTestCase {
 				)
 			)
 		);
-		$admin_note = self::created(
-			wp_insert_comment(
-				array(
-					'comment_post_ID'  => $own_post,
-					'comment_author'   => 'Synthetic author',
-					'comment_content'  => 'On the administrator\'s post',
-					'comment_approved' => 1,
-				)
+		$admin_note = wp_insert_comment(
+			array(
+				'comment_post_ID'  => $own_post,
+				'comment_author'   => 'Synthetic author',
+				'comment_content'  => 'On the administrator\'s post',
+				'comment_approved' => 1,
 			)
 		);
-		$user       = self::field_definition( 'wp.user.registered', 'user.display_name' );
-		$comment    = self::field_definition( 'wp.comment.approved', 'comment.content' );
+		self::assertIsInt( $admin_note );
+		$user    = self::field_definition( 'wp.user.registered', 'user.display_name' );
+		$comment = self::field_definition( 'wp.comment.approved', 'comment.content' );
 
 		$admin_user = self::data( self::preview( $user, self::sample_of( 'user', $this->admin ) ) );
 		self::assertTrue( $admin_user['matched'] );
