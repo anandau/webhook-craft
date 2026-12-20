@@ -219,7 +219,8 @@ final class PilotPayloadTest extends WooCommerceTestCase {
 		( new \WP_User( $manager ) )->add_cap( Capabilities::MANAGE_FLOWS );
 		( new \WP_User( $manager ) )->add_cap( Capabilities::SEND_TESTS );
 		wp_set_current_user( $manager );
-		$deny = static fn ( array $caps, string $cap, int $user_id, array $args ): array => 'edit_shop_order' === $cap && $user_id === $manager && array( $denied->get_id() ) === array_slice( $args, 0, 1 ) ? array( 'do_not_allow' ) : $caps;
+		// WordPress maps the order type's meta capability to `edit_post` before the filter runs.
+		$deny = static fn ( array $caps, string $cap, int $user_id, array $args ): array => in_array( $cap, array( 'edit_shop_order', 'edit_post' ), true ) && $user_id === $manager && array( $denied->get_id() ) === array_slice( $args, 0, 1 ) ? array( 'do_not_allow' ) : $caps;
 		add_filter( 'map_meta_cap', $deny, 10, 4 );
 
 		try {
