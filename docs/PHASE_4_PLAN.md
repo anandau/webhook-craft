@@ -3,9 +3,9 @@
 Issue: #5. Phases 2–8 were authorized by the product owner on 2026-12-17 (`.ai/policy.md`). Phase 3 was completed on 2026-12-20 (PR #31). This plan splits Phase 4 into four reviewed checkpoints. Each checkpoint is a separate pull request, and work stops at the end of each one for review.
 
 Normative sources:
-- ARCHITECTURE.md: §1.1 and §1.3 (the pilot), §6 (triggers, fields and references), §7 and §8 (AST and transformers), §16 A–D (expected flows), §17 (tests) and §18 (roadmap).
+- ARCHITECTURE.md: §1.1 and §1.3 (the pilot), §6 (triggers, fields and references), §7 and §8 (AST and transformers), §16 A–D (expected flows), §17 (tests and performance targets) and §18 (roadmap).
 - `docs/ROADMAP.md` (the Phase 4 gate).
-- ADR-0013 and ADR-0014 (transformer semantics, compilation and trace); ADR-0016 (capture); ADR-0023 (browser tests).
+- ADR-0003 (event capture, whose envelope limits are revisited after the Phase 4 measurements); ADR-0013 and ADR-0014 (transformer semantics, compilation and trace); ADR-0016 (capture); ADR-0023 (browser tests).
 
 The same rules apply as in Phase 3:
 - Nothing is sent from a source hook; checkout never waits for HTTP.
@@ -26,7 +26,7 @@ The same rules apply as in Phase 3:
 | Checkpoint | Scope | Out of scope |
 |---|---|---|
 | **4A** Converter catalog | The remaining §8 transformers, pure and registered in the catalog: `text.title`, `text.strip_html`, `text.split`, `number.multiply`, `number.divide`, `number.minor_units`, `number.format`, `currency.format`, `date.format`, `date.timestamp`, `date.add`, `phone.normalize` (D54), `collection.sum`, `collection.unique`, `json.stringify`, `url.encode`. A generated ISO 4217 minor-unit table (like the Unicode case map). The pilot fixture passes on the real `phone.normalize`, and the test-only phone double is removed (ADR-0014). The ADR for the dependency and its bundling; the release zip carries the prefixed copy | WooCommerce code; dynamic option references (§8 "MAY"; options stay literal); locale-dependent formatting |
-| **4B** WooCommerce adapter | An optional integration that loads only with WooCommerce 9.0 or later (D55). The order, billing, shipping and line-item providers (§6.2), read through WooCommerce CRUD only. Triggers `wc.order.submitted` (classic and block checkout hooks; drafts ignored; one event per order), `wc.order.status_changed` (with optional from and to selectors), `wc.order.paid`, `wc.order.completed` and `wc.order.cancelled`. Synthetic order samples, and real-order preview samples behind order permissions. HPOS and cart-and-checkout-blocks compatibility declarations once the tests pass. PHP integration tests with WooCommerce on 9.0 and the latest, HPOS on and off (D55, D56) | Browser checkout tests; Woo-specific admin UI beyond what the catalog drives |
+| **4B** WooCommerce adapter | An optional integration that loads only with WooCommerce 9.0 or later (D55). The order, billing, shipping and line-item providers (§6.2), read through WooCommerce CRUD only. Triggers `wc.order.submitted` (classic and block checkout hooks; drafts ignored; one event per order), `wc.order.status_changed` (with optional from and to selectors), `wc.order.paid`, `wc.order.completed` and `wc.order.cancelled`. Synthetic order samples, and real-order preview samples behind order permissions. HPOS and cart-and-checkout-blocks compatibility declarations once the tests pass. The capture-overhead measurement (ADR-0003, §17.4). PHP integration tests with WooCommerce on 9.0 and the latest, HPOS on and off (D55, D56) | Browser checkout tests; Woo-specific admin UI beyond what the catalog drives |
 | **4C** Checkout and pilot | Browser tests (D56): classic and block checkout with cash on delivery queue one delivery whose frozen body equals the §16 A payload; an abandoned draft queues nothing; a double submit queues one. §17.3 item 2: build the nested order payload with map, join and a converter chain in the editor, and the preview matches the fixture without sending. Trigger options in the editor for the status selectors. A document of the pilot's open provider-contract questions (§19) | Any real store, account or endpoint |
 | **4D** WordPress triggers (D53) | `wp.post.updated`, `wp.user.registered` and `wp.comment.approved` with the user and comment providers and samples (§6.1, §6.2), including the double-fire, autosave and revision cases of §17.2 | New WooCommerce triggers |
 
@@ -52,7 +52,12 @@ The same rules apply as in Phase 3:
 4. Nothing is sent from a WooCommerce hook. Each matching flow writes its own frozen delivery, and an exception in capture never breaks the order.
 5. Real-order preview samples need permission to edit that order. Personal values are withheld unless revealed by a user with `webhook_craft_view_sensitive` (as for posts, 3A criterion 9).
 6. HPOS (`custom_order_tables`) and `cart_checkout_blocks` compatibility are declared, and the integration suite passes on WooCommerce 9.0 and the latest with HPOS on and off.
-7. All CI jobs are green on the final head.
+7. Capture overhead is measured with synthetic orders (ADR-0003, ARCHITECTURE.md §17.4). The measured span is the synchronous work done in the checkout request: provider reads, compilation and outbox writes, with no HTTP.
+   - **Reported:** the p95 for one flow and a 10-line order, against the initial target of under 100 ms, and a profile of 10 flows and a 100-line order.
+   - **Recorded:** the hardware, database, PHP, WordPress and WooCommerce versions, and HPOS on and off.
+   - **Where:** the results and any follow-up on the ADR-0003 envelope limits or on performance go in `docs/`.
+   - The target stays an engineering target, not a guarantee. A miss is reported with its follow-up, not hidden.
+8. All CI jobs are green on the final head.
 
 ## 4C acceptance criteria
 
