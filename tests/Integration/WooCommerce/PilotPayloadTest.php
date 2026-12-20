@@ -178,7 +178,7 @@ final class PilotPayloadTest extends WooCommerceTestCase {
 		self::assertStringNotContainsString( 'ramesh', (string) wp_json_encode( $samples ), 'Labels hold no personal data.' );
 
 		$withheld = self::data( self::preview( $record ) );
-		self::assertSame( array( true, true, null ), array( $withheld['matched'], $withheld['redacted'], $withheld['payload_json'] ) );
+		self::assertSame( array( true, true, null ), array( $withheld['matched'] ?? null, $withheld['redacted'] ?? null, $withheld['payload_json'] ?? null ), (string) wp_json_encode( array_intersect_key( $withheld, array_flip( array( 'code', 'valid', 'matched', 'errors' ) ) ) ) );
 
 		$revealed = self::data( self::preview( $record, true ) );
 		self::assertFalse( $revealed['redacted'] );

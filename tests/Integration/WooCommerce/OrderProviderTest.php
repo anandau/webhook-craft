@@ -54,13 +54,22 @@ final class OrderProviderTest extends WooCommerceTestCase {
 	}
 
 	/**
+	 * A value as plain JSON data.
+	 *
+	 * @param DataValue $value Value.
+	 */
+	private static function plain( DataValue $value ): mixed {
+		return json_decode( JsonSerializer::for_payloads()->serialize( $value ), true, 512, JSON_THROW_ON_ERROR );
+	}
+
+	/**
 	 * The line items as plain JSON arrays.
 	 *
 	 * @param DataValue $value The `order.items` value.
 	 * @return list<array<string, mixed>>
 	 */
 	private static function items( DataValue $value ): array {
-		$items = json_decode( JsonSerializer::for_payloads()->serialize( $value ), true, 512, JSON_THROW_ON_ERROR );
+		$items = self::plain( $value );
 		self::assertIsArray( $items );
 		self::assertTrue( array_is_list( $items ) );
 		$lines = array();
@@ -130,7 +139,7 @@ final class OrderProviderTest extends WooCommerceTestCase {
 		self::assertInstanceOf( WC_Order::class, $reloaded );
 		$items = self::items( self::resolver( $reloaded )( 'order.items' ) );
 		self::assertSame( array( 'Ker Sangri Pickle', '598.00' ), array( $items[0]['name'], $items[0]['total'] ), 'The ordered name and total, not the current product.' );
-		self::assertSame( array( 'Lahsun Chutney', null, $products[1] ), array( $items[1]['name'], $items[1]['sku'], $items[1]['product_id'] ), 'A deleted product leaves the SKU null.' );
+		self::assertSame( array( 'Lahsun Chutney', null, 0 ), array( $items[1]['name'], $items[1]['sku'], $items[1]['product_id'] ), 'A deleted product leaves the SKU null; WooCommerce clears the stored product ID.' );
 	}
 
 	public function test_registered_customers_coupons_shipping_and_unicode_names(): void {
@@ -165,7 +174,7 @@ final class OrderProviderTest extends WooCommerceTestCase {
 
 		$field = self::resolver( $order );
 		self::assertSame( $user, $field( 'order.customer_id' )->raw() );
-		self::assertSame( array( $coupon->get_code() ), $field( 'order.coupons' )->raw() );
+		self::assertSame( array( $coupon->get_code() ), self::plain( $field( 'order.coupons' ) ) );
 		self::assertSame( '301.50', $field( 'order.subtotal' )->raw(), 'Exact sum of the line subtotals.' );
 		self::assertSame( '50.00', $field( 'order.discount_total' )->raw() );
 		self::assertSame( '251.50', $field( 'order.total' )->raw() );
@@ -186,8 +195,10 @@ final class OrderProviderTest extends WooCommerceTestCase {
 		$field = self::resolver( $order );
 		self::assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z/', self::text( $field( 'order.paid_at' ) ) );
 
+		$event = ( new OrderSubmitted( new FixedClock() ) )->event( $order );
+		self::assertNotNull( $event );
 		$order->delete( true );
-		self::assertTrue( self::resolver( $order )( 'order.total' )->is_missing(), 'A deleted order resolves to missing.' );
+		self::assertTrue( ( new OrderProvider() )->resolve( 'order.total', new ResolutionContext( $event ) )->is_missing(), 'An order deleted after its event resolves to missing.' );
 	}
 
 	public function test_the_definition_exposes_no_protected_or_secret_fields(): void {

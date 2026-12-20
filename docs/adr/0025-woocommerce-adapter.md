@@ -27,6 +27,7 @@ The WordPress-only plugin must keep working unchanged.
   - the plugin activates and the WordPress triggers work.
 - **Where the reason shows:** `GET /catalog` returns `unavailable_triggers`, health returns `integrations.woocommerce` with the version and reason, and the Status screen shows a "WooCommerce" row.
 - **Publishing:** a flow on an unavailable trigger is refused with `webhook_craft_trigger_unavailable` at `/trigger/id`, not `webhook_craft_unknown_trigger`.
+- **Translations after `init`:** triggers subscribe at load without reading their translated definitions; the set is built on the first event or request that needs it, so WordPress 6.7 and later report no early translation loading.
 - **One set for the whole request:** `TriggerSet` holds the triggers, providers and samples. The dispatcher, the REST catalog, previews and test sends all use it.
 - **Compatibility:** `custom_order_tables` (HPOS) and `cart_checkout_blocks` are declared on `before_woocommerce_init`, backed by the suite below in both storage modes. The main file says `WC requires at least: 9.0`.
 
@@ -62,7 +63,7 @@ Flows of different triggers matching the same change are independent: each has i
   - **Full name:** the first and last names joined by a space.
 - **Line items:** the stored name, quantity, subtotal, total and tax, which are the facts of the transaction.
   - The SKU is read from the product at capture time and is null when the product is deleted or has none.
-  - The product and variation IDs are kept. The variation ID is 0 when none.
+  - The product and variation IDs are as WooCommerce stores them: 0 when there is none, and WooCommerce sets the product ID to 0 when the product is deleted.
 - **Coupons:** the coupon codes, as a list of strings.
 - **Never exposed:** metadata, `_`-prefixed keys, payment credentials, session data and options. Later metadata support needs an explicit allow list (§6.2).
 

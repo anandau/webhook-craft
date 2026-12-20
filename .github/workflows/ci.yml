@@ -227,9 +227,13 @@ jobs:
       - run: npx wp-env --config=.wp-env.woocommerce.json start
       - name: Select the order storage
         run: |
-          npx wp-env --config=.wp-env.woocommerce.json run cli wp option update woocommerce_custom_orders_table_data_sync_enabled no
-          npx wp-env --config=.wp-env.woocommerce.json run cli wp option update woocommerce_custom_orders_table_enabled ${{ matrix.hpos }}
-          npx wp-env --config=.wp-env.woocommerce.json run cli wp eval 'echo "WooCommerce " . WC_VERSION . ", HPOS " . ( \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? "on" : "off" ) . "\n";'
+          # Decision D10: WP-CLI with 512 MB, which the latest WooCommerce needs; assertions are unchanged.
+          wpcli() {
+            npx wp-env --config=.wp-env.woocommerce.json run cli wp --exec="ini_set('memory_limit', '512M');" "$@"
+          }
+          wpcli option update woocommerce_custom_orders_table_data_sync_enabled no
+          wpcli option update woocommerce_custom_orders_table_enabled ${{ matrix.hpos }}
+          wpcli eval 'echo "WooCommerce " . WC_VERSION . ", HPOS " . ( \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? "on" : "off" ) . "\n";'
       - name: Run the WooCommerce suite in the disposable environment
         run: npx wp-env --config=.wp-env.woocommerce.json run cli --env-cwd=wp-content/plugins/webhook-craft env WEBHOOK_CRAFT_EXPECT_HPOS=${{ matrix.hpos }} WEBHOOK_CRAFT_BENCHMARK_OUT=capture-overhead.json composer test:woocommerce
       - name: Capture overhead results

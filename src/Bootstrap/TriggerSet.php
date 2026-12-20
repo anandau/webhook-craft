@@ -57,12 +57,24 @@ final class TriggerSet {
 	 * @param ClockInterface $clock Clock.
 	 */
 	public static function for_site( ClockInterface $clock ): self {
+		return self::of( self::site_triggers( $clock ), WooCommerceSupport::unavailable_triggers() );
+	}
+
+	/**
+	 * The triggers available on this site, without reading their definitions: their labels
+	 * are translated, so a definition is read only after `init` (WordPress 6.7 and later
+	 * reports translations loaded earlier).
+	 *
+	 * @param ClockInterface $clock Clock.
+	 * @return list<TriggerInterface>
+	 */
+	public static function site_triggers( ClockInterface $clock ): array {
 		$triggers = array( new PostPublished( $clock ) );
 		if ( null === WooCommerceSupport::unavailable_reason() ) {
 			array_push( $triggers, new OrderSubmitted( $clock ), new OrderStatusChanged( $clock ), new OrderPaid( $clock ), new OrderCompleted( $clock ), new OrderCancelled( $clock ) );
 		}
 
-		return self::of( $triggers, WooCommerceSupport::unavailable_triggers() );
+		return $triggers;
 	}
 
 	/**

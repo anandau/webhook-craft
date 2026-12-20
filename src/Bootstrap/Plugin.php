@@ -108,10 +108,12 @@ final class Plugin {
 			// is settled before anything can be sent.
 			ResumeHold::settle( Migrator::CURRENT, new DeliveryQueue( $wpdb, $clock ) );
 
-			$set    = TriggerSet::for_site( $clock );
-			$health = new DispatchHealth();
-			$sink   = new DeferredSink( static fn (): EventSinkInterface => self::dispatcher( $set, $clock, $health ), $health );
-			foreach ( $set->triggers as $trigger ) {
+			// Subscribed without reading definitions, whose labels are translated: the set, and
+			// with it the dispatcher, is built on the first event, after `init`.
+			$triggers = TriggerSet::site_triggers( $clock );
+			$health   = new DispatchHealth();
+			$sink     = new DeferredSink( static fn (): EventSinkInterface => self::dispatcher( TriggerSet::of( $triggers, WooCommerceSupport::unavailable_triggers() ), $clock, $health ), $health );
+			foreach ( $triggers as $trigger ) {
 				$trigger->subscribe( $sink );
 			}
 
