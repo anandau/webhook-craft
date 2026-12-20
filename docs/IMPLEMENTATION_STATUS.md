@@ -21,7 +21,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 3D1 Operations UI: deliveries, test sends, credentials, sending and health, preview steps (PR #30, `562b913`; split D46; site-timezone dates D47)
   - [x] 3D2 Browser tests (Playwright, D32) and real-browser checks (PR #31, `23ed0e6`; split D46; D48–D52; ADR-0023 accepted with corrections)
 - [ ] Phase 4: WooCommerce pilot (plan: `docs/PHASE_4_PLAN.md`, in review; D53–D56)
-  - [ ] 4A Converter catalog, with `phone.normalize` (D54)
+  - [ ] 4A Converter catalog, with `phone.normalize` (D54, D57, D58; ADR-0024 accepted with corrections; in review)
   - [ ] 4B WooCommerce adapter: order fields, triggers, HPOS (D55)
   - [ ] 4C Checkout browser tests and pilot payload (D56)
   - [ ] 4D WordPress triggers: post updated, user registered, comment approved (D53)
@@ -29,6 +29,23 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
+
+## Phase 4, checkpoint 4A: what exists (in review)
+
+- The rest of the ARCHITECTURE.md §8 catalog, in the pure core and registered in the catalog (33 transformers in all):
+  - text: `text.title`, `text.strip_html`, `text.split`;
+  - numbers and money: `number.multiply`, `number.divide`, `number.minor_units`, `number.format`, `currency.format`;
+  - dates: `date.format`, `date.timestamp`, `date.add`;
+  - phone: `phone.normalize`;
+  - lists and text: `collection.sum`, `collection.unique`, `json.stringify`, `url.encode`.
+- **Exact decimal arithmetic** in strings (`DecimalMath::add`, `multiply` and `divide`; 60-digit operands).
+- **The ISO 4217 minor-unit table:** `CurrencyMinorUnits`, 165 currencies, generated from the list of 2026-09-17.
+- **Number formatting** with standard or Indian grouping (`NumberText`).
+- **No locale data or `ext-intl`** anywhere.
+- **`phone.normalize`** runs on `giggsey/libphonenumber-for-php-lite` 9.0.45, bundled under `WPVibes\WebhookCraft\Vendor\` with Strauss 0.32.0 (D54, ADR-0024). The original package and Strauss's alias file are removed, so no other plugin gets our copy.
+- **The pilot fixture** compiles byte for byte on the real phone step. The test-only phone double is gone.
+- **Extensions (D57):** `phone.normalize` alone needs `mbstring`, or `iconv` for the polyfill. Without both, it is refused with `webhook_craft_phone_unavailable`, and health and the Status screen report "Phone formatting" unavailable; CI checks both cases under `php -n`.
+- **Packaging (D58):** the activation jobs check the shipped files for the prefixed library, its licence and no build tools. The release zip and Plugin Check run in Phase 5 (ADR-0006).
 
 ## Phase 3, checkpoint 3D2: what exists
 
@@ -303,4 +320,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phases 2 and 3 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot) is next and needs its plan reviewed; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phases 2 and 3 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) is in progress: checkpoint 4A (converter catalog) is in review; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).

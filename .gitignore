@@ -10,3 +10,5 @@
 .wp-env.override.json
 .wp-env.integration.override.json
 .wp-env.e2e.override.json
+/vendor-prefixed/
+/tools/bin/

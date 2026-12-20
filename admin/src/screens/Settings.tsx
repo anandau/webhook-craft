@@ -409,6 +409,24 @@ function yes( value: boolean ): string {
  * @param props        Props.
  * @param props.client REST client.
  */
+/**
+ * Whether `phone.normalize` can run on this server (D57), in words.
+ *
+ * @param available Reported availability; null when not reported.
+ * @param unknown   The label for an unknown part.
+ */
+function phoneLabel( available: boolean | null, unknown: string ): string {
+	if ( available === null ) {
+		return unknown;
+	}
+	return available
+		? __( 'Available', 'webhook-craft' )
+		: __(
+				'Not available: PHP on this server has neither the mbstring nor the iconv extension, so flows that normalize phone numbers fail',
+				'webhook-craft'
+			);
+}
+
 export function HealthPanel( { client }: { client: Client } ) {
 	const [ health, setHealth ] = useState< Health | null >( null );
 	const [ error, setError ] = useState< string | null >( null );
@@ -512,6 +530,10 @@ export function HealthPanel( { client }: { client: Client } ) {
 									health.dispatch.lastCode ?? unknown,
 									timeLabel( health.dispatch.lastAt )
 								),
+					],
+					[
+						__( 'Phone formatting', 'webhook-craft' ),
+						phoneLabel( health.phoneFormatting, unknown ),
 					],
 					[
 						__( 'Environment type', 'webhook-craft' ),

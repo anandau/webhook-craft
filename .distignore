@@ -25,3 +25,4 @@
 /phpunit.integration.xml.dist
 /tsconfig.json
 /eslint.config.cjs
+/tools
