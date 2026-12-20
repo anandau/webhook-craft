@@ -111,8 +111,10 @@ final class PreviewController {
 		if ( in_array( 'user', $definition->provider_ids(), true ) ) {
 			$users = get_users(
 				array(
-					'orderby' => 'registered',
-					'order'   => 'DESC',
+					'orderby' => array(
+						'registered' => 'DESC',
+						'ID'         => 'DESC',
+					),
 					'number'  => self::MAX_RECORD_SAMPLES,
 					'fields'  => 'ID',
 				)
