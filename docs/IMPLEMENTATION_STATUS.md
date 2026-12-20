@@ -12,23 +12,23 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 2B: capture and request plan (approved in round 1, merged through PR #21 as `1523c6a`; ADR-0016 accepted with corrections, D21)
   - [x] 2C: queue, worker, retry, watchdog, history, rotation batches (approved in round 2, merged through PR #22 as `8a141d7`; ADR-0017 accepted with corrections, D25)
   - [x] 2D: WordPress transport, SSRF resolution checks, send gate (D23), production delivery wiring (approved in round 2, merged through PR #23 as `f901e79`; ADR-0018 accepted with corrections, D30)
-- [ ] Phase 3: React admin (plan: `docs/PHASE_3_PLAN.md`)
+- [x] Phase 3: React admin (plan: `docs/PHASE_3_PLAN.md`; complete 2026-12-20)
   - [x] 3A REST core (complete 2026-12-18; PR #24; ADR-0019 accepted with corrections, D35 B)
   - [x] 3B1 REST operations: credentials, settings, health (complete 2026-12-19; PR #25; ADR-0020 accepted with corrections, D40 B)
   - [x] 3B2 REST operations: deliveries, replay, test sends (complete 2026-12-19; PR #26; ADR-0021 accepted with corrections, D41 B option 1)
   - [x] 3C1 Editor frame: admin shell, flows list, editor tabs, preview (PR #27, `46cef5b`; ADR-0022 accepted, D42 A; split D43)
   - [x] 3C2 Visual builders for conditions and payload (PR #29, `67a8108`; D43)
   - [x] 3D1 Operations UI: deliveries, test sends, credentials, sending and health, preview steps (PR #30, `562b913`; split D46; site-timezone dates D47)
-  - [ ] 3D2 Browser tests (Playwright, D32) and real-browser checks (split D46; D48–D52; ADR-0023 accepted with corrections; in review, PR #31)
+  - [x] 3D2 Browser tests (Playwright, D32) and real-browser checks (PR #31, `23ed0e6`; split D46; D48–D52; ADR-0023 accepted with corrections)
 - [ ] Phase 4: WooCommerce pilot
 - [ ] Phase 5: Hardening
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 3, checkpoint 3D2: what exists (in review)
+## Phase 3, checkpoint 3D2: what exists
 
-- Playwright browser tests (`tests/E2E/`, ADR-0023): 9 tests in Chromium on WordPress 6.6/PHP 8.1 and latest/PHP 8.3 (CI job `e2e`, D48), each screen and dialog they open scanned with axe for WCAG 2.1 A and AA (D49).
+- Playwright browser tests (`tests/E2E/`, ADR-0023): 9 tests in Chromium on WordPress 6.6/PHP 8.1 and latest/PHP 8.3 (CI job `e2e`, D48), each screen, panel and dialog they open scanned with axe for WCAG 2.1 A and AA (D49).
 - A disposable site (`.wp-env.e2e.json`) that never sends: not a production site, outbound HTTP blocked, deliveries seeded by a script that refuses any other site (D50, D51). A master key is made for each CI run.
 - Found by the scan and fixed: the credential table's "Replace secret" button name did not contain its visible text (WCAG 2.5.3).
 - Open: on WordPress 6.6, `@wordpress/components` does not know the Button prop `accessibleWhenDisabled` (a React warning in the browser console); disabled buttons there are fully disabled rather than focusable. Nothing breaks; follow-up to decide whether to keep the prop.
@@ -299,4 +299,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phase 2 is complete. Phase 3 (React admin) is in progress: checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders) and 3D1 (operations UI) are complete, and 3D2 (browser tests) is in review; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phases 2 and 3 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot) is next and needs its plan reviewed; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
