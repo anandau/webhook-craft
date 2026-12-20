@@ -3,6 +3,7 @@
 /.github
 /.wp-env.json
 /.wp-env.integration.json
+/.wp-env.e2e.json
 /admin
 /docs
 /node_modules

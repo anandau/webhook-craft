@@ -9,3 +9,4 @@
 .DS_Store
 .wp-env.override.json
 .wp-env.integration.override.json
+.wp-env.e2e.override.json

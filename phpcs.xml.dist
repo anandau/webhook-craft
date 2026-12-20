@@ -59,10 +59,12 @@
 
 	<!-- Decision D15 (Phase 2): the plugin's own tables are read and written directly. Queue claims, leases and lock
 	     versions must always read fresh rows, so the object cache cannot be used. Every query still goes through
-	     $wpdb->prepare() with %i table placeholders, and the PreparedSQL sniffs stay on everywhere. -->
+	     $wpdb->prepare() with %i table placeholders, and the PreparedSQL sniffs stay on everywhere.
+	     Decision D51 (3D2): the browser-test seed script writes fixture rows the same way, on its disposable site only. -->
 	<rule ref="WordPress.DB.DirectDatabaseQuery">
 		<exclude-pattern>*/src/Infrastructure/Persistence/*</exclude-pattern>
 		<exclude-pattern>*/tests/Integration/*</exclude-pattern>
+		<exclude-pattern>*/tests/E2E/*</exclude-pattern>
 	</rule>
 
 	<!-- Test method names document themselves. -->

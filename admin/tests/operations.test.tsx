@@ -150,9 +150,7 @@ describe( 'credentials', () => {
 			<Credentials client={ client } />
 		);
 		await flush();
-		await click(
-			named( container, 'Replace the secret of Receiver token' )
-		);
+		await click( named( container, 'Replace secret for Receiver token' ) );
 		await type( field( document.body, 'Token' ), ' spaced ' );
 		await click(
 			button(

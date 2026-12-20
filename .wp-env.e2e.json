@@ -1,0 +1,15 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/wp-env.json",
+	"core": "https://wordpress.org/wordpress-6.6.2.zip",
+	"phpVersion": "8.1",
+	"plugins": [ "." ],
+	"port": 8892,
+	"testsEnvironment": false,
+	"config": {
+		"WP_DEBUG": true,
+		"WP_DEBUG_DISPLAY": false,
+		"WP_ENVIRONMENT_TYPE": "local",
+		"WP_HTTP_BLOCK_EXTERNAL": true,
+		"WEBHOOK_CRAFT_E2E_SITE": true
+	}
+}
