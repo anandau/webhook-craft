@@ -1,0 +1,14 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/wp-env.json",
+	"core": "https://wordpress.org/wordpress-6.6.2.zip",
+	"phpVersion": "8.1",
+	"plugins": [ ".", "https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip" ],
+	"port": 8894,
+	"testsEnvironment": false,
+	"config": {
+		"WP_DEBUG": true,
+		"WP_DEBUG_DISPLAY": false,
+		"WP_ENVIRONMENT_TYPE": "local",
+		"WEBHOOK_CRAFT_INTEGRATION_SITE": true
+	}
+}

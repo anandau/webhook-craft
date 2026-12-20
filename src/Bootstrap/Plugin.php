@@ -45,8 +45,7 @@ use WPVibes\WebhookCraft\Infrastructure\System\ResumeHold;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteOrigin;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
 use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
-use WPVibes\WebhookCraft\Integrations\WordPress\Samples\PostSamples;
-use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
+use WPVibes\WebhookCraft\Integrations\WooCommerce\WooCommerceSupport;
 use WPVibes\WebhookCraft\Rest\RestServices;
 use WPVibes\WebhookCraft\Rest\Routes;
 
@@ -83,6 +82,9 @@ final class Plugin {
 		}
 		self::$booted = true;
 
+		// Declared for WooCommerce's order tables and checkout blocks; ignored without WooCommerce.
+		WooCommerceSupport::declare_compatibility( $plugin_file );
+
 		add_action(
 			'init',
 			static function () use ( $plugin_file ): void {
@@ -106,9 +108,12 @@ final class Plugin {
 			// is settled before anything can be sent.
 			ResumeHold::settle( Migrator::CURRENT, new DeliveryQueue( $wpdb, $clock ) );
 
-			$trigger = new PostPublished( $clock );
-			$health  = new DispatchHealth();
-			$trigger->subscribe( new DeferredSink( static fn (): EventSinkInterface => self::dispatcher( $trigger, $clock, $health ), $health ) );
+			$set    = TriggerSet::for_site( $clock );
+			$health = new DispatchHealth();
+			$sink   = new DeferredSink( static fn (): EventSinkInterface => self::dispatcher( $set, $clock, $health ), $health );
+			foreach ( $set->triggers as $trigger ) {
+				$trigger->subscribe( $sink );
+			}
 
 			// The watchdog, and key rotation while a previous key is configured, are checked on
 			// admin and cron requests only, so front-end pages pay nothing.
@@ -206,11 +211,11 @@ final class Plugin {
 	/**
 	 * The event dispatcher over the built-in catalog.
 	 *
-	 * @param PostPublished  $post_published The post published trigger.
-	 * @param ClockInterface $clock          Clock.
-	 * @param DispatchHealth $health         Failure record.
+	 * @param TriggerSet     $set    Triggers and providers.
+	 * @param ClockInterface $clock  Clock.
+	 * @param DispatchHealth $health Failure record.
 	 */
-	private static function dispatcher( PostPublished $post_published, ClockInterface $clock, DispatchHealth $health ): EventDispatcher {
+	private static function dispatcher( TriggerSet $set, ClockInterface $clock, DispatchHealth $health ): EventDispatcher {
 		global $wpdb;
 
 		$vault = new Vault( MasterKeyring::from_environment() );
@@ -219,8 +224,8 @@ final class Plugin {
 			new FlowRepository( $wpdb, $vault, $clock ),
 			new CredentialRepository( $wpdb, $vault, $clock ),
 			new DeliveryRepository( $wpdb, $vault, $clock ),
-			new FlowCompiler( BuiltinCatalog::create( $post_published ) ),
-			array( PostPublished::ID => $post_published ),
+			new FlowCompiler( BuiltinCatalog::create( $set ) ),
+			$set->filters(),
 			$clock,
 			$health,
 			(string) get_current_blog_id(),
@@ -248,16 +253,16 @@ final class Plugin {
 		$vault    ??= new Vault( MasterKeyring::from_environment() );
 
 		$clock       = new SystemClock();
-		$trigger     = new PostPublished( $clock );
-		$catalog     = BuiltinCatalog::create( $trigger );
+		$set         = TriggerSet::for_site( $clock );
+		$catalog     = BuiltinCatalog::create( $set );
 		$flows       = new FlowRepository( $database, $vault, $clock );
 		$credentials = new CredentialRepository( $database, $vault, $clock );
 		$queue       = new DeliveryQueue( $database, $clock );
 		$deliveries  = new DeliveryRepository( $database, $vault, $clock );
 		// A held site schedules nothing; the watchdog schedules due deliveries once the gate opens.
 		$scheduler = SiteSendGate::from_wordpress()->allows() ? new ActionSchedulerQueue() : null;
-		// A synthetic sample gets a catalog whose post provider answers from the sample.
-		$catalog_for = static fn ( SampleReference $sample ): EngineCatalog => null === $sample->fixture_id ? $catalog : BuiltinCatalog::create( $trigger, array( 'post' => PostSamples::fields( $sample->fixture_id ) ?? array() ) );
+		// A synthetic sample gets a catalog whose post or order provider answers from the sample.
+		$catalog_for = static fn ( SampleReference $sample ): EngineCatalog => null === $sample->fixture_id ? $catalog : BuiltinCatalog::create( $set, TriggerSet::sample_values( $sample->fixture_id ) );
 
 		return new RestServices(
 			$flows,
@@ -265,12 +270,12 @@ final class Plugin {
 			$catalog,
 			new PreviewFlow(
 				$catalog_for,
-				array( PostPublished::ID => $trigger ),
+				$set->triggers,
 				$clock,
 				get_locale(),
 				wp_timezone()
 			),
-			array( PostPublished::ID => PostSamples::labels() ),
+			$set->sample_labels(),
 			$credentials,
 			new CredentialReferences( $flows ),
 			$queue,
@@ -279,7 +284,7 @@ final class Plugin {
 			$deliveries,
 			new DeliveryHistory( $database ),
 			new DeliveryActions( $deliveries, $queue, $flows, $credentials, $clock, $scheduler ),
-			new TestDelivery( $catalog_for, array( PostPublished::ID => $trigger ), $flows, $credentials, $deliveries, $clock, get_locale(), wp_timezone(), $scheduler )
+			new TestDelivery( $catalog_for, $set->triggers, $flows, $credentials, $deliveries, $clock, get_locale(), wp_timezone(), $scheduler )
 		);
 	}
 

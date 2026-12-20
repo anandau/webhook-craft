@@ -36,18 +36,24 @@ final class EngineCatalog {
 	 * @param Registry $providers    Frozen provider registry.
 	 * @param Registry $transformers Frozen transformer registry.
 	 * @param Registry $operators    Frozen operator registry.
-	 * @throws RegistryException When a registry is not frozen or holds the wrong kind.
+	 * @param array    $unavailable  Triggers known to the plugin but unavailable on this site,
+	 *                               with the reason code, such as an optional integration's
+	 *                               triggers while it is not active (ADR-0025).
+	 * @throws RegistryException When a registry is not frozen or holds the wrong kind, or an
+	 *                           unavailable trigger is also registered.
 	 *
 	 * @phpstan-param Registry<TriggerInterface> $triggers
 	 * @phpstan-param Registry<DataProviderInterface> $providers
 	 * @phpstan-param Registry<TransformerInterface> $transformers
 	 * @phpstan-param Registry<ConditionOperatorInterface> $operators
+	 * @phpstan-param array<string, string> $unavailable
 	 */
 	public function __construct(
 		private readonly Registry $triggers,
 		private readonly Registry $providers,
 		private readonly Registry $transformers,
-		private readonly Registry $operators
+		private readonly Registry $operators,
+		private readonly array $unavailable = array()
 	) {
 		$expected = array(
 			array( $triggers, TriggerInterface::class ),
@@ -66,7 +72,41 @@ final class EngineCatalog {
 			}
 		}
 
+		foreach ( array_keys( $unavailable ) as $trigger_id ) {
+			if ( $triggers->has( (string) $trigger_id ) ) {
+				throw RegistryException::because( 'webhook_craft_trigger_both_available_and_not' );
+			}
+		}
+
 		$this->fields = new FieldCatalog( $providers );
+	}
+
+	/**
+	 * Why a trigger the plugin knows is unavailable on this site, or null when it is not one
+	 * of those (it is then registered, or unknown).
+	 *
+	 * @param string $trigger_id Trigger ID.
+	 */
+	public function unavailable_reason( string $trigger_id ): ?string {
+		return $this->unavailable[ $trigger_id ] ?? null;
+	}
+
+	/**
+	 * The unavailable triggers with their reasons, sorted by ID.
+	 *
+	 * @return list<array{id: string, reason: string}>
+	 */
+	public function unavailable_triggers(): array {
+		$list = array();
+		foreach ( $this->unavailable as $id => $reason ) {
+			$list[] = array(
+				'id'     => (string) $id,
+				'reason' => $reason,
+			);
+		}
+		usort( $list, static fn ( array $a, array $b ): int => strcmp( $a['id'], $b['id'] ) );
+
+		return $list;
 	}
 
 	/**

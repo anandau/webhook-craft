@@ -81,8 +81,9 @@ final class PilotCatalog {
 	 *                                                             instead of stubs.
 	 * @param bool                             $order_trigger      Register the `wc.order.submitted` trigger; false
 	 *                                                             models an integration that has gone away.
+	 * @param array<string, string>            $unavailable        Triggers known but unavailable, with the reason.
 	 */
-	public function __construct( bool $order_supported = true, array $overrides = array(), array $extra_transformers = array(), ?string $order_failure = null, bool $core_engine = false, bool $order_trigger = true ) {
+	public function __construct( bool $order_supported = true, array $overrides = array(), array $extra_transformers = array(), ?string $order_failure = null, bool $core_engine = false, bool $order_trigger = true, array $unavailable = array() ) {
 		$values = array_merge( self::sample_values(), $overrides );
 
 		$this->providers = array(
@@ -117,7 +118,7 @@ final class PilotCatalog {
 		}
 		$operators->freeze();
 
-		$this->catalog = new EngineCatalog( $triggers, $providers, $transformers, $operators );
+		$this->catalog = new EngineCatalog( $triggers, $providers, $transformers, $operators, $unavailable );
 	}
 
 	/**

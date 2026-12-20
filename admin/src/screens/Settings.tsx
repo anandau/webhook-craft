@@ -410,6 +410,40 @@ function yes( value: boolean ): string {
  * @param props.client REST client.
  */
 /**
+ * WooCommerce's state for the order triggers (ADR-0025), in words.
+ *
+ * @param woocommerce             Reported state.
+ * @param woocommerce.version     Active version, or null.
+ * @param woocommerce.unavailable Why the order triggers are unavailable, or null.
+ */
+function woocommerceLabel( woocommerce: {
+	version: string | null;
+	unavailable: string | null;
+} ): string {
+	if ( woocommerce.unavailable === 'webhook_craft_woocommerce_missing' ) {
+		return __(
+			'Not active: order triggers are unavailable',
+			'webhook-craft'
+		);
+	}
+	if ( woocommerce.unavailable !== null ) {
+		return sprintf(
+			/* translators: %s: WooCommerce version. */
+			__(
+				'Version %s is older than 9.0: order triggers are unavailable',
+				'webhook-craft'
+			),
+			woocommerce.version ?? '?'
+		);
+	}
+	return sprintf(
+		/* translators: %s: WooCommerce version. */
+		__( 'Active (%s): order triggers are available', 'webhook-craft' ),
+		woocommerce.version ?? '?'
+	);
+}
+
+/**
  * Whether `phone.normalize` can run on this server (D57), in words.
  *
  * @param available Reported availability; null when not reported.
@@ -534,6 +568,10 @@ export function HealthPanel( { client }: { client: Client } ) {
 					[
 						__( 'Phone formatting', 'webhook-craft' ),
 						phoneLabel( health.phoneFormatting, unknown ),
+					],
+					[
+						__( 'WooCommerce', 'webhook-craft' ),
+						woocommerceLabel( health.woocommerce ),
 					],
 					[
 						__( 'Environment type', 'webhook-craft' ),

@@ -1,0 +1,220 @@
+<?php
+/**
+ * The §16 A pilot payload, previews and order samples against WooCommerce.
+ *
+ * @package WPVibes\WebhookCraft
+ */
+
+declare(strict_types=1);
+
+namespace WPVibes\WebhookCraft\Tests\Integration\WooCommerce;
+
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
+use WP_REST_Request;
+use WP_REST_Response;
+use WPVibes\WebhookCraft\Admin\Capabilities;
+use WPVibes\WebhookCraft\Bootstrap\Plugin;
+use WPVibes\WebhookCraft\Bootstrap\TriggerSet;
+use WPVibes\WebhookCraft\Integrations\WooCommerce\Samples\OrderSamples;
+use WPVibes\WebhookCraft\Integrations\WooCommerce\Triggers\OrderSubmitted;
+use WPVibes\WebhookCraft\Integrations\WooCommerce\WooCommerceSupport;
+use WPVibes\WebhookCraft\Rest\Routes;
+use WPVibes\WebhookCraft\Tests\Support\FixedClock;
+use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
+
+/**
+ * 4B criteria 1, 2, 5 and 6, and the pilot payload of ARCHITECTURE.md §16 A from a real order.
+ */
+final class PilotPayloadTest extends WooCommerceTestCase {
+
+	private const TEST_NAMESPACE = 'webhook-craft-woo-test/v1';
+
+	protected function setUp(): void {
+		parent::setUp();
+
+		Capabilities::grant_defaults();
+		$vault = $this->vault;
+		if ( ! isset( rest_get_server()->get_routes()[ '/' . self::TEST_NAMESPACE . '/flows' ] ) ) {
+			( new Routes( static fn () => Plugin::rest_services( $vault ), self::TEST_NAMESPACE ) )->routes();
+		}
+		wp_set_current_user( self::user( 'administrator' ) );
+	}
+
+	protected function tearDown(): void {
+		wp_set_current_user( 0 );
+		parent::tearDown();
+	}
+
+	/**
+	 * A new user with a role.
+	 *
+	 * @param string $role Role.
+	 */
+	private static function user( string $role ): int {
+		$id = wp_insert_user(
+			array(
+				'user_login' => 'synthetic-' . wp_generate_password( 10, false ),
+				'user_pass'  => wp_generate_password(),
+				'user_email' => wp_generate_password( 10, false ) . '@example.com',
+				'role'       => $role,
+			)
+		);
+		self::assertIsInt( $id );
+
+		return $id;
+	}
+
+	/**
+	 * Calls a test route.
+	 *
+	 * @param string               $method Method.
+	 * @param string               $route  Route.
+	 * @param array<string, mixed> $params Parameters.
+	 */
+	private static function call( string $method, string $route, array $params = array() ): WP_REST_Response {
+		$request = new WP_REST_Request( $method, '/' . self::TEST_NAMESPACE . $route );
+		if ( 'GET' === $method ) {
+			$request->set_query_params( $params );
+		} else {
+			$request->set_header( 'content-type', 'application/json' );
+			$request->set_body( (string) wp_json_encode( $params ) );
+		}
+
+		return rest_do_request( $request );
+	}
+
+	/**
+	 * Response data.
+	 *
+	 * @param WP_REST_Response $response Response.
+	 * @return array<string, mixed>
+	 */
+	private static function data( WP_REST_Response $response ): array {
+		$data = $response->get_data();
+		self::assertIsArray( $data );
+
+		return $data;
+	}
+
+	/**
+	 * Previews the pilot flow.
+	 *
+	 * @param array<string, mixed> $sample Sample.
+	 * @param bool                 $reveal Whether to ask for personal values.
+	 */
+	private static function preview( array $sample, bool $reveal = false ): WP_REST_Response {
+		return self::call(
+			'POST',
+			'/preview',
+			array(
+				'definition' => PilotCatalog::fixture( 'tests/Fixtures/flows/order-pilot.v1.json' ),
+				'sample'     => $sample,
+				'reveal'     => $reveal,
+			)
+		);
+	}
+
+	/**
+	 * The expected §16 A payload.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function expected(): array {
+		$expected = json_decode( PilotCatalog::fixture( 'tests/Fixtures/expected/order-pilot.payload.json' ), true, 512, JSON_THROW_ON_ERROR );
+		self::assertIsArray( $expected );
+
+		return $expected;
+	}
+
+	public function test_the_integration_loads_and_declares_compatibility(): void {
+		self::assertNull( WooCommerceSupport::unavailable_reason() );
+		self::assertSame( WooCommerceSupport::TRIGGER_IDS, array_values( array_diff( array_keys( TriggerSet::for_site( new FixedClock() )->triggers ), array( 'wp.post.published' ) ) ) );
+
+		$catalog = self::data( self::call( 'GET', '/catalog' ) );
+		self::assertSame( array(), $catalog['unavailable_triggers'] );
+		self::assertContains( 'order', array_column( $catalog['providers'], 'id' ) );
+		self::assertSame( OrderSamples::labels(), $catalog['samples'][ OrderSubmitted::ID ] );
+
+		foreach ( array( 'custom_order_tables', 'cart_checkout_blocks' ) as $feature ) {
+			$plugins = FeaturesUtil::get_compatible_plugins_for_feature( $feature );
+			self::assertContains( plugin_basename( WEBHOOK_CRAFT_FILE ), $plugins['compatible'], $feature );
+		}
+	}
+
+	public function test_a_real_pilot_order_queues_the_section_16_a_payload(): void {
+		$order = self::pilot_order();
+		$event = ( new OrderSubmitted( new FixedClock() ) )->event( $order );
+		self::assertNotNull( $event );
+
+		$this->enabled( self::pilot_flow() );
+		$this->dispatcher()->emit( $event );
+
+		$deliveries = $this->all();
+		self::assertCount( 1, $deliveries );
+		$expected                 = self::expected();
+		$expected['order_number'] = (string) $order->get_order_number();
+		self::assertSame( $expected, $this->body( $deliveries[0] ) );
+	}
+
+	public function test_the_synthetic_order_previews_the_section_16_a_payload(): void {
+		$preview = self::data( self::preview( array( 'synthetic' => OrderSamples::PILOT ) ) );
+		self::assertSame( array( true, true, false ), array( $preview['valid'], $preview['matched'], $preview['redacted'] ), (string) wp_json_encode( $preview['errors'] ) );
+		self::assertSame( self::expected(), json_decode( (string) $preview['payload_json'], true, 512, JSON_THROW_ON_ERROR ) );
+		self::assertSame( array(), $this->all(), 'A preview writes no delivery.' );
+	}
+
+	public function test_a_real_order_sample_needs_order_editing_and_reveal_for_personal_values(): void {
+		$order  = self::pilot_order();
+		$draft  = self::pilot_order( 'checkout-draft' );
+		$record = array(
+			'type' => 'order',
+			'id'   => $order->get_id(),
+		);
+
+		$samples = self::data( self::call( 'GET', '/samples', array( 'trigger' => OrderSubmitted::ID ) ) )['items'];
+		self::assertSame( array( 'synthetic', OrderSamples::PILOT ), array( $samples[0]['kind'], $samples[0]['id'] ) );
+		self::assertContains( $order->get_id(), array_column( $samples, 'id' ) );
+		self::assertNotContains( $draft->get_id(), array_column( $samples, 'id' ), 'Drafts are not samples.' );
+		self::assertStringNotContainsString( 'ramesh', (string) wp_json_encode( $samples ), 'Labels hold no personal data.' );
+
+		$withheld = self::data( self::preview( $record ) );
+		self::assertSame( array( true, true, null ), array( $withheld['matched'], $withheld['redacted'], $withheld['payload_json'] ) );
+
+		$revealed = self::data( self::preview( $record, true ) );
+		self::assertFalse( $revealed['redacted'] );
+		self::assertStringContainsString( '+919876543210', (string) $revealed['payload_json'] );
+
+		$draft_preview = self::preview(
+			array(
+				'type' => 'order',
+				'id'   => $draft->get_id(),
+			)
+		);
+		self::assertSame( 403, $draft_preview->get_status() );
+
+		// A user who may manage flows but not edit orders cannot use the order.
+		$editor = self::user( 'editor' );
+		( new \WP_User( $editor ) )->add_cap( Capabilities::MANAGE_FLOWS );
+		wp_set_current_user( $editor );
+		$denied = self::preview( $record );
+		self::assertSame( array( 403, 'webhook_craft_sample_not_authorized' ), array( $denied->get_status(), self::data( $denied )['code'] ?? null ) );
+		self::assertNotContains( $order->get_id(), array_column( self::data( self::call( 'GET', '/samples', array( 'trigger' => OrderSubmitted::ID ) ) )['items'], 'id' ) );
+
+		// A shop manager may.
+		$manager = self::user( 'shop_manager' );
+		( new \WP_User( $manager ) )->add_cap( Capabilities::MANAGE_FLOWS );
+		wp_set_current_user( $manager );
+		self::assertSame( 200, self::preview( $record )->get_status() );
+	}
+
+	public function test_health_reports_the_active_integration(): void {
+		$health = self::data( self::call( 'GET', '/health' ) );
+		self::assertSame(
+			array(
+				'version'     => WooCommerceSupport::version(),
+				'unavailable' => null,
+			),
+			$health['integrations']['woocommerce']
+		);
+	}
+}

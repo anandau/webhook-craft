@@ -175,6 +175,78 @@ jobs:
           npx wp-env --config=.wp-env.integration.json stop || true
           npx wp-env stop || true
 
+  woocommerce:
+    # Decisions D55 and D56 (ADR-0025): the WooCommerce integration suite on WooCommerce 9.0 and the
+    # latest, each with HPOS on and off, in a disposable site of its own (.wp-env.woocommerce.json).
+    # It also measures capture overhead (ADR-0003, ARCHITECTURE.md §17.4) and keeps the results.
+    name: WooCommerce ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    needs: [ php ]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: '9.0 on WP 6.6 / PHP 8.1, HPOS on'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip'
+            hpos: 'yes'
+          - label: '9.0 on WP 6.6 / PHP 8.1, HPOS off'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip'
+            hpos: 'no'
+          - label: 'latest on WP latest / PHP 8.3, HPOS on'
+            core: null
+            php: '8.3'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.zip'
+            hpos: 'yes'
+          - label: 'latest on WP latest / PHP 8.3, HPOS off'
+            core: null
+            php: '8.3'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.zip'
+            hpos: 'no'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22'
+          cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          tools: composer:v2
+          coverage: none
+      - run: npm ci
+      - run: npm run build
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Select WordPress, PHP and WooCommerce versions
+        run: |
+          echo '{"core": ${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}, "phpVersion": "${{ matrix.php }}", "plugins": [".", "${{ matrix.woocommerce }}"]}' > .wp-env.woocommerce.override.json
+          cat .wp-env.woocommerce.override.json
+      - run: npx wp-env --config=.wp-env.woocommerce.json start
+      - name: Select the order storage
+        run: |
+          npx wp-env --config=.wp-env.woocommerce.json run cli wp option update woocommerce_custom_orders_table_data_sync_enabled no
+          npx wp-env --config=.wp-env.woocommerce.json run cli wp option update woocommerce_custom_orders_table_enabled ${{ matrix.hpos }}
+          npx wp-env --config=.wp-env.woocommerce.json run cli wp eval 'echo "WooCommerce " . WC_VERSION . ", HPOS " . ( \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? "on" : "off" ) . "\n";'
+      - name: Run the WooCommerce suite in the disposable environment
+        run: npx wp-env --config=.wp-env.woocommerce.json run cli --env-cwd=wp-content/plugins/webhook-craft env WEBHOOK_CRAFT_EXPECT_HPOS=${{ matrix.hpos }} WEBHOOK_CRAFT_BENCHMARK_OUT=capture-overhead.json composer test:woocommerce
+      - name: Capture overhead results
+        if: always()
+        run: |
+          echo "Runner: $(nproc) CPUs, $(free -g | awk '/Mem:/ {print $2}') GB memory, $(uname -m)"
+          cat capture-overhead.json || echo 'No results were written.'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capture-overhead-${{ strategy.job-index }}
+          path: capture-overhead.json
+          if-no-files-found: ignore
+          retention-days: 30
+      - if: always()
+        run: npx wp-env --config=.wp-env.woocommerce.json stop || true
+
   activation:
     name: Activate on WP ${{ matrix.label }}
     runs-on: ubuntu-latest
@@ -424,7 +496,7 @@ jobs:
     # Decision D44: records the git tree a fully successful pull request run tested, for job gate.
     name: Record the tested tree
     if: github.event_name == 'pull_request'
-    needs: [ js, php, integration, activation, e2e ]
+    needs: [ js, php, integration, woocommerce, activation, e2e ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

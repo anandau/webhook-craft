@@ -15,6 +15,8 @@
 	<testsuites>
 		<testsuite name="integration">
 			<directory>tests/Integration</directory>
+			<!-- Runs only with WooCommerce active: phpunit.woocommerce.xml.dist (D55, D56). -->
+			<exclude>tests/Integration/WooCommerce</exclude>
 		</testsuite>
 	</testsuites>
 	<source>

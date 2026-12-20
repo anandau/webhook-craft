@@ -19,6 +19,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyReadiness;
 use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyring;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
+use WPVibes\WebhookCraft\Integrations\WooCommerce\WooCommerceSupport;
 
 /**
  * `GET /health` (ARCHITECTURE.md §13, §14.4; ADR-0020). Answers even while the schema is not
@@ -65,6 +66,12 @@ final class HealthController {
 				'dispatch'     => DispatchHealth::read(),
 				'converters'   => array(
 					'phone' => PhoneNormalize::host_supports(),
+				),
+				'integrations' => array(
+					'woocommerce' => array(
+						'version'     => WooCommerceSupport::version(),
+						'unavailable' => WooCommerceSupport::unavailable_reason(),
+					),
 				),
 				'environment'  => wp_get_environment_type(),
 			)

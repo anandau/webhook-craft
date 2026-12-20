@@ -53,6 +53,52 @@ final class EngineCatalogTest extends TestCase {
 		new EngineCatalog( $triggers, $providers, $wrong, $operators );
 	}
 
+	public function test_unavailable_triggers_are_listed_with_their_reason(): void {
+		$registries = self::frozen();
+		$catalog    = new EngineCatalog(
+			$registries[0],
+			$registries[1],
+			$registries[2],
+			$registries[3],
+			array(
+				'wc.order.paid'      => 'webhook_craft_woocommerce_missing',
+				'wc.order.cancelled' => 'webhook_craft_woocommerce_missing',
+			)
+		);
+
+		self::assertSame( 'webhook_craft_woocommerce_missing', $catalog->unavailable_reason( 'wc.order.paid' ) );
+		self::assertNull( $catalog->unavailable_reason( 'wp.post.published' ) );
+		self::assertNull( $catalog->trigger( 'wc.order.paid' ) );
+		self::assertSame(
+			array(
+				array(
+					'id'     => 'wc.order.cancelled',
+					'reason' => 'webhook_craft_woocommerce_missing',
+				),
+				array(
+					'id'     => 'wc.order.paid',
+					'reason' => 'webhook_craft_woocommerce_missing',
+				),
+			),
+			$catalog->unavailable_triggers()
+		);
+		self::assertSame( array(), ( new EngineCatalog( ...self::frozen() ) )->unavailable_triggers() );
+	}
+
+	/**
+	 * Four empty frozen registries.
+	 *
+	 * @return array{Registry<TriggerInterface>, Registry<DataProviderInterface>, Registry<TransformerInterface>, Registry<ConditionOperatorInterface>}
+	 */
+	private static function frozen(): array {
+		$registries = array( new Registry( TriggerInterface::class ), new Registry( DataProviderInterface::class ), new Registry( TransformerInterface::class ), new Registry( ConditionOperatorInterface::class ) );
+		foreach ( $registries as $registry ) {
+			$registry->freeze();
+		}
+
+		return $registries;
+	}
+
 	public function test_root_scope_has_no_element(): void {
 		$scope = Scope::root();
 

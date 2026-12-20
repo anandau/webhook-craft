@@ -49,6 +49,7 @@ final class CatalogController {
 						'max_config_bytes' => FlowSchema::MAX_CONFIG_BYTES,
 					),
 					'samples'              => $this->services->samples,
+					'unavailable_triggers' => $this->services->catalog->unavailable_triggers(),
 				)
 			)
 		);

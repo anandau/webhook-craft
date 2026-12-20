@@ -196,6 +196,15 @@ final class FlowValidatorTest extends TestCase {
 		self::assertSame( array(), self::validate( $flow )->to_array() );
 	}
 
+	public function test_a_known_but_unavailable_trigger_is_refused_with_its_own_code(): void {
+		$flow    = json_decode( PilotCatalog::fixture( 'tests/Fixtures/flows/order-pilot.v1.json' ), false, 512, JSON_THROW_ON_ERROR );
+		$catalog = new PilotCatalog( true, array(), array(), null, false, false, array( 'wc.order.submitted' => 'webhook_craft_woocommerce_missing' ) );
+		$codes   = array_map( static fn ( $error ): string => $error->code . '@' . $error->pointer, self::validate( $flow, $catalog )->errors() );
+
+		self::assertContains( 'webhook_craft_trigger_unavailable@/trigger/id', $codes, 'Not unknown: the order integration is inactive (ADR-0025).' );
+		self::assertNotContains( 'webhook_craft_unknown_trigger@/trigger/id', $codes );
+	}
+
 	/**
 	 * Invalid flows: mutation, expected code, expected pointer.
 	 *
