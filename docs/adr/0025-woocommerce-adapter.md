@@ -1,6 +1,6 @@
 # ADR-0025: The WooCommerce adapter (checkpoint 4B)
 
-- Status: **Proposed**. It applies decisions D55 and D56, made by the product owner, and awaits the product owner's acceptance on the 4B pull request (D59 there also covers its development tooling).
+- Status: **Accepted with corrections (D61: A)**. It applies decisions D55 and D56. The correction is F1 of the round-0 review: real-order samples check the permission to edit that order. D59 (development tooling), D60 (A: test memory) and D62 (A: release packaging) were also decided on PR #34.
 - Date: 2026-12-20
 - Relates to:
   - ARCHITECTURE.md §6.1 (triggers), §6.2 (fields), §11 (outbox), §17.2 and §17.4.
@@ -71,7 +71,7 @@ Flows of different triggers matching the same change are independent: each has i
 
 - **Synthetic sample:** `synthetic.order.pilot_1042` equals the pilot fixture `order-1042.synthetic.json`, which a unit test checks. So a preview with it gives the §16 A payload.
 - **Real orders:**
-  - **Permission:** a real order may be a sample only for a user with WooCommerce's order-editing capabilities, `edit_shop_orders` and `edit_others_shop_orders`. WooCommerce checks those on its own order screens in both storage modes, and has no per-order owner among staff.
+  - **Permission:** a real order may be a sample only for a user with WooCommerce's order-editing capabilities, `edit_shop_orders` and `edit_others_shop_orders`, and with permission to edit that order. That is the order type's `edit_post` capability for the order's ID, the check WooCommerce's order editor makes in both storage modes. A store that denies one order to a user, through `map_meta_cap` or `user_has_cap`, denies it here too: the order is left out of the samples list, and previews and test sends with it are refused (`webhook_craft_sample_not_authorized`).
   - **Drafts:** they are never samples.
   - **The list:** it shows the most recent orders by number and status only, never names.
   - **Personal values:** they stay withheld unless revealed with `webhook_craft_view_sensitive`, as for posts.
@@ -85,6 +85,8 @@ Flows of different triggers matching the same change are independent: each has i
   - WooCommerce 9.0 on WordPress 6.6 and PHP 8.1, with HPOS on and off;
   - the latest WooCommerce on the latest WordPress and PHP 8.3, with HPOS on and off.
 - **Without WooCommerce:** the general integration suite, whose site has no WooCommerce, covers criterion 1.
+- **Memory (D60: A):** the WooCommerce job runs WP-CLI and PHPUnit with 512 MB in all four cells.
+- **Packaging (D62: A):** `.wp-env.woocommerce.json` and `phpunit.woocommerce.xml.dist` are left out of release packages.
 - **Development tooling (D59):** these are development-only and are not shipped.
   - PHPStan reads WooCommerce's API from `php-stubs/woocommerce-stubs` (MIT, from the same project as the WordPress stubs it already uses).
   - PHPCS knows WooCommerce's two order capabilities.

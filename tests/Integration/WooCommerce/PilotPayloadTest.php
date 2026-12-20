@@ -10,11 +10,13 @@ declare(strict_types=1);
 namespace WPVibes\WebhookCraft\Tests\Integration\WooCommerce;
 
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
+use WC_Order;
 use WP_REST_Request;
 use WP_REST_Response;
 use WPVibes\WebhookCraft\Admin\Capabilities;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Bootstrap\TriggerSet;
+use WPVibes\WebhookCraft\Integrations\WooCommerce\OrderAccess;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\Samples\OrderSamples;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\Triggers\OrderSubmitted;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\WooCommerceSupport;
@@ -205,6 +207,55 @@ final class PilotPayloadTest extends WooCommerceTestCase {
 		( new \WP_User( $manager ) )->add_cap( Capabilities::MANAGE_FLOWS );
 		wp_set_current_user( $manager );
 		self::assertSame( 200, self::preview( $record )->get_status() );
+	}
+
+	public function test_an_order_denied_to_the_user_is_neither_listed_nor_usable(): void {
+		$allowed = self::pilot_order();
+		$denied  = self::pilot_order();
+		$flow    = $this->enabled( self::pilot_flow() );
+
+		// The broad capabilities stay; the store denies one order, as a role plugin might.
+		$manager = self::user( 'shop_manager' );
+		( new \WP_User( $manager ) )->add_cap( Capabilities::MANAGE_FLOWS );
+		( new \WP_User( $manager ) )->add_cap( Capabilities::SEND_TESTS );
+		wp_set_current_user( $manager );
+		$deny = static fn ( array $caps, string $cap, int $user_id, array $args ): array => 'edit_shop_order' === $cap && $user_id === $manager && array( $denied->get_id() ) === array_slice( $args, 0, 1 ) ? array( 'do_not_allow' ) : $caps;
+		add_filter( 'map_meta_cap', $deny, 10, 4 );
+
+		try {
+			self::assertTrue( current_user_can( 'edit_shop_orders' ) && current_user_can( 'edit_others_shop_orders' ) );
+			self::assertFalse( OrderAccess::can_use( $denied->get_id() ) );
+			self::assertTrue( OrderAccess::can_use( $allowed->get_id() ) );
+
+			$listed = array_column( self::data( self::call( 'GET', '/samples', array( 'trigger' => OrderSubmitted::ID ) ) )['items'], 'id' );
+			self::assertContains( $allowed->get_id(), $listed );
+			self::assertNotContains( $denied->get_id(), $listed, 'A denied order is not listed.' );
+
+			$record  = static fn ( WC_Order $order ): array => array(
+				'type' => 'order',
+				'id'   => $order->get_id(),
+			);
+			$preview = self::preview( $record( $denied ), true );
+			self::assertSame( array( 403, 'webhook_craft_sample_not_authorized' ), array( $preview->get_status(), self::data( $preview )['code'] ?? null ) );
+			self::assertSame( 200, self::preview( $record( $allowed ) )->get_status() );
+
+			$send    = static fn ( WC_Order $order ): WP_REST_Response => self::call(
+				'POST',
+				'/test-deliveries',
+				array(
+					'flow_id' => $flow,
+					'confirm' => true,
+					'sample'  => $record( $order ),
+				)
+			);
+			$refused = $send( $denied );
+			self::assertSame( array( 403, 'webhook_craft_sample_not_authorized' ), array( $refused->get_status(), self::data( $refused )['code'] ?? null ) );
+			self::assertSame( array(), $this->all(), 'Nothing is queued for a denied order.' );
+			self::assertSame( 202, $send( $allowed )->get_status() );
+			self::assertCount( 1, $this->all() );
+		} finally {
+			remove_filter( 'map_meta_cap', $deny, 10 );
+		}
 	}
 
 	public function test_health_reports_the_active_integration(): void {

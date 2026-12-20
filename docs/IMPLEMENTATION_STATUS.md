@@ -22,7 +22,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 3D2 Browser tests (Playwright, D32) and real-browser checks (PR #31, `23ed0e6`; split D46; D48–D52; ADR-0023 accepted with corrections)
 - [ ] Phase 4: WooCommerce pilot (plan: `docs/PHASE_4_PLAN.md`, in review; D53–D56)
   - [x] 4A Converter catalog, with `phone.normalize` (D54, D57, D58; ADR-0024 accepted with corrections; PR #33, `da70efc`)
-  - [ ] 4B WooCommerce adapter: order fields, triggers, HPOS (D55; PR #34 in review; ADR-0025 proposed; capture overhead in `docs/PERFORMANCE.md`)
+  - [ ] 4B WooCommerce adapter: order fields, triggers, HPOS (D55; PR #34 in review; ADR-0025 accepted with corrections, D61; D59, D60, D62; capture overhead in `docs/PERFORMANCE.md`)
   - [ ] 4C Checkout browser tests and pilot payload (D56)
   - [ ] 4D WordPress triggers: post updated, user registered, comment approved (D53)
 - [ ] Phase 5: Hardening
