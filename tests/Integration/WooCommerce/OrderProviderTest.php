@@ -11,9 +11,12 @@ namespace WPVibes\WebhookCraft\Tests\Integration\WooCommerce;
 
 use WC_Coupon;
 use WC_Order;
+use WC_Order_Item_Product;
+use WC_Product;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\ResolutionContext;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
+use WPVibes\WebhookCraft\Engine\Json\JsonSerializer;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\Providers\OrderProvider;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\Triggers\OrderSubmitted;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
@@ -38,6 +41,37 @@ final class OrderProviderTest extends WooCommerceTestCase {
 		return static fn ( string $field ): DataValue => $provider->resolve( $field, $context );
 	}
 
+	/**
+	 * A text value.
+	 *
+	 * @param DataValue $value Value.
+	 */
+	private static function text( DataValue $value ): string {
+		$raw = $value->raw();
+		self::assertIsString( $raw );
+
+		return $raw;
+	}
+
+	/**
+	 * The line items as plain JSON arrays.
+	 *
+	 * @param DataValue $value The `order.items` value.
+	 * @return list<array<string, mixed>>
+	 */
+	private static function items( DataValue $value ): array {
+		$items = json_decode( JsonSerializer::for_payloads()->serialize( $value ), true, 512, JSON_THROW_ON_ERROR );
+		self::assertIsArray( $items );
+		self::assertTrue( array_is_list( $items ) );
+		$lines = array();
+		foreach ( $items as $item ) {
+			self::assertIsArray( $item );
+			$lines[] = $item;
+		}
+
+		return $lines;
+	}
+
 	public function test_the_pilot_order_reads_typed_stored_values(): void {
 		$order = self::pilot_order();
 		$field = self::resolver( $order );
@@ -59,7 +93,7 @@ final class OrderProviderTest extends WooCommerceTestCase {
 		self::assertSame( 'cod', $field( 'order.payment_method' )->raw() );
 		self::assertSame( 'Cash on delivery', $field( 'order.payment_method_title' )->raw() );
 		self::assertSame( 0, $field( 'order.customer_id' )->raw(), 'A guest is customer 0; no user is inferred.' );
-		self::assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z/', (string) $field( 'order.created_at' )->raw() );
+		self::assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z/', self::text( $field( 'order.created_at' ) ) );
 		self::assertSame( array(), $field( 'order.coupons' )->raw() );
 
 		self::assertSame( 'ramesh sharma', $field( 'order.billing.full_name' )->raw() );
@@ -70,8 +104,7 @@ final class OrderProviderTest extends WooCommerceTestCase {
 		self::assertTrue( $field( 'order.billing.password' )->is_missing() );
 		self::assertTrue( $field( 'order.meta' )->is_missing() );
 
-		$items = $field( 'order.items' )->raw();
-		self::assertIsArray( $items );
+		$items = self::items( $field( 'order.items' ) );
 		self::assertCount( 2, $items );
 		self::assertSame( array( 'Ker Sangri Pickle', 2, '598.00', '598.00', '0.00', 0 ), array( $items[0]['name'], $items[0]['quantity'], $items[0]['subtotal'], $items[0]['total'], $items[0]['tax'], $items[0]['variation_id'] ) );
 		self::assertStringStartsWith( 'KSP-250-', (string) $items[0]['sku'] );
@@ -82,11 +115,12 @@ final class OrderProviderTest extends WooCommerceTestCase {
 		$order    = self::pilot_order();
 		$products = array();
 		foreach ( $order->get_items() as $item ) {
+			self::assertInstanceOf( WC_Order_Item_Product::class, $item );
 			$products[] = $item->get_product_id();
 		}
 
 		$renamed = wc_get_product( $products[0] );
-		self::assertNotFalse( $renamed );
+		self::assertInstanceOf( WC_Product::class, $renamed );
 		$renamed->set_name( 'Renamed pickle' );
 		$renamed->set_regular_price( '999' );
 		$renamed->save();
@@ -94,8 +128,7 @@ final class OrderProviderTest extends WooCommerceTestCase {
 
 		$reloaded = wc_get_order( $order->get_id() );
 		self::assertInstanceOf( WC_Order::class, $reloaded );
-		$items = self::resolver( $reloaded )( 'order.items' )->raw();
-		self::assertIsArray( $items );
+		$items = self::items( self::resolver( $reloaded )( 'order.items' ) );
 		self::assertSame( array( 'Ker Sangri Pickle', '598.00' ), array( $items[0]['name'], $items[0]['total'] ), 'The ordered name and total, not the current product.' );
 		self::assertSame( array( 'Lahsun Chutney', null, $products[1] ), array( $items[1]['name'], $items[1]['sku'], $items[1]['product_id'] ), 'A deleted product leaves the SKU null.' );
 	}
@@ -141,8 +174,7 @@ final class OrderProviderTest extends WooCommerceTestCase {
 		self::assertSame( '', $field( 'order.shipping.address_2' )->raw() );
 		self::assertSame( ValueType::NULL, $field( 'order.paid_at' )->type() );
 
-		$items = $field( 'order.items' )->raw();
-		self::assertIsArray( $items );
+		$items = self::items( $field( 'order.items' ) );
 		self::assertSame( array( 'मारवाड़ी अचार', 3, '301.50' ), array( $items[0]['name'], $items[0]['quantity'], $items[0]['subtotal'] ) );
 	}
 
@@ -152,7 +184,7 @@ final class OrderProviderTest extends WooCommerceTestCase {
 		$order->payment_complete( 'synthetic-transaction' );
 
 		$field = self::resolver( $order );
-		self::assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z/', (string) $field( 'order.paid_at' )->raw() );
+		self::assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z/', self::text( $field( 'order.paid_at' ) ) );
 
 		$order->delete( true );
 		self::assertTrue( self::resolver( $order )( 'order.total' )->is_missing(), 'A deleted order resolves to missing.' );
