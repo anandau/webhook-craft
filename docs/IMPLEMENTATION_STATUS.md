@@ -20,7 +20,11 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 3C2 Visual builders for conditions and payload (PR #29, `67a8108`; D43)
   - [x] 3D1 Operations UI: deliveries, test sends, credentials, sending and health, preview steps (PR #30, `562b913`; split D46; site-timezone dates D47)
   - [x] 3D2 Browser tests (Playwright, D32) and real-browser checks (PR #31, `23ed0e6`; split D46; D48–D52; ADR-0023 accepted with corrections)
-- [ ] Phase 4: WooCommerce pilot
+- [ ] Phase 4: WooCommerce pilot (plan: `docs/PHASE_4_PLAN.md`, in review; D53–D56)
+  - [ ] 4A Converter catalog, with `phone.normalize` (D54)
+  - [ ] 4B WooCommerce adapter: order fields, triggers, HPOS (D55)
+  - [ ] 4C Checkout browser tests and pilot payload (D56)
+  - [ ] 4D WordPress triggers: post updated, user registered, comment approved (D53)
 - [ ] Phase 5: Hardening
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
