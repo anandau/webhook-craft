@@ -19,12 +19,15 @@ use WPVibes\WebhookCraft\Domain\Event\EntityReference;
 use WPVibes\WebhookCraft\Domain\Event\SampleReference;
 use WPVibes\WebhookCraft\Domain\Registry\StableId;
 use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
+use WPVibes\WebhookCraft\Integrations\WooCommerce\OrderAccess;
+use WPVibes\WebhookCraft\Integrations\WooCommerce\WooCommerceSupport;
 use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
 
 /**
  * `POST /preview` and `GET /samples` (ARCHITECTURE.md §13; ADR-0019). A preview never
  * persists, enqueues or sends anything. A real record is used only when the user may read it
- * (`read_post`), and its personal values only with `webhook_craft_view_sensitive`.
+ * (`read_post`; for an order, WooCommerce's order-editing capabilities, ADR-0025), and its
+ * personal values only with `webhook_craft_view_sensitive`.
  */
 final class PreviewController {
 
@@ -75,8 +78,9 @@ final class PreviewController {
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 */
 	public function samples( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$trigger = $request->get_param( 'trigger' );
-		if ( ! is_string( $trigger ) || null === $this->services->catalog->trigger( $trigger ) ) {
+		$trigger    = $request->get_param( 'trigger' );
+		$definition = is_string( $trigger ) ? $this->services->catalog->trigger( $trigger ) : null;
+		if ( ! is_string( $trigger ) || null === $definition ) {
 			return RestResponse::error( 'webhook_craft_trigger_unavailable', 404 );
 		}
 
@@ -87,6 +91,17 @@ final class PreviewController {
 				'id'    => $id,
 				'label' => $label,
 			);
+		}
+
+		if ( in_array( 'order', $definition->provider_ids(), true ) ) {
+			foreach ( OrderAccess::recent( self::MAX_RECORD_SAMPLES ) as $order ) {
+				$items[] = array(
+					'kind'  => 'record',
+					'type'  => 'order',
+					'id'    => $order['id'],
+					'label' => $order['label'],
+				);
+			}
 		}
 
 		if ( PostPublished::ID === $trigger ) {
@@ -187,8 +202,16 @@ final class PreviewController {
 
 		$type = $sample['type'] ?? null;
 		$id   = $sample['id'] ?? null;
-		if ( 'post' !== $type || ! is_int( $id ) || $id < 1 ) {
+		if ( ! in_array( $type, array( 'post', 'order' ), true ) || ! is_int( $id ) || $id < 1 ) {
 			return RestResponse::error( 'webhook_craft_sample_required', 400 );
+		}
+
+		if ( 'order' === $type ) {
+			if ( null !== WooCommerceSupport::unavailable_reason() || ! OrderAccess::can_use( $id ) ) {
+				return RestResponse::error( 'webhook_craft_sample_not_authorized', 403 );
+			}
+
+			return SampleReference::record( new EntityReference( 'order', $id ) );
 		}
 
 		if ( ! current_user_can( 'read_post', $id ) ) {

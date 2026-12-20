@@ -15,6 +15,7 @@ use WPVibes\WebhookCraft\Application\Execution\EventDispatcher;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
 use WPVibes\WebhookCraft\Application\Flow\FlowPublishException;
 use WPVibes\WebhookCraft\Bootstrap\BuiltinCatalog;
+use WPVibes\WebhookCraft\Bootstrap\TriggerSet;
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
 use WPVibes\WebhookCraft\Domain\Event\EventEnvelope;
 use WPVibes\WebhookCraft\Engine\Payload\FlowCompiler;
@@ -142,7 +143,7 @@ final class EventDispatcherTest extends IntegrationTestCase {
 			null === $wpdb ? $this->flows : new FlowRepository( $wpdb, $this->vault, new FixedClock() ),
 			$this->credentials,
 			$this->deliveries,
-			new FlowCompiler( BuiltinCatalog::create( $this->trigger ) ),
+			new FlowCompiler( BuiltinCatalog::create( TriggerSet::of( array( $this->trigger ) ) ) ),
 			array( PostPublished::ID => $this->trigger ),
 			new FixedClock(),
 			new DispatchHealth(),
@@ -170,7 +171,7 @@ final class EventDispatcherTest extends IntegrationTestCase {
 	 * @param stdClass $definition Definition.
 	 */
 	private function enabled( stdClass $definition ): int {
-		$lifecycle = new FlowLifecycle( $this->flows, $this->credentials, BuiltinCatalog::create( $this->trigger ), $this->vault );
+		$lifecycle = new FlowLifecycle( $this->flows, $this->credentials, BuiltinCatalog::create( TriggerSet::of( array( $this->trigger ) ) ), $this->vault );
 		$flow      = $this->flows->create( 'Content index', 1 );
 		$lifecycle->publish( $flow->id, (string) wp_json_encode( $definition ), 0, 1 );
 		$lifecycle->enable( $flow->id, 1, 1 );
@@ -349,7 +350,7 @@ final class EventDispatcherTest extends IntegrationTestCase {
 	}
 
 	public function test_publishing_checks_the_endpoint_and_header_policies(): void {
-		$lifecycle = new FlowLifecycle( $this->flows, $this->credentials, BuiltinCatalog::create( $this->trigger ), $this->vault );
+		$lifecycle = new FlowLifecycle( $this->flows, $this->credentials, BuiltinCatalog::create( TriggerSet::of( array( $this->trigger ) ) ), $this->vault );
 
 		$private                   = self::flow();
 		$private->destination->url = 'https://192.168.1.10/hook';

@@ -212,6 +212,8 @@ export interface Health {
 	};
 	/** Whether `phone.normalize` can run here (D57); null when not reported. */
 	phoneFormatting: boolean | null;
+	/** WooCommerce: its version when active, and why the order triggers are unavailable. */
+	woocommerce: { version: string | null; unavailable: string | null };
 	environment: string;
 }
 
@@ -223,6 +225,7 @@ export function parseHealth( raw: unknown ): Health {
 	const dispatch = obj( data.dispatch );
 	const watchdog = scheduler.watchdog_scheduled;
 	const phone = obj( data.converters ).phone;
+	const woocommerce = obj( obj( data.integrations ).woocommerce );
 
 	return {
 		schema: nstr( data.schema ),
@@ -247,6 +250,10 @@ export function parseHealth( raw: unknown ): Health {
 			lastAt: nstr( dispatch.last_at ),
 		},
 		phoneFormatting: typeof phone === 'boolean' ? phone : null,
+		woocommerce: {
+			version: nstr( woocommerce.version ),
+			unavailable: nstr( woocommerce.unavailable ),
+		},
 		environment: str( data.environment, 'unknown' ),
 	};
 }

@@ -12,6 +12,7 @@
 		"ext-json": "*",
 		"ext-mbstring": "*",
 		"dealerdirect/phpcodesniffer-composer-installer": "^1.2.1",
+		"php-stubs/woocommerce-stubs": "^11.3",
 		"phpcompatibility/phpcompatibility-wp": "^2.1.8",
 		"phpstan/phpstan": "^2.1",
 		"phpunit/phpunit": "^10.5.60",
@@ -51,6 +52,7 @@
 		"analyse": "phpstan analyse --memory-limit=1G",
 		"test:php": "phpunit --testsuite unit",
 		"test:integration": "phpunit -c phpunit.integration.xml.dist",
+		"test:woocommerce": "phpunit -c phpunit.woocommerce.xml.dist",
 		"check": [
 			"@lint:php",
 			"@analyse",

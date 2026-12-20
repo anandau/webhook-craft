@@ -15,6 +15,9 @@ parameters:
 	# The bundled Action Scheduler (D12, D24) is loaded by the plugin file, not autoloaded.
 	scanFiles:
 		- vendor/woocommerce/action-scheduler/functions.php
+		# WooCommerce is optional and never loaded by the analysis; its API comes from stubs (ADR-0025).
+		- vendor/php-stubs/woocommerce-stubs/woocommerce-stubs.php
+		- vendor/php-stubs/woocommerce-stubs/woocommerce-packages-stubs.php
 	ignoreErrors:
 		# Negative tests pass deliberately invalid arguments to prove runtime validation.
 		-

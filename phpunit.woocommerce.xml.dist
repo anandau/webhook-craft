@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+	WooCommerce integration suite (decisions D55 and D56, ADR-0025). Runs inside the cli container of the
+	disposable WooCommerce site (.wp-env.woocommerce.json): `composer test:woocommerce` there with
+	WEBHOOK_CRAFT_EXPECT_HPOS set to yes or no, or the CI WooCommerce job. Never point it at a site whose data
+	matters: it truncates the plugin's tables and creates synthetic orders and products.
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+	bootstrap="tests/Integration/WooCommerce/bootstrap.php"
+	colors="true"
+	failOnRisky="true"
+	failOnWarning="true"
+	beStrictAboutOutputDuringTests="true"
+	cacheDirectory=".phpunit.cache">
+	<php>
+		<!-- Decision D10: the latest WooCommerce exhausts PHP's default 128 MB on the command line. -->
+		<ini name="memory_limit" value="512M"/>
+	</php>
+	<testsuites>
+		<testsuite name="woocommerce">
+			<directory>tests/Integration/WooCommerce</directory>
+		</testsuite>
+	</testsuites>
+	<source>
+		<include>
+			<directory>src</directory>
+		</include>
+	</source>
+</phpunit>

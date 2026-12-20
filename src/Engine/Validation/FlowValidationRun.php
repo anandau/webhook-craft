@@ -226,7 +226,7 @@ final class FlowValidationRun {
 			} else {
 				$this->trigger = $this->catalog->trigger( $id );
 				if ( null === $this->trigger ) {
-					$this->error( 'webhook_craft_unknown_trigger', $path->with( 'id' ) );
+					$this->error( null === $this->catalog->unavailable_reason( $id ) ? 'webhook_craft_unknown_trigger' : 'webhook_craft_trigger_unavailable', $path->with( 'id' ) );
 				}
 			}
 		}

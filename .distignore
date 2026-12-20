@@ -4,6 +4,7 @@
 /.wp-env.json
 /.wp-env.integration.json
 /.wp-env.e2e.json
+/.wp-env.woocommerce.json
 /admin
 /docs
 /node_modules
@@ -23,6 +24,7 @@
 /phpstan.neon.dist
 /phpunit.xml.dist
 /phpunit.integration.xml.dist
+/phpunit.woocommerce.xml.dist
 /tsconfig.json
 /eslint.config.cjs
 /tools

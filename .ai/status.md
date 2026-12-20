@@ -1,21 +1,23 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-20 by Claude (checkpoint 4A merged; 4B started)_
+_Last updated: 2026-12-20 by Claude (PR #34 round 1: F1 fixed; D59–D62 decided)_
 
 ## Now
 - **Milestone:** Phase 4 (issue #5), WooCommerce pilot; Phase 3 complete on 2026-12-20.
-- **Active task:** checkpoint 4B, WooCommerce adapter (branch `feature/phase-4b-woocommerce`), not yet in a PR.
+- **Active task:** checkpoint 4B, WooCommerce adapter: draft PR #34 (branch `feature/phase-4b-woocommerce`), round 1 handed over.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Follow-ups:** WP 6.6 components do not know the Button prop `accessibleWhenDisabled` (console warning; decide whether to keep it). Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Claude implements 4B, opens a draft PR and hands over for review.
+- Codex reviews PR #34 round 1 at the handover SHA.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-20 PR #34 round 1: F1 fixed (real-order samples need permission to edit that order; denied orders are not listed and are refused for previews and test sends). D59 approved, D60: A, D61: A (ADR-0025 accepted with corrections), D62: A.
+- 2026-12-20 4B handed over (round 0): WooCommerce adapter, five order triggers, 39 order fields, real-order samples, HPOS and checkout-blocks compatibility, ADR-0025 proposed; WooCommerce suite green on 9.0 and 11.4.1 with HPOS on and off; one-flow capture p95 9–16 ms (`docs/PERFORMANCE.md`).
 - 2026-12-20 Checkpoint 4A merged (PR #33, `da70efc`) after the round-1 Codex review approved `c833b04`; CI 13/13.
 - 2026-12-20 PR #33 round 1: F1 fixed (`script`/`style` only as whole tag names); D57: B1 (phone alone needs mbstring or iconv; refused with `webhook_craft_phone_unavailable`, reported in health, CI checks under `php -n`); D58 (CI checks the shipped files; zip and Plugin Check in Phase 5). ADR-0024 accepted with corrections.
 - 2026-12-20 4A handed over (round 0): 16 transformers completing §8, `phone.normalize` on the prefixed library (D54), ADR-0024 proposed; Phase 4 plan merged (PR #32, `f5ea5a5`).

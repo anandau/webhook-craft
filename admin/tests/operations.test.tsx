@@ -378,6 +378,12 @@ describe( 'health', () => {
 					last_at: '2026-12-19T10:00:00Z',
 				},
 				converters: { phone: false },
+				integrations: {
+					woocommerce: {
+						version: '8.9.1',
+						unavailable: 'webhook_craft_woocommerce_unsupported',
+					},
+				},
 				environment: 'staging',
 			},
 		} );
@@ -399,6 +405,9 @@ describe( 'health', () => {
 		expect( text ).toContain(
 			'Phone formattingNot available: PHP on this server has neither the mbstring nor the iconv extension'
 		);
+		expect( text ).toContain(
+			'WooCommerceVersion 8.9.1 is older than 9.0: order triggers are unavailable'
+		);
 		unmount();
 	} );
 
@@ -407,6 +416,10 @@ describe( 'health', () => {
 			parseHealth( { converters: { phone: true } } ).phoneFormatting
 		).toBe( true );
 		expect( parseHealth( {} ).phoneFormatting ).toBeNull();
+		expect( parseHealth( {} ).woocommerce ).toEqual( {
+			version: null,
+			unavailable: null,
+		} );
 		expect(
 			parseHealth( { converters: { phone: 'yes' } } ).phoneFormatting
 		).toBeNull();

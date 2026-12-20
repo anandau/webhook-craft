@@ -28,6 +28,16 @@
 		</properties>
 	</rule>
 
+	<!-- ADR-0025: WooCommerce's own order-editing capabilities gate real orders as preview samples. -->
+	<rule ref="WordPress.WP.Capabilities">
+		<properties>
+			<property name="custom_capabilities" type="array">
+				<element value="edit_shop_orders"/>
+				<element value="edit_others_shop_orders"/>
+			</property>
+		</properties>
+	</rule>
+
 	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
 		<properties>
 			<property name="prefixes" type="array">
@@ -65,6 +75,11 @@
 		<exclude-pattern>*/src/Infrastructure/Persistence/*</exclude-pattern>
 		<exclude-pattern>*/tests/Integration/*</exclude-pattern>
 		<exclude-pattern>*/tests/E2E/*</exclude-pattern>
+	</rule>
+
+	<!-- ADR-0025: the WooCommerce suite fires WooCommerce's own checkout hooks to simulate a submitted checkout. -->
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound">
+		<exclude-pattern>*/tests/Integration/WooCommerce/*</exclude-pattern>
 	</rule>
 
 	<!-- Test method names document themselves. -->

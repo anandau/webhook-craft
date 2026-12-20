@@ -21,6 +21,7 @@ use WPVibes\WebhookCraft\Application\Execution\TransportResult;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
 use WPVibes\WebhookCraft\Bootstrap\BuiltinCatalog;
+use WPVibes\WebhookCraft\Bootstrap\TriggerSet;
 use WPVibes\WebhookCraft\Bootstrap\Lifecycle;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
@@ -194,7 +195,7 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 	 * The lifecycle over this test's storage.
 	 */
 	private function lifecycle(): FlowLifecycle {
-		return new FlowLifecycle( $this->flows, $this->credentials, BuiltinCatalog::create( $this->trigger ), $this->vault );
+		return new FlowLifecycle( $this->flows, $this->credentials, BuiltinCatalog::create( TriggerSet::of( array( $this->trigger ) ) ), $this->vault );
 	}
 
 	/**
@@ -235,7 +236,7 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 
 		$flow_id   = $this->enabled( $definition );
 		$scheduler = new RecordingScheduler();
-		( new EventDispatcher( $this->flows, $this->credentials, $this->deliveries, new FlowCompiler( BuiltinCatalog::create( $this->trigger ) ), array( PostPublished::ID => $this->trigger ), new FixedClock( self::START ), new DispatchHealth(), '1', 'en_US', new \DateTimeZone( 'UTC' ), FlowRepository::FLOW_PAGE_SIZE, $scheduler ) )->emit( $event );
+		( new EventDispatcher( $this->flows, $this->credentials, $this->deliveries, new FlowCompiler( BuiltinCatalog::create( TriggerSet::of( array( $this->trigger ) ) ) ), array( PostPublished::ID => $this->trigger ), new FixedClock( self::START ), new DispatchHealth(), '1', 'en_US', new \DateTimeZone( 'UTC' ), FlowRepository::FLOW_PAGE_SIZE, $scheduler ) )->emit( $event );
 
 		$ids = self::column( Schema::DELIVERIES, 'id' );
 		self::assertCount( 1, $ids );
