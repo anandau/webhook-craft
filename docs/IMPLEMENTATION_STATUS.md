@@ -21,7 +21,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 3D1 Operations UI: deliveries, test sends, credentials, sending and health, preview steps (PR #30, `562b913`; split D46; site-timezone dates D47)
   - [x] 3D2 Browser tests (Playwright, D32) and real-browser checks (PR #31, `23ed0e6`; split D46; D48–D52; ADR-0023 accepted with corrections)
 - [ ] Phase 4: WooCommerce pilot (plan: `docs/PHASE_4_PLAN.md`, in review; D53–D56)
-  - [ ] 4A Converter catalog, with `phone.normalize` (D54, D57, D58; ADR-0024 accepted with corrections; in review)
+  - [x] 4A Converter catalog, with `phone.normalize` (D54, D57, D58; ADR-0024 accepted with corrections; PR #33, `da70efc`)
   - [ ] 4B WooCommerce adapter: order fields, triggers, HPOS (D55)
   - [ ] 4C Checkout browser tests and pilot payload (D56)
   - [ ] 4D WordPress triggers: post updated, user registered, comment approved (D53)
@@ -30,7 +30,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 4, checkpoint 4A: what exists (in review)
+## Phase 4, checkpoint 4A: what exists
 
 - The rest of the ARCHITECTURE.md §8 catalog, in the pure core and registered in the catalog (33 transformers in all):
   - text: `text.title`, `text.strip_html`, `text.split`;
@@ -320,4 +320,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phases 2 and 3 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) is in progress: checkpoint 4A (converter catalog) is in review; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phases 2 and 3 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) is in progress: checkpoint 4A (converter catalog) is merged and 4B (WooCommerce adapter) is in progress; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
