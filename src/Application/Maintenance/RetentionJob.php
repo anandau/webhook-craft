@@ -26,7 +26,8 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
  * - Each pass records its time, how many deliveries it purged, and the families too large to
  *   purge automatically found in the last whole cycle, for health. Only counts are kept,
  *   never IDs or content. Expired waiting deliveries are counted from the outbox itself
- *   (`DeliveryRetention::expired()`), since the claim cancels them too.
+ *   (`DeliveryRetention::expired()`, within the retention window), since the claim cancels
+ *   them too.
  */
 final class RetentionJob {
 

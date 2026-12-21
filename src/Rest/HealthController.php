@@ -16,6 +16,7 @@ use WPVibes\WebhookCraft\Application\Execution\SchedulerInterface;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
+use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 use WPVibes\WebhookCraft\Engine\Transform\Builtin\PhoneNormalize;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
@@ -35,9 +36,13 @@ final class HealthController {
 	/**
 	 * Constructor.
 	 *
-	 * @param RestServices|null $services Services; null while the schema is not current.
+	 * @param RestServices|null   $services Services; null while the schema is not current.
+	 * @param ClockInterface|null $clock    Clock for time windows; the system clock by default.
 	 */
-	public function __construct( private readonly ?RestServices $services ) {
+	public function __construct(
+		private readonly ?RestServices $services,
+		private readonly ?ClockInterface $clock = null
+	) {
 	}
 
 	/**
@@ -48,7 +53,8 @@ final class HealthController {
 
 		$services = $this->services;
 		$schema   = self::attempt( static fn (): string => ( new Migrator( $wpdb ) )->status() );
-		$expired  = null === $services ? null : self::attempt( static fn (): array => ( new DeliveryRetention( $wpdb, new SystemClock() ) )->expired() );
+		$clock    = $this->clock ?? new SystemClock();
+		$expired  = null === $services ? null : self::attempt( static fn (): array => ( new DeliveryRetention( $wpdb, $clock ) )->expired( DataSettings::retention_days() ) );
 
 		return new WP_REST_Response(
 			array(

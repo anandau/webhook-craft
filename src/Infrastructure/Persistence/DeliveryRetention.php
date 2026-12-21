@@ -114,23 +114,27 @@ final class DeliveryRetention {
 	}
 
 	/**
-	 * Deliveries cancelled for waiting too long that are still kept, whichever step cancelled
-	 * them (the claim or a retention pass), and when the last one was cancelled. Each is
-	 * counted once; purged ones are no longer counted, so this covers the retention period.
+	 * Deliveries cancelled for waiting too long in the last `$days` days, whichever step
+	 * cancelled them (the claim or a retention pass), and when the last one was cancelled.
+	 * Each is counted once. The window is applied here, not left to the purge: a family kept
+	 * by a recent replay, or not purged yet, keeps older cancellations that are not counted.
+	 * The cut-off is the purge's: cancelled at or after now minus `$days` days.
 	 *
+	 * @param int $days The window in days, the retention period.
 	 * @return array{count: int, last_at: string|null}
 	 * @throws PersistenceException When the read fails.
 	 */
-	public function expired(): array {
+	public function expired( int $days ): array {
 		$wpdb = $this->wpdb;
 		$row  = Database::read(
 			$wpdb,
 			$wpdb->get_row(
 				$wpdb->prepare(
-					'SELECT COUNT(*) AS n, MAX(terminal_at) AS last_at FROM %i WHERE status = %s AND last_error_code = %s',
+					'SELECT COUNT(*) AS n, MAX(terminal_at) AS last_at FROM %i WHERE status = %s AND last_error_code = %s AND terminal_at >= %s',
 					$this->table( Schema::DELIVERIES ),
 					DeliveryRecord::CANCELLED,
-					self::WAITING_EXPIRED
+					self::WAITING_EXPIRED,
+					$this->at( -max( 1, $days ) * DAY_IN_SECONDS )
 				),
 				ARRAY_A
 			)

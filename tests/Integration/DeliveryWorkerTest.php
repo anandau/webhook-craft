@@ -500,18 +500,19 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		$after = $this->reread( $delivery->id );
 		self::assertSame( array( DeliveryRecord::CANCELLED, DeliveryRetention::WAITING_EXPIRED, 0 ), array( $after->status, $after->last_error_code, $after->attempt_count ) );
 		self::assertSame( array(), self::attempts( $delivery->id ) );
-		self::assertSame( array( 1, gmdate( 'Y-m-d\TH:i:s\Z', (int) strtotime( self::START ) + $week + 1 ) ), $this->health_expired(), 'Health reports what the worker cancelled.' );
+		self::assertSame( array( 1, gmdate( 'Y-m-d\TH:i:s\Z', (int) strtotime( self::START ) + $week + 1 ) ), $this->health_expired( $week + 1 ), 'Health reports what the worker cancelled.' );
 	}
 
 	/**
 	 * What `GET /health` reports for expired waiting deliveries: the count and the last time.
 	 * Read from the database on each call.
 	 *
+	 * @param int $seconds When it is read, in seconds after the start.
 	 * @return array{mixed, mixed}
 	 * @phpstan-impure
 	 */
-	private function health_expired(): array {
-		$data = ( new HealthController( Plugin::rest_services( $this->vault ) ) )->get()->get_data();
+	private function health_expired( int $seconds ): array {
+		$data = ( new HealthController( Plugin::rest_services( $this->vault ), self::at( $seconds ) ) )->get()->get_data();
 		self::assertIsArray( $data );
 		self::assertIsArray( $data['retention'] );
 
@@ -560,9 +561,9 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 
 		// Health counts all 251 once, whichever step cancelled them, also after another pass.
 		$expected = array( 251, gmdate( 'Y-m-d\TH:i:s\Z', (int) strtotime( self::START ) + $week + 1 ) );
-		self::assertSame( $expected, $this->health_expired() );
+		self::assertSame( $expected, $this->health_expired( $week + 1 ) );
 		( new RetentionJob( new DeliveryRetention( self::wpdb(), self::at( $week + 120 ) ), self::at( $week + 120 ) ) )->run();
-		self::assertSame( $expected, $this->health_expired() );
+		self::assertSame( $expected, $this->health_expired( $week + 120 ) );
 	}
 
 	public function test_a_proxy_in_the_environment_holds_deliveries_without_an_attempt(): void {

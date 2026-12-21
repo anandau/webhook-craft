@@ -11,6 +11,7 @@ namespace WPVibes\WebhookCraft\Tests\Integration;
 
 use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
+use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
@@ -19,6 +20,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\RevisionRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
+use WPVibes\WebhookCraft\Rest\HealthController;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 
 /**
@@ -418,9 +420,52 @@ final class RetentionTest extends IntegrationTestCase {
 				'count'   => 2,
 				'last_at' => self::NOW,
 			),
-			self::retention()->expired(),
+			self::retention()->expired( 30 ),
 			'Health counts them from the outbox.'
 		);
+	}
+
+	public function test_expired_waiting_deliveries_are_counted_within_the_retention_window(): void {
+		// Old cancellations kept by a recent replay, and not purged yet, fall outside the window.
+		$kept = $this->delivery( DeliveryRecord::CANCELLED, 50, 40 );
+		$this->replay( $kept, 1, DeliveryRecord::DELIVERED, 2, 2 );
+		$backlog = $this->delivery( DeliveryRecord::CANCELLED, 45, 35 );
+		$edge    = $this->delivery( DeliveryRecord::CANCELLED, 40, 30 );
+		$inside  = $this->delivery( DeliveryRecord::CANCELLED, 20, 12 );
+		foreach ( array( $kept, $backlog, $edge, $inside ) as $expired ) {
+			self::wpdb()->update( self::wpdb()->prefix . Schema::DELIVERIES, array( 'last_error_code' => DeliveryRetention::WAITING_EXPIRED ), array( 'id' => $expired->id ) );
+		}
+
+		self::assertSame(
+			array(
+				'count'   => 2,
+				'last_at' => self::days_ago( 12 ),
+			),
+			self::retention()->expired( 30 ),
+			'Exactly 30 days ago is inside, as for the purge; 35 and 40 days ago are not.'
+		);
+		self::assertSame(
+			array(
+				'count'   => 1,
+				'last_at' => self::days_ago( 12 ),
+			),
+			self::retention()->expired( 14 ),
+			'A lower setting narrows the window at once, before anything is purged.'
+		);
+		self::assertSame(
+			array(
+				'count'   => 0,
+				'last_at' => null,
+			),
+			self::retention()->expired( 7 )
+		);
+		self::assertSame( 5, self::rows( Schema::DELIVERIES ), 'Nothing was purged: only the count is narrowed.' );
+
+		DataSettings::save( 14, null );
+		$data = ( new HealthController( Plugin::rest_services( $this->vault ), new FixedClock() ) )->get()->get_data();
+		self::assertIsArray( $data );
+		self::assertIsArray( $data['retention'] );
+		self::assertSame( array( 14, 1, '2026-12-04T06:00:00Z' ), array( $data['retention']['days'], $data['retention']['waiting_expired'], $data['retention']['last_expired_at'] ), 'Health uses the setting for the window.' );
 	}
 
 	public function test_the_settings_are_checked_and_kept(): void {
