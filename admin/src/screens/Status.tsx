@@ -10,7 +10,7 @@ import { __ } from '@wordpress/i18n';
 import type { Client } from '../api/client';
 import type { OutboundDeliveryStatus, SystemStatus } from '../boot';
 import { databaseSchemaLabel, masterKeyLabel, sendGateLabel } from '../labels';
-import { HealthPanel, SendingControls } from './Settings';
+import { DataControls, HealthPanel, SendingControls } from './Settings';
 
 interface Row {
 	label: string;
@@ -100,6 +100,7 @@ export function StatusScreen( {
 			<h1>{ __( 'Status', 'webhook-craft' ) }</h1>
 			{ client !== undefined && <SendingControls client={ client } /> }
 			{ client !== undefined && <HealthPanel client={ client } /> }
+			{ client !== undefined && <DataControls client={ client } /> }
 			<Card>
 				<CardHeader>
 					<h2>{ __( 'System', 'webhook-craft' ) }</h2>

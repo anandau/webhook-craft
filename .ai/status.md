@@ -1,21 +1,28 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-21 by Claude (Phase 5 plan merged; 5A started)_
+_Last updated: 2026-12-21 by Claude (5A round 3 handed over)_
 
 ## Now
 - **Milestone:** Phase 5 (issue #6, operational hardening and release readiness); Phase 4 complete on 2026-12-21.
-- **Active task:** checkpoint 5A, retention, uninstall and settings (D67), branch `feature/phase-5a-retention`; no PR yet.
+- **Active task:** checkpoint 5A, retention, uninstall and settings (D67), branch `feature/phase-5a-retention`, draft PR #39, round 3 (authorized by the product owner, D73); CI 20/20.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Follow-ups:** WP 6.6 components do not know the Button prop `accessibleWhenDisabled` (console warning; decide whether to keep it). Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Claude implements 5A and opens a draft PR.
+- Codex reviews PR #39 (round 3); then the product owner decides on the merge.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-21 PR #39 round 3: expired-delivery count in health limited to the retention window in its query (D73); CI 20/20.
+- 2026-12-21 D73: A (product owner): one more round after the round-2 review of `c91b016` (changes_required, F5 window).
+- 2026-12-21 PR #39 round 2: F4 (replay row written only on the session holding the lock) and F5 (expired waiting deliveries counted from the outbox, over the retention period) fixed per D72; CI 20/20.
+- 2026-12-21 D72 (product owner): F4: A, F5: A. Round-1 Codex review of `a241380`: changes_required with F4, F5.
+- 2026-12-21 PR #39 round 1: F1 (expiry at the claim), F2 (replay and purge serialized), F3 (bounded family reads) fixed; D71: B corrections applied (strict 200 batch, cursor, oversized families reported); ADR-0027 accepted with corrections; CI 20/20.
+- 2026-12-21 D71: B (product owner). Round-0 Codex review of `196d76b`: decision_required with F1–F3.
+- 2026-12-21 5A handed over (round 0, PR #39): retention settings, expiring waiting work, whole-family purge (F1), uninstall opt-in, Data card, ADR-0027 proposed (D71); CI 20/20 (one browser-test login timeout on WP latest passed on re-run).
 - 2026-12-21 Phase 5 plan merged (PR #38, `6266c83`) after the round-1 Codex review approved `514e16d`.
 - 2026-12-21 D66: A, D67: A, D68: B, D69: A, D70: A (Phase 5 plan); round-0 review findings F1–F3 fixed in the plan.
 - 2026-12-21 D65 docs merged (PR #37, `78bbe8b`) after Codex approved; Phase 5 plan drafted.

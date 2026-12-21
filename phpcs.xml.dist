@@ -3,6 +3,7 @@
 	<description>WordPress Coding Standards for Webhook Craft.</description>
 
 	<file>webhook-craft.php</file>
+	<file>uninstall.php</file>
 	<file>src</file>
 	<file>tests</file>
 

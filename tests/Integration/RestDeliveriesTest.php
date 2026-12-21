@@ -17,6 +17,7 @@ use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliverySource;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
@@ -35,6 +36,15 @@ use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
 final class RestDeliveriesTest extends IntegrationTestCase {
 
 	private const TEST_NAMESPACE = 'webhook-craft-deliveries-test/v1';
+
+	/**
+	 * The replay's lock on the delivery replayed, its count of replays, and its insert.
+	 */
+	private const LOCK = '/^SELECT id FROM \S*webhook_craft_deliveries\S* WHERE id = \d+ FOR UPDATE/';
+
+	private const COUNT = '/^SELECT id FROM \S*webhook_craft_deliveries\S* WHERE dedupe_hash = /';
+
+	private const INSERT = '/^INSERT INTO \S*webhook_craft_deliveries/';
 
 	/**
 	 * The vault behind the test routes.
@@ -569,38 +579,189 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Two replays of one delivery, from the same view, with the other landing where a callback
-	 * on a query matching the pattern runs. Exactly one of them is written (D41).
+	 * Replays a delivery through the route from a view that saw `$expected` replays, with
+	 * `$other` run on the site's own connection just before this replay's first query that
+	 * matches `$pattern`. While this replay holds its lock the other step can only wait: it
+	 * waits one second, then fails, and its failure code is returned.
 	 *
-	 * @param string $pattern Query before which the other replay lands.
+	 * @param DeliveryRecord $replayed Delivery replayed.
+	 * @param int            $expected Replays the view saw.
+	 * @param string         $pattern  Query before which the other step runs.
+	 * @param callable       $other    The other step.
+	 * @return array{WP_REST_Response, string|null} This replay's answer, and the other step's failure.
 	 */
-	private function assert_one_of_two_replays( string $pattern ): void {
-		$flow_id = self::flow( true );
-		$parent  = self::live( $flow_id, DeliveryRecord::UNKNOWN );
+	private function interleaved( DeliveryRecord $replayed, int $expected, string $pattern, callable $other ): array {
+		$failure    = null;
+		$connection = $this->connection();
 
-		$connection                     = $this->connection();
-		$connection->before[ $pattern ] = static function () use ( $parent ): void {
-			Plugin::rest_services( self::$test_vault )->actions->replay( $parent->id, null, 0 );
+		$connection->before[ $pattern ] = static function () use ( $other, &$failure ): void {
+			$wait     = (int) self::wpdb()->get_var( 'SELECT @@SESSION.innodb_lock_wait_timeout' );
+			$suppress = self::wpdb()->suppress_errors( true );
+			self::wpdb()->query( 'SET SESSION innodb_lock_wait_timeout = 1' );
+			try {
+				$other();
+			} catch ( \Throwable $e ) {
+				$failure = $e->getMessage();
+			} finally {
+				self::wpdb()->query( (string) self::wpdb()->prepare( 'SET SESSION innodb_lock_wait_timeout = %d', max( 1, $wait ) ) );
+				self::wpdb()->suppress_errors( $suppress );
+			}
 		};
 		self::$services                 = Plugin::rest_services( self::$test_vault, $connection );
 
-		$confirm = array(
-			'confirm'          => true,
-			'expected_replays' => 0,
+		$response = self::call(
+			'POST',
+			'/deliveries/' . $replayed->id . '/replay',
+			array(
+				'confirm'          => true,
+				'expected_replays' => $expected,
+			)
 		);
-		self::assertSame( array( 409, 'webhook_craft_replay_conflict' ), self::failure( self::call( 'POST', '/deliveries/' . $parent->id . '/replay', $confirm ) ) );
-		self::assertSame( array(), $connection->before, 'The other replay ran.' );
-		self::assertSame( 1, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE parent_delivery_id = %d', self::wpdb()->prefix . Schema::DELIVERIES, $parent->id ) ) );
+		self::assertSame( array(), $connection->before, 'The other step ran.' );
+
+		return array( $response, $failure );
 	}
 
-	public function test_a_replay_landing_before_the_count_is_read_wins(): void {
-		// The other replay is written before this one counts the replays.
-		$this->assert_one_of_two_replays( '/^SELECT id FROM \S*' . preg_quote( Schema::DELIVERIES, '/' ) . '\S* WHERE dedupe_hash = /' );
+	/**
+	 * Replays of a delivery.
+	 *
+	 * @param int $parent_id Delivery.
+	 */
+	private static function replays_of( int $parent_id ): int {
+		return (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE parent_delivery_id = %d', self::wpdb()->prefix . Schema::DELIVERIES, $parent_id ) );
 	}
 
-	public function test_a_replay_landing_between_the_count_and_the_insert_wins(): void {
-		// The other replay is written after this one counted and before it inserts.
-		$this->assert_one_of_two_replays( '/^INSERT INTO \S*' . preg_quote( Schema::DELIVERIES, '/' ) . '/' );
+	/**
+	 * A delivery that finished a number of days ago, with a replay that finished too.
+	 *
+	 * @param int $days Days since both finished.
+	 * @return array{DeliveryRecord, DeliveryRecord} The delivery and its replay.
+	 */
+	private function old_family( int $days ): array {
+		$parent         = self::live( self::flow( true ), DeliveryRecord::FAILED );
+		$outbox         = new DeliveryRepository( self::wpdb(), self::$test_vault ?? self::vault(), new SystemClock() );
+		list( $replay ) = $outbox->replay( $parent, $outbox->request( $parent ), DeliveryRepository::REPLAY_NEW, 1 );
+
+		$then = gmdate( 'Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS );
+		foreach ( array( $parent->id, $replay->id ) as $id ) {
+			self::wpdb()->update(
+				self::wpdb()->prefix . Schema::DELIVERIES,
+				array(
+					'status'      => DeliveryRecord::FAILED,
+					'created_at'  => $then,
+					'terminal_at' => $then,
+				),
+				array( 'id' => $id )
+			);
+		}
+
+		return array( $parent, $replay );
+	}
+
+	/**
+	 * The retention purge, on the site's connection, at the real time.
+	 */
+	private static function purge(): int {
+		return ( new DeliveryRetention( self::wpdb(), new SystemClock() ) )->purge( 30, 200 )['purged'];
+	}
+
+	public function test_a_replay_written_before_the_lock_is_taken_wins(): void {
+		$parent = self::live( self::flow( true ), DeliveryRecord::UNKNOWN );
+
+		list( $response, $failure ) = $this->interleaved( $parent, 0, self::LOCK, static fn () => Plugin::rest_services( self::$test_vault )->actions->replay( $parent->id, null, 0 ) );
+
+		self::assertNull( $failure );
+		self::assertSame( array( 409, 'webhook_craft_replay_conflict' ), self::failure( $response ), 'The same view cannot replay twice (D41).' );
+		self::assertSame( 1, self::replays_of( $parent->id ) );
+	}
+
+	public function test_a_second_replay_waits_while_the_first_holds_the_lock(): void {
+		foreach ( array( self::COUNT, self::INSERT ) as $pattern ) {
+			$parent = self::live( self::flow( true ), DeliveryRecord::UNKNOWN );
+
+			list( $response, $failure ) = $this->interleaved( $parent, 0, $pattern, static fn () => Plugin::rest_services( self::$test_vault )->actions->replay( $parent->id, null, 0 ) );
+
+			self::assertSame( 'webhook_craft_database_error', $failure, $pattern . ': the other replay could only wait for the lock.' );
+			self::assertSame( 202, $response->get_status(), $pattern );
+			self::assertSame( 1, self::replays_of( $parent->id ), $pattern . ': exactly one replay is written.' );
+		}
+	}
+
+	public function test_a_stale_confirmation_after_its_family_is_purged_writes_nothing(): void {
+		list( $parent, $first ) = $this->old_family( 40 );
+
+		// The view showed no replays; replay #1 was made and then the whole family purged.
+		list( $response, $failure ) = $this->interleaved( $parent, 0, self::LOCK, static fn () => self::assertSame( 2, self::purge() ) );
+
+		self::assertNull( $failure );
+		self::assertSame( array( 404, 'webhook_craft_delivery_not_found' ), self::failure( $response ) );
+		self::assertNull( self::value( Schema::DELIVERIES, 'id', $first->id ) );
+		self::assertSame( '0', (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE event_uuid = %s', self::wpdb()->prefix . Schema::DELIVERIES, $parent->event_uuid ) ), 'No orphan replay is written.' );
+	}
+
+	public function test_a_purge_waits_for_a_replay_holding_the_lock(): void {
+		list( $parent, $first ) = $this->old_family( 40 );
+
+		list( $response, $failure ) = $this->interleaved( $parent, 1, self::COUNT, static fn () => self::purge() );
+
+		self::assertSame( 'webhook_craft_database_error', $failure, 'The purge could only wait for the lock.' );
+		self::assertSame( 202, $response->get_status() );
+		self::assertSame( 2, self::replays_of( $parent->id ) );
+		self::assertSame( 0, self::purge(), 'A family with a new replay is kept.' );
+		self::assertNotNull( self::value( Schema::DELIVERIES, 'id', $first->id ) );
+	}
+
+	public function test_a_replay_whose_connection_is_replaced_writes_nothing(): void {
+		foreach ( array( self::LOCK, self::COUNT, self::INSERT ) as $pattern ) {
+			$parent = self::live( self::flow( true ), DeliveryRecord::FAILED );
+
+			// wpdb reconnects and repeats the statement on a new session, without the lock.
+			$connection                     = $this->connection();
+			$connection->before[ $pattern ] = array( $connection, 'reconnect' );
+			self::$services                 = Plugin::rest_services( self::$test_vault, $connection );
+
+			$response = self::call(
+				'POST',
+				'/deliveries/' . $parent->id . '/replay',
+				array(
+					'confirm'          => true,
+					'expected_replays' => 0,
+				)
+			);
+
+			self::assertSame( array(), $connection->before, $pattern . ': the connection was replaced.' );
+			self::assertSame( 'webhook_craft_database_error', self::failure( $response )[1], $pattern );
+			self::assertSame( 0, self::replays_of( $parent->id ), $pattern . ': nothing is written.' );
+		}
+	}
+
+	public function test_a_purge_after_a_lost_connection_leaves_no_replay(): void {
+		list( $parent, $first ) = $this->old_family( 40 );
+
+		// The view saw one replay. Its connection is replaced just before the insert, which
+		// releases the lock, and the purge removes the whole family in that moment.
+		$connection = $this->connection();
+		$purged     = null;
+
+		$connection->before[ self::INSERT ] = static function () use ( $connection, &$purged ): void {
+			$connection->reconnect();
+			$purged = self::purge();
+		};
+		self::$services                     = Plugin::rest_services( self::$test_vault, $connection );
+
+		$response = self::call(
+			'POST',
+			'/deliveries/' . $parent->id . '/replay',
+			array(
+				'confirm'          => true,
+				'expected_replays' => 1,
+			)
+		);
+
+		self::assertSame( 2, $purged, 'The purge ran while the replay had lost its lock.' );
+		self::assertSame( 'webhook_craft_database_error', self::failure( $response )[1] );
+		self::assertNull( self::value( Schema::DELIVERIES, 'id', $first->id ) );
+		self::assertSame( '0', (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE event_uuid = %s', self::wpdb()->prefix . Schema::DELIVERIES, $parent->event_uuid ) ), 'No orphan replay is written or queued.' );
 	}
 
 	public function test_a_committed_send_is_not_reported_as_failed(): void {

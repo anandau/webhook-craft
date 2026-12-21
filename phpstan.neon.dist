@@ -6,6 +6,7 @@ parameters:
 	phpVersion: 80100
 	paths:
 		- webhook-craft.php
+		- uninstall.php
 		- src
 		- tests
 	treatPhpDocTypesAsCertain: false

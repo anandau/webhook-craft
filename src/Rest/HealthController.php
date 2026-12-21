@@ -14,11 +14,16 @@ use WP_REST_Response;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\SchedulerInterface;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
+use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
+use WPVibes\WebhookCraft\Application\Settings\DataSettings;
+use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 use WPVibes\WebhookCraft\Engine\Transform\Builtin\PhoneNormalize;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyReadiness;
 use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyring;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
+use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\WooCommerceSupport;
 
 /**
@@ -31,9 +36,13 @@ final class HealthController {
 	/**
 	 * Constructor.
 	 *
-	 * @param RestServices|null $services Services; null while the schema is not current.
+	 * @param RestServices|null   $services Services; null while the schema is not current.
+	 * @param ClockInterface|null $clock    Clock for time windows; the system clock by default.
 	 */
-	public function __construct( private readonly ?RestServices $services ) {
+	public function __construct(
+		private readonly ?RestServices $services,
+		private readonly ?ClockInterface $clock = null
+	) {
 	}
 
 	/**
@@ -44,6 +53,8 @@ final class HealthController {
 
 		$services = $this->services;
 		$schema   = self::attempt( static fn (): string => ( new Migrator( $wpdb ) )->status() );
+		$clock    = $this->clock ?? new SystemClock();
+		$expired  = null === $services ? null : self::attempt( static fn (): array => ( new DeliveryRetention( $wpdb, $clock ) )->expired( DataSettings::retention_days() ) );
 
 		return new WP_REST_Response(
 			array(
@@ -64,6 +75,12 @@ final class HealthController {
 					'wp_cron_disabled'   => defined( 'DISABLE_WP_CRON' ) && true === constant( 'DISABLE_WP_CRON' ),
 				),
 				'dispatch'     => DispatchHealth::read(),
+				'retention'    => RetentionJob::health() + array(
+					'days'            => DataSettings::retention_days(),
+					// Counted from the outbox, whichever step cancelled them; null when unreadable.
+					'waiting_expired' => null === $expired ? null : $expired['count'],
+					'last_expired_at' => null === $expired ? null : RestResponse::time( $expired['last_at'] ),
+				),
 				'converters'   => array(
 					'phone' => PhoneNormalize::host_supports(),
 				),

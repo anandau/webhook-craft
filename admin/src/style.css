@@ -216,7 +216,9 @@
 	}
 
 	#webhook-craft-admin-root .webhook-craft-node-head > *,
-	#webhook-craft-admin-root .webhook-craft-entry-head > .components-base-control {
+	#webhook-craft-admin-root
+		.webhook-craft-entry-head
+		> .components-base-control {
 		flex-basis: 100%;
 	}
 }
@@ -262,7 +264,8 @@
 }
 
 #webhook-craft-admin-root .webhook-craft-delivery-actions,
-#webhook-craft-admin-root .webhook-craft-sending-actions {
+#webhook-craft-admin-root .webhook-craft-sending-actions,
+#webhook-craft-admin-root .webhook-craft-data-actions {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -275,8 +278,19 @@
 }
 
 #webhook-craft-admin-root .webhook-craft-sending,
-#webhook-craft-admin-root .webhook-craft-health {
+#webhook-craft-admin-root .webhook-craft-health,
+#webhook-craft-admin-root .webhook-craft-data {
 	margin-bottom: 16px;
+}
+
+#webhook-craft-admin-root .webhook-craft-data .components-base-control {
+	max-width: 640px;
+	margin-bottom: 12px;
+}
+
+#webhook-craft-admin-root .webhook-craft-field-error {
+	margin: 0 0 12px;
+	color: #b32d2e;
 }
 
 #webhook-craft-admin-root .webhook-craft-health .components-card__header {

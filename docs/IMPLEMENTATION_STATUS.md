@@ -34,6 +34,16 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
+## Phase 5, checkpoint 5A: what exists (in review)
+
+- Settings `retention_days` (1–90, default 30) and `delete_data_on_uninstall` (off) in `GET`/`PATCH /settings`, checked before any change of the request is applied (ADR-0027, accepted with corrections, D71: B).
+- No waiting delivery older than 7 days is ever sent: the claim cancels it with `webhook_craft_waiting_expired` and no attempt, and so does a retention pass at the end of each watchdog run, whether or not sending is allowed.
+- Whole finished replay families past the period are purged with their attempts, never more than 200 deliveries per pass, from a cursor kept between passes, so replay numbering and confirmation never restart (F1). A replay locks the delivery it replays, so replay and purge take turns, and its row is written only on the session holding that lock, so a reconnect writes nothing. Families over 500 members are kept and reported. Counts in `GET /health` and on the Status screen; expired waiting deliveries are counted from the outbox, whichever step cancelled them, within the retention window (a date cut-off in the query).
+- Schema version 4: index `parent` on `parent_delivery_id`.
+- `uninstall.php`: nothing deleted by default; with the opt-in, only the plugin's tables, options, capabilities (roles and users) and its own Action Scheduler group, per site of a network.
+- Status screen "Data" card with help about purged deliveries and duplicate detection.
+- Manual purge: lower the retention period; WP-CLI `prune` follows in 5C.
+
 ## Phase 4, checkpoint 4D: what exists
 
 - Triggers `wp.post.updated`, `wp.user.registered` and `wp.comment.approved` (ADR-0026, accepted, D64: A; PR #36, `08e7846`):
@@ -300,7 +310,7 @@ Counts below are from the approved and merged head `09aa81c`.
 | Toolchain | Pinned npm lockfile and `composer.lock` (resolved at the PHP 8.1.0 platform). Composer config for PHPCS/WPCS, PHPCompatibilityWP, PHPStan level 8 and PHPUnit 10. ESLint, strict TypeScript, Jest, `wp-scripts build`, wp-env (WordPress 6.6.2, PHP 8.1). CI: JS job, PHP 8.1/8.4 job, and wp-env activation on 3 environments (with and without WooCommerce), including an unauthorized-user check. |
 | ADRs | `docs/adr/0001`–`0009`: compatibility and toolchain, master key, event capture, outbox and retry, AI exposure, packaging, AST interpretations, typed value representation, numeric precision. All **Accepted** on 2026-12-16 as the architectural baseline; provisional floors and deferred items are recorded in each ADR. |
 
-Not implemented, deliberately: data providers and resolver, compiler, conditions, transformers (Phase 1); persistence, vault, queue, transport, triggers (Phase 2); REST and flow UI (Phase 3); WooCommerce adapter (Phase 4). `DataProviderInterface` / `ResolutionContext` move to Phase 1, and `TransportInterface` / `QueueInterface` to Phase 2, so Phase 0 does not ship empty DTO skeletons. The `webhook_craft_register_integrations` action is not fired yet, because there is nothing to register. Uninstall cleanup is deferred: capabilities granted to administrators remain after uninstall until the Phase 5 opt-in cleanup.
+Not implemented, deliberately: data providers and resolver, compiler, conditions, transformers (Phase 1); persistence, vault, queue, transport, triggers (Phase 2); REST and flow UI (Phase 3); WooCommerce adapter (Phase 4). `DataProviderInterface` / `ResolutionContext` move to Phase 1, and `TransportInterface` / `QueueInterface` to Phase 2, so Phase 0 does not ship empty DTO skeletons. The `webhook_craft_register_integrations` action is not fired yet, because there is nothing to register. Uninstall cleanup is deferred: capabilities granted to administrators remain after uninstall until the Phase 5 opt-in cleanup (added in 5A, ADR-0027).
 
 ## Checks actually run
 

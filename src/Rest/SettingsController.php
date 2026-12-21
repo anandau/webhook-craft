@@ -11,6 +11,7 @@ namespace WPVibes\WebhookCraft\Rest;
 
 use WP_REST_Request;
 use WP_REST_Response;
+use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 
 /**
  * `/settings` (ARCHITECTURE.md §11.2, §12, §13, §15; D36; ADR-0020): the global pause, the
@@ -31,7 +32,7 @@ final class SettingsController {
 	 * `GET /settings`.
 	 */
 	public function get(): WP_REST_Response {
-		return new WP_REST_Response( $this->services->control->state() );
+		return new WP_REST_Response( $this->services->control->state() + DataSettings::state() );
 	}
 
 	/**
@@ -41,8 +42,14 @@ final class SettingsController {
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 */
 	public function update( WP_REST_Request $request ): WP_REST_Response {
-		$paused  = $request->get_param( 'paused' );
-		$waiting = $request->get_param( 'waiting' );
+		$paused    = $request->get_param( 'paused' );
+		$waiting   = $request->get_param( 'waiting' );
+		$retention = $request->get_param( 'retention_days' );
+		$delete    = $request->get_param( 'delete_data_on_uninstall' );
+		$retention = is_int( $retention ) ? $retention : null;
+
+		// Every check before any write: an invalid retention changes nothing else.
+		DataSettings::check( $retention );
 
 		$this->services->control->apply(
 			is_bool( $paused ) ? $paused : null,
@@ -51,8 +58,10 @@ final class SettingsController {
 			is_string( $waiting ) ? $waiting : null
 		);
 
+		DataSettings::save( $retention, is_bool( $delete ) ? $delete : null );
+
 		// The change is made: the answer reads only settings, and a waiting count that cannot
 		// be read is null rather than a failure (ADR-0020 §3).
-		return new WP_REST_Response( $this->services->control->state( true ) );
+		return new WP_REST_Response( $this->services->control->state( true ) + DataSettings::state() );
 	}
 }

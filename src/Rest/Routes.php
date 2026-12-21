@@ -16,6 +16,7 @@ use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
 use WPVibes\WebhookCraft\Admin\Capabilities;
+use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Application\Settings\SendControl;
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
 use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
@@ -393,10 +394,16 @@ final class Routes {
 					'permission_callback' => $settings,
 					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ): WP_REST_Response => ( new SettingsController( $services ) )->update( $request ) ),
 					'args'                => array(
-						'paused'             => array( 'type' => 'boolean' ),
-						'acknowledge_resume' => array( 'type' => 'boolean' ),
-						'record_origin'      => array( 'type' => 'boolean' ),
-						'waiting'            => array(
+						'paused'                   => array( 'type' => 'boolean' ),
+						'acknowledge_resume'       => array( 'type' => 'boolean' ),
+						'record_origin'            => array( 'type' => 'boolean' ),
+						'retention_days'           => array(
+							'type'    => 'integer',
+							'minimum' => DataSettings::MIN_RETENTION_DAYS,
+							'maximum' => DataSettings::MAX_RETENTION_DAYS,
+						),
+						'delete_data_on_uninstall' => array( 'type' => 'boolean' ),
+						'waiting'                  => array(
 							'type' => 'string',
 							'enum' => array( SendControl::SEND, SendControl::CANCEL ),
 						),

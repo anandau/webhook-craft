@@ -20,6 +20,7 @@ use WPVibes\WebhookCraft\Application\Execution\SendGateInterface;
 use WPVibes\WebhookCraft\Application\Execution\TransportResult;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
+use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
 use WPVibes\WebhookCraft\Bootstrap\BuiltinCatalog;
 use WPVibes\WebhookCraft\Bootstrap\TriggerSet;
 use WPVibes\WebhookCraft\Bootstrap\Lifecycle;
@@ -33,6 +34,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryHistory;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
@@ -40,6 +42,7 @@ use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 use WPVibes\WebhookCraft\Infrastructure\System\ResumeHold;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
 use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
+use WPVibes\WebhookCraft\Rest\HealthController;
 use WPVibes\WebhookCraft\Tests\Support\FakeTransport;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
@@ -481,6 +484,86 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		self::assertSame( array(), $transport->requests );
 		self::assertSame( array( DeliveryRecord::QUEUED, 0 ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->attempt_count ) );
 		self::assertSame( array(), self::attempts( $delivery->id ) );
+	}
+
+	public function test_work_that_waited_more_than_seven_days_is_never_sent(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$transport          = new FakeTransport( array( TransportResult::response( 202, null, 5 ) ) );
+		$week               = DeliveryRetention::MAX_WAITING_DAYS * DAY_IN_SECONDS;
+
+		// Held for the whole week, then sending resumes before any retention pass has run.
+		$this->worker( $transport, $week - 60, false )->run( $delivery->id );
+		self::assertSame( DeliveryRecord::QUEUED, $this->reread( $delivery->id )->status );
+		$this->worker( $transport, $week + 1 )->run( $delivery->id );
+
+		self::assertSame( array(), $transport->requests, 'Nothing is sent after seven days, whatever ran first.' );
+		$after = $this->reread( $delivery->id );
+		self::assertSame( array( DeliveryRecord::CANCELLED, DeliveryRetention::WAITING_EXPIRED, 0 ), array( $after->status, $after->last_error_code, $after->attempt_count ) );
+		self::assertSame( array(), self::attempts( $delivery->id ) );
+		self::assertSame( array( 1, gmdate( 'Y-m-d\TH:i:s\Z', (int) strtotime( self::START ) + $week + 1 ) ), $this->health_expired( $week + 1 ), 'Health reports what the worker cancelled.' );
+	}
+
+	/**
+	 * What `GET /health` reports for expired waiting deliveries: the count and the last time.
+	 * Read from the database on each call.
+	 *
+	 * @param int $seconds When it is read, in seconds after the start.
+	 * @return array{mixed, mixed}
+	 * @phpstan-impure
+	 */
+	private function health_expired( int $seconds ): array {
+		$data = ( new HealthController( Plugin::rest_services( $this->vault ), self::at( $seconds ) ) )->get()->get_data();
+		self::assertIsArray( $data );
+		self::assertIsArray( $data['retention'] );
+
+		return array( $data['retention']['waiting_expired'], $data['retention']['last_expired_at'] );
+	}
+
+	public function test_the_waiting_limit_counts_from_creation_for_a_retrying_delivery(): void {
+		list( , $retrying ) = $this->queued( self::flow() );
+		self::wpdb()->update( self::wpdb()->prefix . Schema::DELIVERIES, array( 'status' => DeliveryRecord::RETRY_WAIT ), array( 'id' => $retrying->id ) );
+		$transport = new FakeTransport( array( TransportResult::response( 202, null, 5 ) ) );
+		$week      = DeliveryRetention::MAX_WAITING_DAYS * DAY_IN_SECONDS;
+
+		$this->worker( $transport, $week - 1 )->run( $retrying->id );
+		self::assertCount( 1, $transport->requests, 'Just inside the limit it is still sent.' );
+		self::assertSame( DeliveryRecord::DELIVERED, $this->reread( $retrying->id )->status );
+	}
+
+	public function test_a_backlog_larger_than_a_retention_batch_is_never_sent(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$table              = self::wpdb()->prefix . Schema::DELIVERIES;
+		for ( $copy = 0; $copy < 250; $copy++ ) {
+			// Copies of the waiting delivery, each with its own identity; never decrypted here.
+			self::wpdb()->query(
+				(string) self::wpdb()->prepare(
+					'INSERT INTO %i (uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, is_test, dedupe_hash, status, request_cipher, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, created_at, updated_at)
+					SELECT UUID(), flow_id, revision_id, UUID(), trigger_id, source_type, source_id, is_test, SHA2(UUID(), 256), status, request_cipher, SHA2(UUID(), 256), retry_mode, attempt_count, max_attempts, next_attempt_at, created_at, updated_at FROM %i WHERE id = %d',
+					$table,
+					$table,
+					$delivery->id
+				)
+			);
+		}
+		$week = DeliveryRetention::MAX_WAITING_DAYS * DAY_IN_SECONDS;
+
+		self::assertSame( 200, ( new DeliveryRetention( self::wpdb(), self::at( $week + 1 ) ) )->expire_waiting( 200 ) );
+		$left = self::wpdb()->get_col( self::wpdb()->prepare( 'SELECT id FROM %i WHERE status = %s ORDER BY id DESC', $table, DeliveryRecord::QUEUED ) );
+		self::assertCount( 51, $left, 'One pass leaves the rest of the backlog waiting.' );
+
+		$transport = new FakeTransport();
+		foreach ( $left as $id ) {
+			$this->worker( $transport, $week + 1 )->run( (int) $id );
+		}
+		self::assertSame( array(), $transport->requests );
+		self::assertSame( '0', self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE status <> %s', $table, DeliveryRecord::CANCELLED ) ) );
+		self::assertSame( '0', self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::ATTEMPTS ) ) );
+
+		// Health counts all 251 once, whichever step cancelled them, also after another pass.
+		$expected = array( 251, gmdate( 'Y-m-d\TH:i:s\Z', (int) strtotime( self::START ) + $week + 1 ) );
+		self::assertSame( $expected, $this->health_expired( $week + 1 ) );
+		( new RetentionJob( new DeliveryRetention( self::wpdb(), self::at( $week + 120 ) ), self::at( $week + 120 ) ) )->run();
+		self::assertSame( $expected, $this->health_expired( $week + 120 ) );
 	}
 
 	public function test_a_proxy_in_the_environment_holds_deliveries_without_an_attempt(): void {

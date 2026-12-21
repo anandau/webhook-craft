@@ -12,6 +12,7 @@ namespace WPVibes\WebhookCraft\Tests\Integration;
 use WP_REST_Request;
 use WP_REST_Response;
 use WPVibes\WebhookCraft\Admin\Capabilities;
+use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
@@ -416,6 +417,48 @@ final class RestOperationsTest extends IntegrationTestCase {
 		self::assertSame( array( false, 1 ), array( $sent['paused'], $sent['waiting'] ), 'Sending keeps them queued for the worker.' );
 
 		self::assertSame( 400, self::call( 'PATCH', '/settings', array( 'waiting' => 'later' ) )->get_status() );
+	}
+
+	public function test_the_data_settings_are_checked_before_anything_changes(): void {
+		delete_option( DataSettings::RETENTION_OPTION );
+		delete_option( DataSettings::UNINSTALL_OPTION );
+		try {
+			$state = self::data( self::call( 'GET', '/settings' ) );
+			self::assertSame( array( 30, false ), array( $state['retention_days'], $state['delete_data_on_uninstall'] ) );
+
+			foreach ( array( 0, 91, '30 days' ) as $invalid ) {
+				$response = self::call(
+					'PATCH',
+					'/settings',
+					array(
+						'paused'                   => true,
+						'retention_days'           => $invalid,
+						'delete_data_on_uninstall' => true,
+					)
+				);
+				self::assertSame( array( 400, 'rest_invalid_param' ), array( $response->get_status(), self::code( $response ) ) );
+			}
+			self::assertFalse( GlobalPause::is_paused(), 'An invalid retention changes nothing else.' );
+			self::assertSame( array( 30, false ), array( DataSettings::retention_days(), DataSettings::deletes_on_uninstall() ) );
+
+			$saved = self::data(
+				self::call(
+					'PATCH',
+					'/settings',
+					array(
+						'retention_days'           => 7,
+						'delete_data_on_uninstall' => true,
+					)
+				)
+			);
+			self::assertSame( array( 7, true, false ), array( $saved['retention_days'], $saved['delete_data_on_uninstall'], $saved['paused'] ) );
+
+			$kept = self::data( self::call( 'PATCH', '/settings', array( 'paused' => true ) ) );
+			self::assertSame( array( 7, true ), array( $kept['retention_days'], $kept['delete_data_on_uninstall'] ), 'A field left out is kept.' );
+		} finally {
+			delete_option( DataSettings::RETENTION_OPTION );
+			delete_option( DataSettings::UNINSTALL_OPTION );
+		}
 	}
 
 	public function test_the_resume_hold_and_the_origin_are_released_by_review(): void {

@@ -155,3 +155,51 @@ test( 'pauses sending, and resuming asks what happens to waiting deliveries', as
 		page.getByRole( 'button', { name: 'Pause sending' } )
 	).toBeVisible();
 } );
+
+test( 'keeps the data settings, explaining what retention and uninstall delete', async ( {
+	page,
+} ) => {
+	await open( page, 'view=status' );
+	const days = page.getByLabel( 'Keep finished deliveries for (days)' );
+	await expect( days ).toHaveValue( '30' );
+	await expectAccessible( page );
+
+	const save = page.getByRole( 'button', { name: 'Save data settings' } );
+	await days.fill( '91' );
+	await expect(
+		app( page ).getByText( 'Enter a whole number of days from 1 to 90.' )
+	).toBeVisible();
+	await expect( save ).toBeDisabled();
+	await expectAccessible( page );
+
+	await days.fill( '14' );
+	await page
+		.getByLabel(
+			'Delete all Webhook Craft data when the plugin is uninstalled'
+		)
+		.check();
+	await save.click();
+	await expect(
+		app( page ).getByText( 'Data settings saved.' )
+	).toBeVisible();
+
+	await page.reload();
+	await expect( days ).toHaveValue( '14' );
+	await expect(
+		page.getByLabel(
+			'Delete all Webhook Craft data when the plugin is uninstalled'
+		)
+	).toBeChecked();
+
+	// Back to the defaults, for the other tests on this site.
+	await days.fill( '30' );
+	await page
+		.getByLabel(
+			'Delete all Webhook Craft data when the plugin is uninstalled'
+		)
+		.uncheck();
+	await save.click();
+	await expect(
+		app( page ).getByText( 'Data settings saved.' )
+	).toBeVisible();
+} );

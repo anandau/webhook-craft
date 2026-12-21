@@ -97,10 +97,11 @@ final class DeliveryRepository {
 	 * @param string         $request_json Its frozen request, decrypted.
 	 * @param string         $mode         `preserve` keeps its idempotency key; `new` makes one.
 	 * @param int            $sequence     This replay's number among the parent's replays.
+	 * @param int|null       $session      When set, the connection that must write it (see insert()).
 	 * @return array{DeliveryRecord, bool} The replay, and whether this call created it.
 	 * @throws PersistenceException When a query fails or the mode is unknown.
 	 */
-	public function replay( DeliveryRecord $original, string $request_json, string $mode, int $sequence ): array {
+	public function replay( DeliveryRecord $original, string $request_json, string $mode, int $sequence, ?int $session = null ): array {
 		if ( self::REPLAY_PRESERVE !== $mode && self::REPLAY_NEW !== $mode ) {
 			throw new PersistenceException( 'webhook_craft_replay_mode_invalid' );
 		}
@@ -129,8 +130,86 @@ final class DeliveryRepository {
 			$original->max_attempts,
 			$this->now(),
 			null,
-			null
+			null,
+			$session
 		);
+	}
+
+	/**
+	 * Writes the next replay of a delivery when the administrator saw the current count, in one
+	 * transaction holding a lock on the delivery replayed (ADR-0021, ADR-0027).
+	 *
+	 * - Two replays of one delivery, and a replay and the retention purge of its family, take
+	 *   that lock in turn: the purge locks every member of a family before deleting it.
+	 * - A delivery purged before the lock is taken is refused as not found; nothing is written.
+	 * - The count is read after the lock is held, so a confirmation that saw an older count is
+	 *   refused, and replay numbers are never written twice.
+	 *
+	 * @param DeliveryRecord $original     The delivery replayed.
+	 * @param string         $request_json Its frozen request, decrypted.
+	 * @param string         $mode         `preserve` or `new`.
+	 * @param int            $expected     How many replays the administrator saw.
+	 * @throws PersistenceException `webhook_craft_delivery_not_found` when it is gone,
+	 *                              `webhook_craft_replay_limit`, `webhook_craft_replay_conflict`,
+	 *                              or when a query or the commit fails.
+	 * @throws \Throwable What a failed step threw, after the rollback.
+	 */
+	public function replay_confirmed( DeliveryRecord $original, string $request_json, string $mode, int $expected ): DeliveryRecord {
+		$wpdb    = $this->wpdb;
+		$session = $this->session();
+		if ( 0 !== Database::rows( $wpdb, $wpdb->query( 'START TRANSACTION' ) ) ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
+
+		try {
+			$locked = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE id = %d FOR UPDATE', $this->table(), $original->id ) ) );
+			if ( null === $locked ) {
+				throw new PersistenceException( 'webhook_craft_delivery_not_found' );
+			}
+
+			$count = $this->replays( $original );
+			if ( $count >= self::MAX_REPLAYS ) {
+				throw new PersistenceException( 'webhook_craft_replay_limit' );
+			}
+			if ( $expected !== $count ) {
+				// Replayed since the administrator looked.
+				throw new PersistenceException( 'webhook_craft_replay_conflict' );
+			}
+
+			// Written only on the session that holds the lock: after a reconnect wpdb repeats
+			// the statement on a new session, where the guard writes nothing (ADR-0015).
+			list( $replay, $created ) = $this->replay( $original, $request_json, $mode, $count + 1, $session );
+			if ( ! $created ) {
+				throw new PersistenceException( 'webhook_craft_replay_conflict' );
+			}
+		} catch ( \Throwable $e ) {
+			$wpdb->query( 'ROLLBACK' );
+
+			throw $e;
+		}
+
+		if ( false === $wpdb->query( 'COMMIT' ) || '' !== $wpdb->last_error || $this->session() !== $session ) {
+			$wpdb->query( 'ROLLBACK' );
+
+			throw new PersistenceException( 'webhook_craft_commit_uncertain' );
+		}
+
+		return $replay;
+	}
+
+	/**
+	 * The connection ID.
+	 *
+	 * @throws PersistenceException When it cannot be read.
+	 */
+	private function session(): int {
+		$wpdb    = $this->wpdb;
+		$session = Database::count( $wpdb, $wpdb->get_var( 'SELECT CONNECTION_ID()' ) );
+		if ( $session < 1 ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
+
+		return $session;
 	}
 
 	/**
@@ -256,11 +335,13 @@ final class DeliveryRepository {
 	 * @param string|null $next_attempt_at Due time.
 	 * @param string|null $error_code      Error code.
 	 * @param string|null $terminal_at     Terminal time.
+	 * @param int|null    $session         When set, the connection that must write the row: on
+	 *                                     any other (a reconnect) nothing is written and it fails.
 	 * @return array{DeliveryRecord, bool}
 	 * @throws PersistenceException When a query fails or the existing row cannot be read.
 	 * @phpstan-param array{flow_id: int, revision_id: int, event_uuid: string, trigger_id: string, source_type: string|null, source_id: int|null, dedupe_hash: string, is_test: int, parent_id: int|null, replay_mode: string|null, idempotency_key: string|null} $values
 	 */
-	private function insert( array $values, string $uuid, string $status, ?string $request_cipher, ?int $credential_id, string $retry_mode, int $max_attempts, ?string $next_attempt_at, ?string $error_code, ?string $terminal_at ): array {
+	private function insert( array $values, string $uuid, string $status, ?string $request_cipher, ?int $credential_id, string $retry_mode, int $max_attempts, ?string $next_attempt_at, ?string $error_code, ?string $terminal_at, ?int $session = null ): array {
 		if ( 1 !== preg_match( '/^[0-9a-f]{64}\z/', $values['dedupe_hash'] ) ) {
 			throw new PersistenceException( 'webhook_craft_invalid_dedupe_hash' );
 		}
@@ -285,7 +366,7 @@ final class DeliveryRepository {
 			$wpdb,
 			$wpdb->query(
 				(string) $wpdb->prepare(
-					"INSERT INTO %i (uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, is_test, dedupe_hash, parent_delivery_id, replay_mode, status, request_cipher, credential_id, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, last_error_code, created_at, updated_at, terminal_at) VALUES (%s, %d, %d, %s, %s, NULLIF(%s, ''), NULLIF(%d, 0), %d, %s, NULLIF(%d, 0), NULLIF(%s, ''), %s, NULLIF(%s, ''), NULLIF(%d, 0), %s, %s, 0, %d, NULLIF(%s, ''), NULLIF(%s, ''), %s, %s, NULLIF(%s, '')) ON DUPLICATE KEY UPDATE id = id",
+					"INSERT INTO %i (uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, is_test, dedupe_hash, parent_delivery_id, replay_mode, status, request_cipher, credential_id, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, last_error_code, created_at, updated_at, terminal_at) SELECT %s, %d, %d, %s, %s, NULLIF(%s, ''), NULLIF(%d, 0), %d, %s, NULLIF(%d, 0), NULLIF(%s, ''), %s, NULLIF(%s, ''), NULLIF(%d, 0), %s, %s, 0, %d, NULLIF(%s, ''), NULLIF(%s, ''), %s, %s, NULLIF(%s, '') FROM DUAL WHERE ( 0 = %d OR CONNECTION_ID() = %d ) ON DUPLICATE KEY UPDATE id = id",
 					$this->table(),
 					$uuid,
 					$values['flow_id'],
@@ -308,7 +389,9 @@ final class DeliveryRepository {
 					(string) $error_code,
 					$now,
 					$now,
-					(string) $terminal_at
+					(string) $terminal_at,
+					(int) $session,
+					(int) $session
 				)
 			)
 		);
@@ -341,6 +424,12 @@ final class DeliveryRepository {
 			);
 
 			return array( $record, true );
+		}
+
+		if ( null !== $session && $this->session() !== $session ) {
+			// The connection was replaced: the guarded insert wrote nothing, and the lock the
+			// caller holds is gone with the old session.
+			throw new PersistenceException( 'webhook_craft_database_error' );
 		}
 
 		$row = Database::read( $wpdb, $wpdb->get_row( $wpdb->prepare( 'SELECT id, uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, dedupe_hash, status, request_cipher IS NOT NULL AS has_request, credential_id, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, last_error_code, created_at, terminal_at, is_test, parent_delivery_id, replay_mode FROM %i WHERE dedupe_hash = %s', $this->table(), $values['dedupe_hash'] ), ARRAY_A ) );
