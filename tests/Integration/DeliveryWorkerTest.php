@@ -498,12 +498,17 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		$after = $this->reread( $delivery->id );
 		self::assertSame( array( DeliveryRecord::CANCELLED, DeliveryRetention::WAITING_EXPIRED, 0 ), array( $after->status, $after->last_error_code, $after->attempt_count ) );
 		self::assertSame( array(), self::attempts( $delivery->id ) );
+	}
 
-		// A retrying delivery is cancelled the same way, and the limit is the creation time.
+	public function test_the_waiting_limit_counts_from_creation_for_a_retrying_delivery(): void {
 		list( , $retrying ) = $this->queued( self::flow() );
 		self::wpdb()->update( self::wpdb()->prefix . Schema::DELIVERIES, array( 'status' => DeliveryRecord::RETRY_WAIT ), array( 'id' => $retrying->id ) );
+		$transport = new FakeTransport( array( TransportResult::response( 202, null, 5 ) ) );
+		$week      = DeliveryRetention::MAX_WAITING_DAYS * DAY_IN_SECONDS;
+
 		$this->worker( $transport, $week - 1 )->run( $retrying->id );
 		self::assertCount( 1, $transport->requests, 'Just inside the limit it is still sent.' );
+		self::assertSame( DeliveryRecord::DELIVERED, $this->reread( $retrying->id )->status );
 	}
 
 	public function test_a_backlog_larger_than_a_retention_batch_is_never_sent(): void {
