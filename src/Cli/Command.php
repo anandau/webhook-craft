@@ -78,8 +78,6 @@ final class Command {
 		$limit = $assoc_args['limit'] ?? '100';
 		if ( ! is_string( $limit ) || 1 !== preg_match( '/^[1-9][0-9]{0,2}\z/', $limit ) ) {
 			WP_CLI::error( 'webhook_craft_limit_invalid' );
-
-			return;
 		}
 		$this->run( fn (): array => $this->operations->reconcile( (int) $limit ) );
 	}
@@ -172,13 +170,12 @@ final class Command {
 	 * @phpstan-param callable(): array<string, mixed> $operation
 	 */
 	private function run( callable $operation ): void {
+		// WP_CLI::error() ends the command, so a result is printed only on success.
 		try {
 			$result = $operation();
 		} catch ( Throwable $e ) {
 			$message = $e->getMessage();
 			WP_CLI::error( 1 === preg_match( '/^webhook_craft_[a-z0-9_]+\z/', $message ) ? $message : 'webhook_craft_command_failed' );
-
-			return;
 		}
 
 		WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );

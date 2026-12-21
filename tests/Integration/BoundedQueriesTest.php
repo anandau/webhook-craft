@@ -71,7 +71,7 @@ final class BoundedQueriesTest extends IntegrationTestCase {
 		$health   = ( new HealthController( Plugin::rest_services( $vault, $db ), $clock ) )->report();
 		self::assertSame( self::DUE, $health['queue']['waiting'] );
 		self::assertLessThanOrEqual( 7, count( $db->sent ), 'Waiting, oldest, and one count for each of the five encrypted columns.' );
-		foreach ( $db->sent as $query ) {
+		foreach ( self::queries( $db ) as $query ) {
 			self::assertMatchesRegularExpression( '/^SELECT (COUNT|MIN|MAX)\(/i', $query, 'Health only aggregates.' );
 		}
 	}
@@ -135,6 +135,17 @@ final class BoundedQueriesTest extends IntegrationTestCase {
 	 */
 	private static function rows(): int {
 		return (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::DELIVERIES ) );
+	}
+
+	/**
+	 * The queries a connection has sent so far.
+	 *
+	 * @param Connection $db Connection.
+	 * @return list<string>
+	 * @phpstan-impure
+	 */
+	private static function queries( Connection $db ): array {
+		return $db->sent;
 	}
 
 	/**
