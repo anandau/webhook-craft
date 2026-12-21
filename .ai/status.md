@@ -1,6 +1,6 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-21 by Claude (Phase 5 plan drafted)_
+_Last updated: 2026-12-21 by Claude (Phase 5 plan round 1; D66–D70 decided)_
 
 ## Now
 - **Milestone:** Phase 5 (issue #6, operational hardening and release readiness); Phase 4 complete on 2026-12-21.
@@ -10,12 +10,13 @@ _Last updated: 2026-12-21 by Claude (Phase 5 plan drafted)_
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- The product owner answers D66–D70 on the plan PR; Codex reviews it.
+- Codex reviews the Phase 5 plan PR #38 (round 1); then the product owner merges it and 5A starts.
 
 ## Open decisions
-- D66–D70 (Phase 5 plan): checkpoints, retention, privacy mapping and erasure, WP-CLI, release files.
+- None.
 
 ## Recently done
+- 2026-12-21 D66: A, D67: A, D68: B, D69: A, D70: A (Phase 5 plan); round-0 review findings F1–F3 fixed in the plan.
 - 2026-12-21 D65 docs merged (PR #37, `78bbe8b`) after Codex approved; Phase 5 plan drafted.
 - 2026-12-21 D65: no live-site pilot (product owner). Docs no longer name a pilot store or require a live pilot; the provider-questions doc is removed. Issue #5 closed with its evidence.
 - 2026-12-21 Checkpoint 4D merged (PR #36, `08e7846`) after the round-1 Codex review approved `109821a`; CI 20/20. Phase 4 complete.

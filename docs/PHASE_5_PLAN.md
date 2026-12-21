@@ -42,27 +42,29 @@ These parts of the Phase 5 scope were built earlier and are not rebuilt here. Ph
 
 ## Product-owner decisions for Phase 5
 
-| ID | Decision | Proposed choice |
+| ID | Decision | Choice (decided 2026-12-21, PR #38) |
 |---|---|---|
-| D66 | Checkpoints | The four checkpoints 5A–5D below |
-| D67 | Retention | History and frozen requests kept 30 days by default, configurable 1–90 days (§11.2 step 7). Queued or retrying work older than 7 days is cancelled without a send, with the reason `webhook_craft_waiting_expired` (no new status; §11.1). Purging runs in batches of 200 terminal rows; a delivery with replays is kept until its replays are purged. Response excerpts stay off and are not stored (no setting in Phase 5) |
-| D68 | Privacy subject mapping and erasure | A delivery records a keyed hash of its data subject: the registered user ID, or the normalized billing email for a guest order. The key is derived from the master key, so the hash is useless without it. The subject's identity is also kept encrypted with the vault, so a key rotation can re-hash it. The WordPress exporter lists the subject's deliveries (time, trigger, status; the frozen body only with the site owner's export). The eraser deletes their frozen requests, cancels their waiting sends, and clears the subject hash; counts without personal data are kept. Already-sent requests cannot be recalled, and the privacy guide says so |
-| D69 | WP-CLI | `wp webhook-craft health`, `reconcile --limit=`, `prune --dry-run`, `pause` and `resume --confirm` (§15). No command prints a secret, URL or payload, or sends without the same confirmation as the admin |
-| D70 | Release files | Add the GPL-2.0-or-later `LICENSE` and a `readme.txt` now, marked not for submission until the slug is cleared. A script builds the zip from a clean checkout. CI installs that zip on a clean WordPress (6.6 and latest) without Node or Composer and runs WordPress Plugin Check, failing on errors and listing warnings |
+| D66 | Checkpoints | A: the four checkpoints 5A–5D below |
+| D67 | Retention | A, with review finding F1. History and frozen requests kept 30 days by default, configurable 1–90 days (§11.2 step 7). Queued or retrying work older than 7 days is cancelled without a send, with the reason `webhook_craft_waiting_expired` (no new status; §11.1). Purging runs in batches of 200 terminal rows. A replay family (an original delivery and every replay made from it or from its replays) is purged only as a whole, once every member is terminal and older than the retention period. Replay numbering and the one-replay-per-view confirmation (ADR-0021) therefore never restart. Response excerpts stay off and are not stored (no setting in Phase 5) |
+| D68 | Privacy subject mapping and erasure | B, with review findings F2 and F3. Each delivery records a keyed hash of its data subject, per source: an order's customer user ID, or the normalized billing email for a guest order; a registered user's ID; a comment's user ID, or for a guest comment the comment author's normalized email; a post's author ID. The comment author's email is read only to build this hash and never as a payload field (ADR-0026 amended). A source with no identity records no subject. The key is derived from the master key, and the identity is also stored encrypted by the vault so a key rotation can re-hash it. The exporter lists the subject's deliveries (time, trigger, status). The eraser cancels waiting sends and removes everything identifying from the subject's deliveries, originals, replays and test sends alike: the frozen request, the subject hash, the encrypted identity, the source type and ID, and the dedupe hash (replaced by a random value). The rest is kept without personal data: flow, revision, trigger, status, times, attempt counts and HTTP codes. Already-sent requests cannot be recalled, and the privacy guide says so |
+| D69 | WP-CLI | A: `wp webhook-craft health`, `reconcile --limit=`, `prune --dry-run`, `pause` and `resume --confirm` (§15). No command prints a secret, URL or payload, or sends without the same confirmation as the admin |
+| D70 | Release files | A: add the GPL-2.0-or-later `LICENSE` and a `readme.txt` now, marked not for submission until the slug is cleared. A script builds the zip from a clean checkout. CI installs that zip on a clean WordPress (6.6 and latest) without Node or Composer and runs WordPress Plugin Check, failing on errors and listing warnings |
 
 ## Checkpoints
 
 | Checkpoint | Scope | Out of scope |
 |---|---|---|
 | **5A** Retention, uninstall and settings | **Retention (D67):** the retention setting; a batched purge job; the 7-day cap on waiting work; dedupe loss after a purge disclosed in the settings help. **Uninstall:** a deletion opt-in setting, off by default; with it, uninstall removes only the plugin's own tables, options, capabilities and scheduled actions, and never other plugins' scheduler records (§15). **Docs:** how to purge manually when uninstall keeps data. **Settings UI:** the new settings | Response excerpts and skip logs (not stored) |
-| **5B** Privacy and reveal | **Privacy (D68):** subject mapping at capture for order, user and comment events; the WordPress personal-data exporter and eraser; an erased request can never be replayed (§17.2). **Reveal (D38):** of a delivery's frozen request for `webhook_craft_view_sensitive`, with an audit record (who and when, never the content). The auth header stays hidden. **Privacy guide text:** for the site's privacy policy | Response bodies (never stored) |
+| **5B** Privacy and reveal | **Privacy (D68):** subject mapping at capture for order, user, comment and post events, and the ADR-0026 amendment for the guest-comment email; the WordPress personal-data exporter and eraser; an erased request can never be replayed (§17.2). **Reveal (D38):** of a delivery's frozen request for `webhook_craft_view_sensitive`, with an audit record (who and when, never the content). The auth header stays hidden. **Privacy guide text:** for the site's privacy policy | Response bodies (never stored) |
 | **5C** Operations and scale | **WP-CLI (D69).** **Safe diagnostic export:** health as a JSON download, without URLs, personal data or secrets (§14.4). **Bounded queries (§17.4):** 10,000 historical and 1,000 due rows; history pages never load request bodies; the purge stays in batches. **Recorded in `docs/PERFORMANCE.md`:** the 10-flow and 100-item profile, and a DataViews lazy-loading measurement with a recommendation. **The WordPress 6.6 `accessibleWhenDisabled` warning:** resolved | Live monitoring or telemetry |
 | **5D** Release readiness | **Release (D70):** `LICENSE`, `readme.txt`, the zip build script, and the CI install-from-zip and Plugin Check job. **Compatibility matrix:** PHP, WordPress, WooCommerce and Action Scheduler versions, from the lockfiles and the CI matrix. **Operational docs:** install, master-key setup and backup, real cron, queue monitoring, pause and resume, recovery after a site move, uninstall | Submitting the plugin; clearance of the slug, trademark or domain |
 
 ## 5A acceptance criteria
 
 1. **The retention setting:** it accepts 1–90 days (default 30) and is refused outside that range with a stable code. Saving it sends nothing.
-2. **The purge:** it deletes only terminal deliveries older than the retention period, with their attempts, in batches of 200. It never touches queued, retrying or sending rows, or a parent whose replays still exist. A test with 10,000 rows stays bounded.
+2. **The purge:** it deletes only terminal deliveries older than the retention period, with their attempts, in batches of 200. It never touches queued, retrying or sending rows. A test with 10,000 rows stays bounded.
+   - **Replay families (F1):** a family is purged only as a whole, once every member is terminal and older than the retention period.
+   - **Tests:** an expired first replay with a newer second replay keeps the whole family and its count of 2. A confirmation sent with a stale count after a purge is still refused (ADR-0021).
 3. **The 7-day cap:** waiting work older than 7 days is cancelled with `webhook_craft_waiting_expired` and no attempt, and is reported in health.
 4. **Uninstall without the opt-in:** it keeps all data.
 5. **Uninstall with the opt-in:**
@@ -74,13 +76,19 @@ These parts of the Phase 5 scope were built earlier and are not rebuilt here. Ph
 ## 5B acceptance criteria
 
 1. **Subject mapping:**
-   - Order, user and comment deliveries record the keyed subject hash: user ID, or normalized billing email for guests.
-   - Neither the email nor the ID is stored in clear.
-2. **The exporter:** it returns the subject's deliveries through WordPress's export, for registered and guest subjects.
-3. **The eraser:**
-   - It deletes the frozen requests and cancels waiting sends for the subject.
-   - After erasure, replay is refused with a stable code.
-   - The rows keep no subject hash.
+   - Each source records the subject in the D68 table: orders (customer or guest billing email), users, comments (registered or guest author email) and posts (author).
+   - A source with no identity records none.
+   - Neither the email nor the ID is stored in clear outside the vault's encrypted identity.
+   - The comment author's email never appears among the payload fields.
+2. **The exporter:** it returns the subject's deliveries through WordPress's export: registered users, guest order customers and guest commenters. A request by email also finds the deliveries of the registered user with that email.
+3. **The eraser (F2):**
+   - It cancels the subject's waiting sends.
+   - On every delivery of the subject (originals, replays and test sends), it removes the frozen request, the subject hash, the encrypted identity, the source type and ID, and the dedupe hash.
+   - **Tests:**
+     - the remaining columns hold nothing that identifies the subject;
+     - replay of an erased delivery is refused with a stable code;
+     - a reseal running at the same time cannot restore erased data;
+     - registered and guest subjects are covered for orders, users and comments.
 4. **Reveal:**
    - Only `webhook_craft_view_sensitive` can reveal a delivery's frozen request.
    - Each reveal writes an audit record with no content.
@@ -127,6 +135,6 @@ These parts of the Phase 5 scope were built earlier and are not rebuilt here. Ph
 - **Subject hash:** HMAC-SHA-256 with a key derived from the master key for this purpose, stored in `data_subject_ref`.
   - A keyed hash cannot be recomputed from itself, so the subject identity is also stored encrypted by the vault. The existing reseal job decrypts it and re-hashes it when the master key rotates.
   - During a rotation, the exporter and eraser look up both the current and the previous key's hash.
-- **Purge:** runs from the watchdog's schedule, in short transactions. It keeps the newest replay chain intact (ADR-0021).
+- **Purge:** runs from the watchdog's schedule, in short transactions, by replay family (F1).
 - **Reveal:** a separate REST route that decrypts on request. Nothing is cached, and the audit record goes in the plugin's own table.
 - **Plugin Check:** run from CI against the built zip, never against the development tree.
