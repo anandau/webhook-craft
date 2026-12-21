@@ -641,6 +641,8 @@ jobs:
           if [ '${{ matrix.plugin_check }}' = 'true' ]; then plugins='["https://downloads.wordpress.org/plugin/plugin-check.zip"]'; fi
           printf '{"core": %s, "phpVersion": "%s", "plugins": %s, "config": {"WEBHOOK_CRAFT_MASTER_KEY": "%s"}}' \
             '${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}' '${{ matrix.php }}' "$plugins" "$key" > .wp-env.release.override.json
+      - name: Install the test tooling (wp-env) on the runner; the zip was built in its own copy
+        run: npm ci
       - run: npx wp-env --config=.wp-env.release.json start
       - name: Install the zip and run the smoke test
         run: |
