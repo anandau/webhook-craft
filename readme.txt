@@ -1,0 +1,69 @@
+=== Webhook Craft ===
+Contributors: wpvibes
+Tags: webhooks, woocommerce, automation, integration, api
+Requires at least: 6.6
+Tested up to: 7.2
+Requires PHP: 8.1
+Stable tag: 0.1.0
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Build outbound webhooks from WordPress and WooCommerce events, shape their JSON in a visual builder, and deliver them reliably.
+
+== Description ==
+
+**Pre-release.** This build is not submitted to WordPress.org. The plugin name and slug are still being cleared, so do not publish this readme or the zip.
+
+Webhook Craft sends an HTTP request to an address you choose when something happens on your site: a post is published, a user registers, a comment is approved or, with WooCommerce, an order is submitted, paid, completed or cancelled.
+
+* **Flows.** Each flow has one trigger, optional conditions, a payload built field by field or written as JSON, and a destination: an HTTPS address, a method, headers and authentication.
+* **Preview before publishing.** The preview builds the exact request from a sample, without sending it. Saving, previewing and importing never send a request.
+* **Reliable delivery.** Each event is saved first and sent in the background by Action Scheduler, with retries, a stable delivery ID for deduplication on the receiving side, and a history of every attempt. Delivery is at least once: a receiver may see the same delivery more than once.
+* **Safe by default.** Secrets are encrypted with a master key you provide outside the database. Requests go only to public HTTPS addresses. Sending is held on staging copies, on clones and after a site move until an administrator confirms it.
+* **WooCommerce optional.** The plugin works without WooCommerce. With it, order triggers are added; HPOS and the block checkout are supported.
+* **Operations.** Pause and resume, replay, a status screen, a diagnostics download, retention of 1 to 90 days, the WordPress privacy exporter and eraser, and WP-CLI commands (`wp webhook-craft`).
+
+= What is not included =
+
+* No request is ever sent until the site is a production site, outbound delivery is turned on in `wp-config.php` and a master key is configured.
+* No AI features. They are planned for a later release.
+* Response bodies are not stored. A response is judged by its status code and its `Retry-After` header.
+
+= External services =
+
+Webhook Craft connects only to the addresses that administrators enter as flow destinations, and sends them the data their flows define, when the flow's trigger fires or when an administrator sends a test or a replay. It contacts no other service, and collects no usage data. Check the terms and privacy policy of each service you send data to.
+
+== Installation ==
+
+1. Upload the plugin through **Plugins > Add New > Upload Plugin**, or extract the zip into `wp-content/plugins/`, and activate it. No build step is needed.
+2. Add a master key to `wp-config.php`: 32 random bytes, base64 encoded, for example from `openssl rand -base64 32`:
+   `define( 'WEBHOOK_CRAFT_MASTER_KEY', '...' );`
+   Keep a copy somewhere safe, apart from your database backups. Without it, stored credentials and saved requests cannot be read.
+3. To allow sending on a production site, also add:
+   `define( 'WEBHOOK_CRAFT_OUTBOUND_ENABLED', true );`
+4. Open **Webhook Craft** in the admin menu, create a flow, preview it with a sample, then publish and enable it.
+
+A real server cron is recommended on busy sites, so that deliveries do not wait for visitors.
+
+== Frequently Asked Questions ==
+
+= Is WooCommerce required? =
+
+No. WordPress triggers work on their own; WooCommerce adds order triggers when it is active.
+
+= Why are my deliveries waiting? =
+
+The **Status** screen shows why sending is held: the site is not a production site, outbound delivery is not turned on, the site address changed, sending is paused, or the plugin was reactivated while deliveries were waiting. Held deliveries are sent once the cause is resolved. Deliveries still waiting after 7 days are cancelled without being sent.
+
+= Can a delivery be sent twice? =
+
+Yes, rarely: when a send times out, the receiver may have processed it. Each request carries the header `X-Webhook-Craft-Delivery-Id`, which stays the same for every attempt of a delivery; the receiver can use it to ignore duplicates.
+
+= What happens to my data when I delete the plugin? =
+
+It is kept, unless you turn on **Delete all Webhook Craft data when the plugin is uninstalled** under **Settings**.
+
+== Changelog ==
+
+= 0.1.0 =
+* Pre-release for testing. Not published.

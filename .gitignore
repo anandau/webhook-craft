@@ -15,3 +15,4 @@
 /vendor-prefixed/
 /tools/bin/
 /capture-overhead.json
+.wp-env.release.override.json

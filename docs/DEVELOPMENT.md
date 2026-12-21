@@ -45,4 +45,19 @@ Tests never perform network calls and never use real customer data, credentials 
 
 ## Release packaging
 
-See `docs/adr/0006-release-packaging.md`. `.distignore` lists what stays out of the zip.
+See `docs/adr/0006-release-packaging.md` and decision D70. `.distignore` lists what stays out of the zip.
+
+```sh
+tools/build-zip.sh            # writes dist/webhook-craft-<version>.zip
+```
+
+- **Input:** a working tree without uncommitted changes. The script builds `HEAD` in a temporary copy: `npm ci`, `npm run build`, and `composer install --no-dev --optimize-autoloader --classmap-authoritative`. It needs `git`, `npm`, `composer`, `php`, `rsync` and `zip`.
+- **Checks:**
+  - the plugin header version, `WEBHOOK_CRAFT_VERSION` and the `readme.txt` stable tag agree;
+  - only release files are left (`LICENSE`, `readme.txt`, `webhook-craft.php`, `uninstall.php`, `assets/build`, `schema`, `src`, `vendor`, `vendor-prefixed`);
+  - every class-map entry has its file;
+  - the phone library loads only under its prefix.
+- **Never** uploads, tags or publishes anything.
+- **CI** (`Release zip on WP …`) builds the zip and installs it with `wp plugin install` on a clean WordPress 6.6 and latest, with and without WooCommerce. It then runs the smoke test in `tests/Release`, which sends one delivery to a short-circuited HTTP layer, so nothing leaves the runner. It also checks that the WP-CLI commands run from the zip.
+- **Plugin Check** runs on the installed zip on the latest WordPress and fails on any error. Its warnings and the reason for each are in [PLUGIN_CHECK.md](PLUGIN_CHECK.md).
+- **Operations:** see [OPERATIONS.md](OPERATIONS.md). For supported versions, see [COMPATIBILITY.md](COMPATIBILITY.md).

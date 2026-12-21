@@ -1,0 +1,21 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/wp-env.json",
+	"core": "https://wordpress.org/wordpress-6.6.2.zip",
+	"phpVersion": "8.1",
+	"plugins": [],
+	"port": 8898,
+	"testsEnvironment": false,
+	"mappings": {
+		"wp-content/webhook-craft-dist": "./dist",
+		"wp-content/webhook-craft-tests": "./tests"
+	},
+	"config": {
+		"WP_DEBUG": true,
+		"WP_DEBUG_LOG": true,
+		"WP_DEBUG_DISPLAY": false,
+		"WP_ENVIRONMENT_TYPE": "local",
+		"WP_HTTP_BLOCK_EXTERNAL": true,
+		"WP_ACCESSIBLE_HOSTS": "api.wordpress.org",
+		"WEBHOOK_CRAFT_RELEASE_SITE": true
+	}
+}

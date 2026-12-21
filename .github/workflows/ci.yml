@@ -577,11 +577,149 @@ jobs:
           npx wp-env --config=.wp-env.e2e-woocommerce.json destroy --force || npx wp-env --config=.wp-env.e2e-woocommerce.json stop || true
           rm -f .wp-env.e2e-woocommerce.override.json
 
+  release:
+    # Decision D70 (5D): builds the release zip with tools/build-zip.sh, installs it on a clean
+    # WordPress without Node or Composer, with and without WooCommerce, and runs the release
+    # smoke test (tests/Release), which sends one delivery to a short-circuited HTTP layer.
+    # Plugin Check runs against the installed zip, never the development tree.
+    name: Release zip on WP ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    needs: [ js, php ]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: '6.6 / PHP 8.1, no WooCommerce'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+            woocommerce: ''
+            plugin_check: false
+          - label: '6.6 / PHP 8.1, WooCommerce 9.0'
+            core: 'https://wordpress.org/wordpress-6.6.2.zip'
+            php: '8.1'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.9.0.0.zip'
+            plugin_check: false
+          - label: 'latest / PHP 8.3, no WooCommerce, Plugin Check'
+            core: null
+            php: '8.3'
+            woocommerce: ''
+            plugin_check: true
+          - label: 'latest / PHP 8.3, WooCommerce latest'
+            core: null
+            php: '8.3'
+            woocommerce: 'https://downloads.wordpress.org/plugin/woocommerce.zip'
+            plugin_check: false
+    env:
+      # Decision D10: the latest WooCommerce needs more than WP-CLI's default 128 MB.
+      WP_CLI_MEMORY_LIMIT: ${{ matrix.woocommerce == 'https://downloads.wordpress.org/plugin/woocommerce.zip' && '512M' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22'
+          cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          tools: composer:v2
+          coverage: none
+      - name: Build the release zip
+        run: tools/build-zip.sh
+      - if: matrix.plugin_check
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-zip
+          path: dist/webhook-craft-*.zip
+          retention-days: 7
+      - name: Select WordPress, PHP and plugins, with a master key made for this run only
+        run: |
+          # A throwaway key: 32 random bytes, masked in the log, never stored or reused.
+          key=$(openssl rand -base64 32)
+          echo "::add-mask::${key}"
+          plugins='[]'
+          if [ -n '${{ matrix.woocommerce }}' ]; then plugins='["${{ matrix.woocommerce }}"]'; fi
+          if [ '${{ matrix.plugin_check }}' = 'true' ]; then plugins='["https://downloads.wordpress.org/plugin/plugin-check.zip"]'; fi
+          printf '{"core": %s, "phpVersion": "%s", "plugins": %s, "config": {"WEBHOOK_CRAFT_MASTER_KEY": "%s"}}' \
+            '${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}' '${{ matrix.php }}' "$plugins" "$key" > .wp-env.release.override.json
+      - run: npx wp-env --config=.wp-env.release.json start
+      - name: Install the zip and run the smoke test
+        run: |
+          # WP-CLI with the memory limit of this matrix entry (decision D10); plain `wp` elsewhere.
+          wpcli() {
+            if [ -n "$WP_CLI_MEMORY_LIMIT" ]; then
+              npx wp-env --config=.wp-env.release.json run cli wp --exec="ini_set('memory_limit', '$WP_CLI_MEMORY_LIMIT');" "$@"
+            else
+              npx wp-env --config=.wp-env.release.json run cli wp "$@"
+            fi
+          }
+          zip=$(cd dist && ls webhook-craft-*.zip)
+          wpcli plugin install "wp-content/webhook-craft-dist/${zip}" --activate
+          wpcli plugin is-active webhook-craft
+          wpcli transient delete _wc_activation_redirect || true
+          versions=$(wpcli eval 'echo "WordPress " . get_bloginfo( "version" ) . ", PHP " . PHP_VERSION . ", WooCommerce " . ( defined( "WC_VERSION" ) ? WC_VERSION : "absent" ) . "\n";')
+          echo "$versions"
+          if [ -n '${{ matrix.woocommerce }}' ]; then
+            ! printf '%s\n' "$versions" | grep -q 'WooCommerce absent' || { echo '::error::WooCommerce is not active'; exit 1; }
+          else
+            printf '%s\n' "$versions" | grep -q 'WooCommerce absent' || { echo '::error::WooCommerce is active'; exit 1; }
+          fi
+          wpcli eval-file wp-content/webhook-craft-tests/Release/release-setup.php | tee setup.log
+          grep -qx 'WEBHOOK_CRAFT_SMOKE=setup ok' setup.log
+          wpcli eval-file wp-content/webhook-craft-tests/Release/release-run.php | tee run.log
+          grep -qx 'WEBHOOK_CRAFT_SMOKE=run ok' run.log
+          # The WP-CLI commands, from the zip, under real WP-CLI: each prints JSON and exits 0.
+          wpcli webhook-craft health | tee health.json
+          grep -q '"schema": "current"' health.json
+          wpcli webhook-craft reconcile --limit=5 | tee reconcile.json
+          grep -q '"errors": \[\]' reconcile.json
+          wpcli webhook-craft prune --dry-run | tee prune.json
+          grep -q '"purgeable": 0' prune.json
+          # Resume without --confirm is refused with a nonzero exit status, and changes nothing.
+          if wpcli webhook-craft resume > resume.log 2>&1; then echo '::error::resume without --confirm succeeded'; exit 1; fi
+          cat resume.log
+          grep -qi 'confirm' resume.log
+      - name: Plugin Check on the installed zip
+        if: matrix.plugin_check
+        run: |
+          wpcli() {
+            npx wp-env --config=.wp-env.release.json run cli wp "$@"
+          }
+          wpcli plugin get plugin-check --field=version
+          # Static and runtime checks; the CSV is printed whole, and any ERROR row fails the job.
+          status=0
+          wpcli plugin check webhook-craft --format=csv --fields=line,column,type,code,message --require=./wp-content/plugins/plugin-check/cli.php > plugin-check.csv 2> plugin-check.err || status=$?
+          cat plugin-check.csv plugin-check.err
+          errors=$(grep -c ',ERROR,' plugin-check.csv || true)
+          warnings=$(grep -c ',WARNING,' plugin-check.csv || true)
+          echo "Plugin Check: ${errors} errors, ${warnings} warnings"
+          if [ "$status" != "0" ] && [ "$errors" = "0" ]; then
+            echo "::error::Plugin Check did not run (exit status ${status})"
+            exit 1
+          fi
+          if [ "$errors" != "0" ]; then
+            echo "::error::Plugin Check reported ${errors} errors"
+            exit 1
+          fi
+      - if: matrix.plugin_check && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-check
+          path: plugin-check.csv
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: No PHP notices, warnings or fatals from the plugin
+        run: |
+          npx wp-env --config=.wp-env.release.json run cli bash -c 'if [ -f wp-content/debug.log ]; then cat wp-content/debug.log; ! grep -qiE "webhook.?craft|PHP Fatal" wp-content/debug.log; fi'
+      - if: always()
+        run: |
+          npx wp-env --config=.wp-env.release.json destroy --force || npx wp-env --config=.wp-env.release.json stop || true
+          rm -f .wp-env.release.override.json
+
   tested-tree:
     # Decision D44: records the git tree a fully successful pull request run tested, for job gate.
     name: Record the tested tree
     if: github.event_name == 'pull_request'
-    needs: [ js, php, integration, woocommerce, activation, e2e, checkout ]
+    needs: [ js, php, integration, woocommerce, activation, e2e, checkout, release ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
