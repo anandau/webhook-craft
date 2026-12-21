@@ -25,7 +25,11 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 4B WooCommerce adapter: order fields, triggers, HPOS (D55; ADR-0025 accepted with corrections, D61; D59, D60, D62; capture overhead in `docs/PERFORMANCE.md`; PR #34, `c7b12fb`)
   - [x] 4C Checkout browser tests and pilot payload (D56, D63; PR #35, `5dfd0c4`)
   - [x] 4D WordPress triggers: post updated, user registered, comment approved (D53, D64; ADR-0026 accepted; PR #36, `08e7846`)
-- [ ] Phase 5: Hardening
+- [ ] Phase 5: Hardening (plan: `docs/PHASE_5_PLAN.md`; D66–D70; PR #38, `6266c83`)
+  - [ ] 5A Retention, uninstall and settings (D67)
+  - [ ] 5B Privacy exporter and eraser, and delivery reveal (D68, D38)
+  - [ ] 5C Operations and scale: WP-CLI, diagnostic export, bounded queries (D69)
+  - [ ] 5D Release readiness: zip, LICENSE, readme.txt, Plugin Check (D70)
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
@@ -349,4 +353,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phases 2, 3 and 4 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) finished on 2026-12-21 with checkpoints 4A (converter catalog), 4B (WooCommerce adapter), 4C (checkout browser tests and pilot payload) and 4D (WordPress triggers). Phase 5 (hardening) is next, starting with its plan; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phases 2, 3 and 4 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) finished on 2026-12-21 with checkpoints 4A (converter catalog), 4B (WooCommerce adapter), 4C (checkout browser tests and pilot payload) and 4D (WordPress triggers). Phase 5 (hardening, `docs/PHASE_5_PLAN.md`) is in progress: checkpoint 5A (retention, uninstall and settings) has started; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).

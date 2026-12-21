@@ -1,21 +1,22 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-21 by Claude (Phase 5 plan round 1; D66–D70 decided)_
+_Last updated: 2026-12-21 by Claude (Phase 5 plan merged; 5A started)_
 
 ## Now
 - **Milestone:** Phase 5 (issue #6, operational hardening and release readiness); Phase 4 complete on 2026-12-21.
-- **Active task:** the Phase 5 plan (`docs/PHASE_5_PLAN.md`), branch `docs/phase-5-plan`.
+- **Active task:** checkpoint 5A, retention, uninstall and settings (D67), branch `feature/phase-5a-retention`; no PR yet.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Follow-ups:** WP 6.6 components do not know the Button prop `accessibleWhenDisabled` (console warning; decide whether to keep it). Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews the Phase 5 plan PR #38 (round 1); then the product owner merges it and 5A starts.
+- Claude implements 5A and opens a draft PR.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-21 Phase 5 plan merged (PR #38, `6266c83`) after the round-1 Codex review approved `514e16d`.
 - 2026-12-21 D66: A, D67: A, D68: B, D69: A, D70: A (Phase 5 plan); round-0 review findings F1–F3 fixed in the plan.
 - 2026-12-21 D65 docs merged (PR #37, `78bbe8b`) after Codex approved; Phase 5 plan drafted.
 - 2026-12-21 D65: no live-site pilot (product owner). Docs no longer name a pilot store or require a live pilot; the provider-questions doc is removed. Issue #5 closed with its evidence.
