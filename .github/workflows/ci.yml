@@ -655,7 +655,8 @@ jobs:
             fi
           }
           zip=$(cd dist && ls webhook-craft-*.zip)
-          wpcli plugin install "wp-content/webhook-craft-dist/${zip}" --activate
+          wpcli plugin install "/var/www/html/wp-content/webhook-craft-dist/${zip}" --activate
+          wpcli plugin list --fields=name,status,version
           wpcli plugin is-active webhook-craft
           wpcli transient delete _wc_activation_redirect || true
           versions=$(wpcli eval 'echo "WordPress " . get_bloginfo( "version" ) . ", PHP " . PHP_VERSION . ", WooCommerce " . ( defined( "WC_VERSION" ) ? WC_VERSION : "absent" ) . "\n";')
