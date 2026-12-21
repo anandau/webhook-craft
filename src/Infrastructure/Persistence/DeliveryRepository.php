@@ -315,9 +315,12 @@ final class DeliveryRepository {
 			throw new PersistenceException( 'webhook_craft_delivery_request_erased' );
 		}
 
-		$audited = Database::rows( $wpdb, $wpdb->query( (string) $wpdb->prepare( 'INSERT INTO %i (delivery_id, user_id, revealed_at) VALUES (%d, %d, %s)', $wpdb->prefix . Schema::REVEALS, $delivery->id, $user_id, $this->now() ) ) );
+		// Written only while the delivery still has its request, in one statement that reads
+		// the row with a shared lock, so a retention purge or an erasure either runs first
+		// (nothing is written) or waits and removes the record with the delivery (D74, F3).
+		$audited = Database::rows( $wpdb, $wpdb->query( (string) $wpdb->prepare( 'INSERT INTO %i (delivery_id, user_id, revealed_at) SELECT id, %d, %s FROM %i WHERE id = %d AND request_cipher IS NOT NULL LOCK IN SHARE MODE', $wpdb->prefix . Schema::REVEALS, $user_id, $this->now(), $this->table(), $delivery->id ) ) );
 		if ( 1 !== $audited ) {
-			throw new PersistenceException( 'webhook_craft_database_error' );
+			throw new PersistenceException( 'webhook_craft_delivery_request_erased' );
 		}
 
 		try {

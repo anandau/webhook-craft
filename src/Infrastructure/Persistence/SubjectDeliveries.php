@@ -88,7 +88,7 @@ final class SubjectDeliveries {
 
 	/**
 	 * Erases up to `$limit` of the subject's deliveries. Erased ones no longer match, so each
-	 * call takes the next ones; it is done when fewer than `$limit` were found.
+	 * call takes the next ones; it is done when none of the subject's deliveries is left.
 	 *
 	 * @param array $refs  The subject's keyed hashes.
 	 * @param int   $limit Deliveries per call, 1–500.
@@ -151,9 +151,17 @@ final class SubjectDeliveries {
 			);
 		}
 
+		// Done only when nothing of the subject is left: a replay written from a delivery
+		// while this step ran (before that delivery was erased) is found by the next step
+		// (D74, F1). Once its original is erased, no new replay can be made.
+		$left = Database::read(
+			$wpdb,
+			$wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE data_subject_ref IN (' . implode( ', ', array_fill( 0, count( $refs ), '%s' ) ) . ') LIMIT 1', array_merge( array( $table ), $refs ) ) )
+		);
+
 		return array(
 			'erased' => $erased,
-			'done'   => count( $ids ) < $limit,
+			'done'   => null === $left,
 		);
 	}
 

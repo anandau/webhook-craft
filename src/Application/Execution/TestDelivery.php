@@ -44,7 +44,8 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\PersistenceException;
  * - A flow that cannot produce a request for the sample is refused with a stable code and a
  *   pointer, and nothing is written.
  * - A test of a real record records that record's data subject, so erasure finds it as it
- *   finds live deliveries (D68). A synthetic sample has none.
+ *   finds live deliveries (D68); if that cannot be read, the test is refused (D74). A
+ *   synthetic sample has none.
  */
 final class TestDelivery {
 
@@ -109,6 +110,18 @@ final class TestDelivery {
 			throw new PreparationException( 'webhook_craft_sample_excluded_by_trigger_options', '/trigger/options' );
 		}
 
+		// A real record's data subject, so erasure finds the test send (D68). If it cannot be
+		// read, the test is refused before anything personal is prepared or kept (D74).
+		$subject = null;
+		$record  = $event->entities[0] ?? null;
+		if ( null !== $record && ! $sample->is_synthetic() && null !== $this->subjects ) {
+			try {
+				$subject = $this->subjects->subject( $record );
+			} catch ( \Throwable ) {
+				throw new PreparationException( 'webhook_craft_subject_unresolved', '/sample' );
+			}
+		}
+
 		try {
 			$context  = EvaluationContext::create( $this->clock, $this->locale, $this->timezone );
 			$compiled = ( new FlowCompiler( ( $this->catalog_for )( $sample ) ) )->compile( $definition, new ResolutionContext( $event ), $context );
@@ -128,15 +141,6 @@ final class TestDelivery {
 		$idempotency = $delivery->object_get( 'receiver_idempotency' );
 		$header      = $idempotency->is_missing() ? null : $idempotency->object_get( 'header' )->raw();
 		$entity      = $event->entities[0] ?? null;
-		$subject     = null;
-		if ( null !== $entity && ! $sample->is_synthetic() && null !== $this->subjects ) {
-			try {
-				$subject = $this->subjects->subject( $entity );
-			} catch ( \Throwable ) {
-				// Unknown subject: nothing identifying is recorded, as for live events.
-				$entity = null;
-			}
-		}
 
 		$queued = $this->deliveries->enqueue_test(
 			new DeliverySource(

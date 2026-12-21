@@ -13,12 +13,21 @@ use WP_REST_Request;
 use WP_REST_Response;
 use WPVibes\WebhookCraft\Admin\Capabilities;
 use WPVibes\WebhookCraft\Application\Execution\FrozenRequest;
+use WPVibes\WebhookCraft\Application\Execution\TestDelivery;
+use WPVibes\WebhookCraft\Application\Privacy\SubjectResolverInterface;
+use WPVibes\WebhookCraft\Bootstrap\BuiltinCatalog;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
+use WPVibes\WebhookCraft\Bootstrap\TriggerSet;
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
+use WPVibes\WebhookCraft\Domain\Event\EntityReference;
+use WPVibes\WebhookCraft\Domain\Event\SampleReference;
+use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliverySource;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\SubjectDeliveries;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
@@ -350,6 +359,65 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		self::assertSame( DeliveryRecord::CANCELLED, self::value( Schema::DELIVERIES, 'status', $replay ), 'The waiting replay is cancelled.' );
 	}
 
+	public function test_a_replay_made_while_an_erasure_runs_is_erased_before_it_reports_done(): void {
+		$parent     = self::live( self::flow( true ), DeliveryRecord::FAILED );
+		$connection = $this->connection();
+		$replay     = 0;
+
+		// After the eraser has picked its rows and before it erases them, a replay commits.
+		$connection->before['/^UPDATE \S*webhook_craft_deliveries\S* SET next_attempt_at = IF/'] = static function () use ( $parent, &$replay ): void {
+			$response = self::call(
+				'POST',
+				'/deliveries/' . $parent->id . '/replay',
+				array(
+					'confirm'          => true,
+					'expected_replays' => 0,
+				)
+			);
+			self::assertSame( 202, $response->get_status() );
+			$replay = (int) self::data( $response )['id'];
+		};
+		$eraser = new SubjectDeliveries( $connection, new SystemClock() );
+		$refs   = ( self::$test_vault ?? self::vault() )->subject_refs( 'user:7' );
+
+		self::assertSame( array( 1, false ), array_values( $eraser->erase( $refs, 100 ) ), 'The replay made meanwhile is still there.' );
+		self::assertSame( array(), $connection->before, 'The replay ran.' );
+		self::assertSame( array( 1, true ), array_values( $eraser->erase( $refs, 100 ) ) );
+
+		self::assertNull( self::value( Schema::DELIVERIES, 'request_cipher', $replay ) );
+		self::assertNull( self::value( Schema::DELIVERIES, 'data_subject_ref', $replay ) );
+		self::assertSame( DeliveryRecord::CANCELLED, self::value( Schema::DELIVERIES, 'status', $replay ), 'It is never sent.' );
+		self::assertSame( array( 409, 'webhook_craft_delivery_request_erased' ), self::failure( self::call( 'POST', '/deliveries/' . $replay . '/reveal', array( 'confirm' => true ) ) ) );
+	}
+
+	public function test_a_reveal_racing_an_erasure_or_a_purge_keeps_no_audit_and_shows_nothing(): void {
+		$id    = 0;
+		$cases = array(
+			'erasure' => static function (): void {
+				self::erase( 'user:7' );
+			},
+			'purge'   => static function () use ( &$id ): void {
+				self::wpdb()->delete( self::wpdb()->prefix . Schema::DELIVERIES, array( 'id' => $id ) );
+			},
+		);
+		foreach ( $cases as $label => $other ) {
+			$delivery   = self::live( self::flow( true ), DeliveryRecord::FAILED );
+			$id         = $delivery->id;
+			$connection = $this->connection();
+
+			// After the reveal has checked the delivery and before it writes the audit record.
+			$connection->before['/^INSERT INTO \S*webhook_craft_reveals/'] = $other;
+			self::$services = Plugin::rest_services( self::$test_vault, $connection );
+
+			$response       = self::call( 'POST', '/deliveries/' . $delivery->id . '/reveal', array( 'confirm' => true ) );
+			self::$services = null;
+
+			self::assertSame( array(), $connection->before, $label . ' ran.' );
+			self::assertSame( array( 409, 'webhook_craft_delivery_request_erased' ), self::failure( $response ), $label );
+			self::assertSame( 0, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE delivery_id = %d', self::wpdb()->prefix . Schema::REVEALS, $delivery->id ) ), $label . ': no audit record is left behind.' );
+		}
+	}
+
 	/**
 	 * Erases a subject's deliveries, on the site's connection; returns how many.
 	 *
@@ -400,6 +468,47 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		$test   = $outbox->find( (int) self::data( $response )['id'] );
 		self::assertNotNull( $test );
 		self::assertSame( $published->id, $test->revision_id );
+	}
+
+	public function test_a_test_send_of_a_real_record_whose_subject_cannot_be_read_is_refused_and_keeps_nothing(): void {
+		$flow_id = self::flow( false );
+		$flow    = Plugin::rest_services( self::$test_vault )->flows->find( $flow_id );
+		self::assertNotNull( $flow );
+		$post_id = wp_insert_post(
+			array(
+				'post_title'  => 'A real article',
+				'post_status' => 'publish',
+			),
+			true
+		);
+		if ( ! is_int( $post_id ) ) {
+			self::fail( 'The post was not created.' );
+		}
+
+		$vault   = self::$test_vault ?? self::vault();
+		$clock   = new SystemClock();
+		$set     = TriggerSet::for_site( $clock );
+		$catalog = BuiltinCatalog::create( $set );
+		$failing = new class() implements SubjectResolverInterface {
+			public function subject( EntityReference $entity ): ?string {
+				throw new \RuntimeException( 'unreadable' );
+			}
+		};
+		$tests   = new TestDelivery(
+			static fn ( SampleReference $sample ): EngineCatalog => $sample->is_synthetic() ? BuiltinCatalog::create( $set ) : $catalog,
+			$set->triggers,
+			new FlowRepository( self::wpdb(), $vault, $clock ),
+			new CredentialRepository( self::wpdb(), $vault, $clock ),
+			new DeliveryRepository( self::wpdb(), $vault, $clock ),
+			$clock,
+			'en_US',
+			wp_timezone(),
+			null,
+			$failing
+		);
+
+		self::assertSame( 'webhook_craft_subject_unresolved', self::code_of( static fn () => $tests->queue( $flow, SampleReference::record( new EntityReference( 'post', $post_id ) ) ) ) );
+		self::assertSame( 0, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE flow_id = %d', self::wpdb()->prefix . Schema::DELIVERIES, $flow_id ) ), 'Nothing is queued or kept.' );
 	}
 
 	public function test_a_test_send_queues_the_published_revision_once(): void {

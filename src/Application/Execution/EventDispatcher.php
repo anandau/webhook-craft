@@ -48,8 +48,10 @@ use WPVibes\WebhookCraft\Infrastructure\Security\VaultException;
  *    its stable code; no request is stored.
  *
  * Each delivery also records the data subject of the event's source record, found once per
- * event (D68, ADR-0028). When it cannot be found, the deliveries record neither a subject nor
- * a source, so nothing identifying is kept that erasure could not find.
+ * event (D68, ADR-0028). When it cannot be read, nothing personal is kept that erasure could
+ * not find: each flow that would send records only a non-identifying `preparation_failed`
+ * delivery (`webhook_craft_subject_unresolved`, no request, no source), and health counts it
+ * (D74).
  *
  * Nothing is sent and nothing is scheduled here (checkpoint 2C). One flow's failure never
  * affects another, and no error reaches the WordPress action that fired the event: what
@@ -197,6 +199,13 @@ final class EventDispatcher implements EventSinkInterface {
 			$context = EvaluationContext::create( $this->clock, $this->locale, $this->timezone );
 			$result  = $this->compiler->compile( $definition, $resolution, $context );
 			if ( ! $result->matched ) {
+				return;
+			}
+			// A flow that would send, for a record whose subject cannot be read: nothing
+			// personal is kept that erasure could not find, so only the failure is recorded (D74).
+			if ( ! $subject[1] ) {
+				$this->deliveries->record_preparation_failure( $source, 'webhook_craft_subject_unresolved', 'safe_only', 0 );
+
 				return;
 			}
 

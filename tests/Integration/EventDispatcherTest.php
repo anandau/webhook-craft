@@ -260,7 +260,7 @@ final class EventDispatcherTest extends IntegrationTestCase {
 		}
 	}
 
-	public function test_a_subject_that_cannot_be_found_records_neither_subject_nor_source(): void {
+	public function test_a_subject_that_cannot_be_read_keeps_nothing_personal_and_sends_nothing(): void {
 		list( , $event ) = $this->published();
 		$this->enabled( self::flow() );
 		$failing = new class() implements SubjectResolverInterface {
@@ -272,9 +272,12 @@ final class EventDispatcherTest extends IntegrationTestCase {
 		$this->dispatcher( null, FlowRepository::FLOW_PAGE_SIZE, $failing )->emit( $event );
 
 		$deliveries = $this->all();
-		self::assertCount( 1, $deliveries, 'The delivery is still written.' );
+		self::assertCount( 1, $deliveries, 'A non-identifying record of the failure is kept.' );
+		self::assertSame( DeliveryRecord::PREPARATION_FAILED, $deliveries[0]->status, 'Nothing is queued or sent.' );
+		self::assertSame( 'webhook_craft_subject_unresolved', $deliveries[0]->last_error_code );
 		self::assertSame( array( null, null ), array( $deliveries[0]->source_type, $deliveries[0]->source_id ) );
 		self::assertSame( array( '' ), self::column( Schema::DELIVERIES, 'data_subject_ref' ) );
+		self::assertSame( array( '' ), self::column( Schema::DELIVERIES, 'request_cipher' ), 'No request, so nothing personal that erasure could not find.' );
 		self::assertSame( 'webhook_craft_subject_unresolved', DispatchHealth::read()['last_code'] );
 	}
 
