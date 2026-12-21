@@ -20,19 +20,19 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 3C2 Visual builders for conditions and payload (PR #29, `67a8108`; D43)
   - [x] 3D1 Operations UI: deliveries, test sends, credentials, sending and health, preview steps (PR #30, `562b913`; split D46; site-timezone dates D47)
   - [x] 3D2 Browser tests (Playwright, D32) and real-browser checks (PR #31, `23ed0e6`; split D46; D48–D52; ADR-0023 accepted with corrections)
-- [ ] Phase 4: WooCommerce pilot (plan: `docs/PHASE_4_PLAN.md`, in review; D53–D56)
+- [x] Phase 4: WooCommerce pilot (plan: `docs/PHASE_4_PLAN.md`; D53–D56; complete 2026-12-21)
   - [x] 4A Converter catalog, with `phone.normalize` (D54, D57, D58; ADR-0024 accepted with corrections; PR #33, `da70efc`)
   - [x] 4B WooCommerce adapter: order fields, triggers, HPOS (D55; ADR-0025 accepted with corrections, D61; D59, D60, D62; capture overhead in `docs/PERFORMANCE.md`; PR #34, `c7b12fb`)
   - [x] 4C Checkout browser tests and pilot payload (D56, D63; PR #35, `5dfd0c4`)
-  - [ ] 4D WordPress triggers: post updated, user registered, comment approved (D53)
+  - [x] 4D WordPress triggers: post updated, user registered, comment approved (D53, D64; ADR-0026 accepted; PR #36, `08e7846`)
 - [ ] Phase 5: Hardening
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 4, checkpoint 4D: what exists (in review)
+## Phase 4, checkpoint 4D: what exists
 
-- Triggers `wp.post.updated`, `wp.user.registered` and `wp.comment.approved` (ADR-0026, accepted, D64: A):
+- Triggers `wp.post.updated`, `wp.user.registered` and `wp.comment.approved` (ADR-0026, accepted, D64: A; PR #36, `08e7846`):
   - post updated fires for a real change to an existing post's own fields, once per post in a request, never for revisions, autosaves, attachments, new posts or trash moves; `post_types` and `statuses` options, published posts only by default;
   - user registered fires once per new user;
   - comment approved fires for a comment approved on creation (any creation path, `wp_insert_comment`) or later, once per approval, never for spam or trash; `comment_types` option, comments only by default.
@@ -349,4 +349,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phases 2 and 3 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) is in progress: checkpoints 4A (converter catalog), 4B (WooCommerce adapter) and 4C (checkout browser tests and pilot payload) are merged and 4D (WordPress triggers) is in progress; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phases 2, 3 and 4 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) finished on 2026-12-21 with checkpoints 4A (converter catalog), 4B (WooCommerce adapter), 4C (checkout browser tests and pilot payload) and 4D (WordPress triggers). Phase 5 (hardening) is next, starting with its plan; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).

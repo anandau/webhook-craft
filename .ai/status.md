@@ -1,21 +1,22 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-21 by Claude (D64: A; 4D round 1)_
+_Last updated: 2026-12-21 by Claude (checkpoint 4D merged; Phase 4 complete)_
 
 ## Now
-- **Milestone:** Phase 4 (issue #5), WooCommerce pilot; Phase 3 complete on 2026-12-20.
-- **Active task:** checkpoint 4D, WordPress triggers: post updated, user registered, comment approved (D53), branch `feature/phase-4d-wordpress-triggers`, draft PR #36, round 1.
+- **Milestone:** Phase 4 (issue #5, WooCommerce pilot) complete on 2026-12-21; Phase 5 (hardening) next.
+- **Active task:** none. Next: the Phase 5 plan.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Follow-ups:** WP 6.6 components do not know the Button prop `accessibleWhenDisabled` (console warning; decide whether to keep it). Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews PR #36 (round 1); then the product owner merges.
+- Claude drafts the Phase 5 (hardening) plan for the product owner's review.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-21 Checkpoint 4D merged (PR #36, `08e7846`) after the round-1 Codex review approved `109821a`; CI 20/20. Phase 4 complete.
 - 2026-12-21 D64: A (ADR-0026 accepted). The round-0 Codex review of `b0072a1` found no findings (decision_required only).
 - 2026-12-20 4D handed over (round 0): `wp.post.updated`, `wp.user.registered`, `wp.comment.approved`, user and comment fields and samples, ADR-0026 proposed (D64); CI 20/20.
 - 2026-12-20 Checkpoint 4C merged (PR #35, `5dfd0c4`) after the round-2 Codex review approved `b8fe0bb`; CI 20/20.
