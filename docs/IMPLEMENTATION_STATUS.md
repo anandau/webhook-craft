@@ -32,7 +32,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 
 ## Phase 4, checkpoint 4D: what exists (in review)
 
-- Triggers `wp.post.updated`, `wp.user.registered` and `wp.comment.approved` (ADR-0026, proposed; D64 pending):
+- Triggers `wp.post.updated`, `wp.user.registered` and `wp.comment.approved` (ADR-0026, accepted, D64: A):
   - post updated fires for a real change to an existing post's own fields, once per post in a request, never for revisions, autosaves, attachments, new posts or trash moves; `post_types` and `statuses` options, published posts only by default;
   - user registered fires once per new user;
   - comment approved fires for a comment approved on creation (any creation path, `wp_insert_comment`) or later, once per approval, never for spam or trash; `comment_types` option, comments only by default.

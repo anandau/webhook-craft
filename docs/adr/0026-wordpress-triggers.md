@@ -1,6 +1,6 @@
 # ADR-0026: The WordPress triggers (checkpoint 4D)
 
-- Status: **Proposed**. Acceptance needs a product-owner decision (D64). It applies D53.
+- Status: **Accepted (D64: A, 2026-12-21, PR #36)**. It applies D53.
 - Date: 2026-12-20
 - Relates to:
   - ARCHITECTURE.md §6.1 (triggers), §6.2 (fields), §14.2 (samples), §17.2.
@@ -84,8 +84,10 @@ All three follow ADR-0016: the hook only builds a small event naming the record,
   - multisite user events (`wpmu_new_user`).
 - **What is a risk:** a plugin that changes a post through direct SQL, without `wp_update_post`, does not fire `wp.post.updated`. That is the same as for every WordPress hook.
 
-## Decision requested (D64)
+## Decision (D64: A)
 
-- **A (recommended):** accept as proposed, including the `wp_insert_comment` hook in place of §6.1's `comment_post`, the default `publish` status selection for updates, and the default `comment` type selection.
+The product owner chose A on 2026-12-21. The options were:
+
+- **A (chosen):** accept as proposed, including the `wp_insert_comment` hook in place of §6.1's `comment_post`, the default `publish` status selection for updates, and the default `comment` type selection.
 - **B:** use `comment_post` as §6.1 says, so comments created through the REST API or by plugins do not fire.
 - **C:** fire `wp.post.updated` for every status by default (draft edits included), and `wp.comment.approved` for every comment type.
