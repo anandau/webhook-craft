@@ -14,7 +14,7 @@ For subsequent phases: “Read the architecture, ADRs, implementation status and
 ## Documents
 - `AGENTS.md`: mandatory implementation rules and review protocol.
 - `ARCHITECTURE.md`: normative technical architecture, contracts, schema, persistence, delivery, REST, admin, security, test matrix, AI foundation.
-- `docs/PRODUCT_SPEC.md`: customer jobs, differentiation, scope and pilot.
+- `docs/PRODUCT_SPEC.md`: customer jobs, differentiation, scope and the reference use case.
 - `docs/UI_UX.md`: screen-by-screen native React experience.
 - `docs/AI_READINESS.md`: capability catalog, agent access, AI proposals and privacy.
 - `docs/ROADMAP.md`: phased deliverables and gates.

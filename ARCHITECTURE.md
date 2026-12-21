@@ -12,9 +12,9 @@ This is a build specification, not a claim that code already exists. RFC-style M
 
 Webhook Craft converts WordPress events and related data into integration-ready outbound HTTP requests. A user configures an event, optional conditions, a typed payload, transformations and an HTTP destination. The engine captures the event, resolves data, evaluates rules, compiles a request, persists a durable delivery record, and dispatches it asynchronously. It exposes previews, delivery history, retries and developer extension contracts.
 
-### 1.1 Initial customer and use case
+### 1.1 Reference use case
 
-The Marwadi Store uses WooCommerce, Pabbly Connect and Pabbly Chatflow. On an order event, prepare a payload containing customer name, normalized phone, order number, currency/total, payment method and formatted line items. Send it to a user-provided Pabbly Connect webhook; alternatively, configure a direct Chatflow API request using the actual provider specification and credentials. The direct request is generic HTTP, not a built-in Chatflow integration in MVP. Never assume an example endpoint or template shape is a valid provider contract.
+A WooCommerce store that notifies customers through an automation platform such as Pabbly Connect or Pabbly Chatflow. On an order event, prepare a payload containing customer name, normalized phone, order number, currency/total, payment method and formatted line items. Send it to a user-provided Pabbly Connect webhook; alternatively, configure a direct Chatflow API request using the actual provider specification and credentials. The direct request is generic HTTP, not a built-in Chatflow integration in MVP. Never assume an example endpoint or template shape is a valid provider contract. This use case is validated with synthetic fixtures only; no live-site pilot is planned (decision D65).
 
 ### 1.2 Product boundaries
 
@@ -30,14 +30,14 @@ The Marwadi Store uses WooCommerce, Pabbly Connect and Pabbly Chatflow. On an or
 
 A flow has exactly one trigger and one destination. Multiple flows can independently subscribe to the same event. There is no dependency between flows. No inbound event endpoint, no branching action workflow, no arbitrary SQL/code in settings. Pure data transforms perform no network or database I/O.
 
-### 1.3 Success criteria for first deployment
+### 1.3 Success criteria for the reference use case
 
 - Configure order notification without writing PHP or processing the line items externally.
 - Send valid nested JSON with correctly typed values, normalized phone, formatted amounts and item summary.
 - Checkout never waits for outbound HTTP; the order is not rejected because an integration fails.
 - Recover retryable failures; expose uncertain outcomes without pretending delivery is exactly-once.
 - Run on WordPress without WooCommerce, sending a post-published or user-registered event.
-- Measure before/after: external workflow step count, actual billable tasks, HTTP request count, delivery outcomes and checkout latency. Pabbly internal operations may not all be billable; savings must be measured, not promised.
+- Measure checkout latency and delivery outcomes. Savings in external workflow steps or billable tasks are not promised.
 
 ## 2. Stack and conventions
 
@@ -488,7 +488,7 @@ Optional WP-CLI for MVP operations once core complete: `wp webhook-craft health`
 
 All endpoints below use fictional `example.com`; never call them from automated tests. Use transport fakes and locally controlled integration test harnesses with explicit test-only policy injection (no production bypass).
 
-### A. WooCommerce → automation platform (first pilot)
+### A. WooCommerce → automation platform (reference flow)
 
 Input sample: checkout submission order 1042, `ramesh sharma`, national phone `9876543210`, currency INR, total decimal `849.00`, two Ker Sangri Pickle and one Lahsun Chutney. Configure order number, full name, normalized E.164 phone, order total/currency, map item names/quantities and formatted summary. Optionally add title case converter. Expected JSON with exact types:
 
@@ -569,8 +569,8 @@ Do not implement the full roadmap in one unreviewed coding-agent run. Each phase
 | 1. Core engine | Typed data values, AST schema, resolver, registry, template, base converters, condition evaluator, fixture compiler and unit tests | Pure PHP fixture compiles expected JSON; no WP/Woo required for unit suite |
 | 2. Durable vertical slice | Flow repository/revisions, encrypted vault, delivery/outbox schema, WordPress post trigger, queue, transport, worker, retry classifier, watchdog | Standalone post event → persisted → fake HTTP → history; concurrency/crash/security tests |
 | 3. Admin MVP | REST permissions, flow editor, payload builder, transform/condition controls, preview, enable/publish, credentials, history and replay | Nontechnical user can configure post flow without PHP; preview and test clearly separated |
-| 4. WooCommerce pilot | Hook adapters, HPOS-safe provider fields, order samples, collection map/filter, phone/date/currency converters, fixture and checkout tests | Marwadi Store payload matches expected values; classic/block checkout tests; WP-only still works |
-| 5. Hardening and deployment | Privacy, environment safety, retention, health, compatibility matrix, performance, release zip, operational docs | Security/privacy/reliability gates pass; install on staging; pilot with explicit real endpoint approval |
+| 4. WooCommerce pilot | Hook adapters, HPOS-safe provider fields, order samples, collection map/filter, phone/date/currency converters, fixture and checkout tests | The §16 A reference payload matches expected values; classic/block checkout tests; WP-only still works |
+| 5. Hardening and deployment | Privacy, environment safety, retention, health, compatibility matrix, performance, release zip, operational docs | Security/privacy/reliability gates pass; install on staging |
 | 6. Agent-ready beta | Abilities API bridge, gated MCP interoperability, schema discovery, deterministic transform, draft proposal and synthetic preview | Permissions, output redaction and no-network/no-send invariants pass; optional adapter tested |
 | 7. AI-assisted launch | Native AI Client adapter, prompt-to-draft, field transformer proposals, configuration diff and explicit approval | Fake model tests, schema validation, privacy/consent controls, works without AI; provider compatibility tested |
 | 8. Expansion | API schema import, diagnosis, reusable schemas, richer enrichment, playground, forms, templates, Pro extension hooks; runtime AI last | Separate product validation and threat model; no dependency for core beta |
@@ -582,7 +582,7 @@ Phase 6 may be developed alongside hardening after the shared application servic
 The following are explicit design choices or unresolved facts, not validated customer requirements:
 
 - Product name is frozen as Webhook Craft; public slug, trademark and domain clearance remain pending. Version floors, performance budgets, retention defaults and capability names require review. Renaming published stable IDs would require migrations.
-- First pilot needs actual Pabbly field mapping, event semantics (checkout submitted vs paid/status), order volume, provider API auth, and which tasks are truly chargeable. No access to real store or Pabbly account was used in preparing this specification.
+- No live-site pilot is planned (decision D65). Provider contracts (Pabbly field mapping, Chatflow authentication, billable tasks) are not validated; a site owner configures their own receiver, and the plugin makes no claim about any specific provider. No real store or provider account was used in preparing this specification.
 - Capture now vs later: chose synchronous bounded capture with async transport to guarantee frozen body. If business needs data populated by later hooks, use a dedicated event adapter with correct timing; do not quietly change event meaning. Advanced related-data enrichment and deferred capture warrant separate ADR.
 - Delivery semantics: no exactly-once guarantee. Default `safe_only` is deliberately conservative, especially for WhatsApp. It may produce more manual-review outcomes than aggressive retry. Choose receiver-specific idempotency when documented.
 - Vault provisioning: require explicit master key in MVP (§12); evaluate a lower-friction supported provisioning UX before commercial launch. Backup/restore must include external key. WordPress salts fallback is not enabled by default.

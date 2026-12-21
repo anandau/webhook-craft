@@ -31,7 +31,7 @@ Scaffold plugin entry point, activation and safe bootstrap; Composer autoload an
 
 ## Definition of done for MVP
 
-All acceptance gates in architecture §17 and §18 pass, standalone and optional WooCommerce paths work, real outbound delivery disabled until explicit configuration and authorization, and release zip tested in clean WordPress. Provide installation/setup/operations documentation and report limitations. The actual Marwadi Store workflow and Pabbly provider contract must be validated separately before any live traffic is enabled.
+All acceptance gates in architecture §17 and §18 pass, standalone and optional WooCommerce paths work, real outbound delivery disabled until explicit configuration and authorization, and release zip tested in clean WordPress. Provide installation/setup/operations documentation and report limitations. No live-site pilot is planned; the reference order flow (§16 A) is validated with synthetic fixtures only, and no specific provider contract is claimed.
 
 ## AI and React rules
 

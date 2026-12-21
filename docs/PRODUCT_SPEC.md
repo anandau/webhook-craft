@@ -28,15 +28,15 @@ Webhook Craft is a WordPress-native, AI-ready outbound webhook builder and data 
 ## Validation before commercial expansion
 Benchmark WP Webhooks Pro, Webhook Actions, FlowMattic and Bit Flows against identical fixtures: normalize a phone, map nested line items, create text summary, apply conditions, preview intermediate values, diagnose malformed data, retry uncertain delivery. Record version/tier, number of actions, configuration time, errors, gaps and screenshots. Do not infer feature absence from missing documentation. WP Webhooks is the incumbent identified in earlier research; install counts are not revenue/market share. No hands-on benchmark has been completed.
 
-## Pilot: The Marwadi Store
-Document actual Pabbly steps, provider request schema, authentication, event semantics, COD/prepaid behavior, expected values and billable tasks. Use sanitized fixtures first. Establish baseline external tasks, API calls, time-to-configure, preparation errors, delivery outcomes, duplicate notifications and checkout latency. Recreate the workflow in staging; test to a controlled endpoint, then explicitly approve limited production traffic. Do not promise task savings: internal Pabbly formatting may be non-billable. Direct Chatflow is optional generic HTTP if the API contract and credentials support it. No live customer data or account was inspected for this package.
+## Reference use case
+A WooCommerce store notifying customers through an automation platform (ARCHITECTURE.md §1.1, §16 A). It is validated with sanitized synthetic fixtures and browser tests on a site that never sends. No live-site pilot is planned (decision D65), and no task savings or provider contract are claimed.
 
 ## Commercial model hypothesis
 Free: usable webhook builder, core triggers and basic converters, reliable delivery, basic logs and safe retries, unlimited local execution subject to hosting/resource limits. Pro candidate: advanced collection/enrichment, profiles, more providers, templates, advanced monitoring and AI-assisted features; no final pricing or paywall decision. Do not degrade safety or existing queued work on entitlement changes. Validate willingness to pay and support cost before choosing tiers.
 
 ## Success gates
 - A WordPress-only user can create a post-published integration without coding.
-- A WooCommerce user can reproduce the pilot payload visually, including item mapping and normalized phone.
+- A WooCommerce user can reproduce the reference order payload visually, including item mapping and normalized phone.
 - Preview explains invalid references, types and missing data; no HTTP request occurs.
 - A simulated destination failure is visible and classified; retry never silently duplicates an ambiguous delivery.
 - An authorized agent can discover schemas and validate a draft with synthetic data without gaining live delivery permissions.

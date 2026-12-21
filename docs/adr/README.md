@@ -10,7 +10,7 @@ product-owner approval.
 |---|---|---|---|---|
 | [0001](0001-platform-compatibility-and-toolchain.md) | Platform compatibility and toolchain | Accepted | PHP 8.1 / WP 6.6 floors (provisional); WooCommerce 9.0 optional floor; Jest retained; no runtime mbstring | Floors confirmed before release; DataViews evaluation in Phase 3 |
 | [0002](0002-master-key-provisioning.md) | Master key provisioning | Accepted | External key (constant or environment variable), no fallback | Key rotation in Phase 2; managed-host provisioning before launch |
-| [0003](0003-event-capture.md) | Event capture timing | Accepted | Synchronous bounded capture, asynchronous durable delivery; envelope limits | Pilot trigger semantics; p95 measurement (Phase 4) |
+| [0003](0003-event-capture.md) | Event capture timing | Accepted | Synchronous bounded capture, asynchronous durable delivery; envelope limits | p95 measurement (Phase 4) |
 | [0004](0004-outbox-and-retry-semantics.md) | Outbox and retry semantics | Accepted | Conservative retry (`safe_only` default, no exactly-once) | Pause behaviour, retention, Action Scheduler bundling (Phase 2) |
 | [0005](0005-ai-and-agent-exposure.md) | AI and agent exposure | Accepted | Optional, permission-controlled, off by default | Ability metadata (Phase 6); disclosures (Phase 7) |
 | [0006](0006-release-packaging.md) | Release packaging | Accepted | Clean-checkout zip build; no dev files shipped | Release-branch question, LICENSE and readme.txt (Phase 5) |

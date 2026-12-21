@@ -49,7 +49,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - Preview fixes the tests found: a warning shows its message next to its code; a sample left out by the trigger options no longer also says it failed the conditions; the payload and body boxes can be scrolled from the keyboard (axe `scrollable-region-focusable`).
 - The pilot in the editor (§17.3 item 2): the browser test builds the nested §16 A payload with lists built from each item, a join and a converter chain. The preview equals the fixture and writes no delivery. The status trigger's "From statuses" and "To statuses" selectors are edited, saved and decide whether the sample matches. Each screen passes the axe scan (D49).
 - The options form shows a list option's description under its field.
-- `docs/PILOT_OPEN_QUESTIONS.md` lists the pilot's open provider-contract questions: the Pabbly field mapping, the event to send on, and how Chatflow authenticates. No provider behaviour is assumed.
+- No provider behaviour is assumed. The open provider-contract questions document written in 4C was removed on 2026-12-21: no live-site pilot is planned (decision D65).
 
 ## Phase 4, checkpoint 4B: what exists
 
@@ -344,7 +344,7 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 1. Local PHP tooling is optional: contributors without PHP 8.1+, Composer and Docker rely on CI for the PHP and activation checks.
 2. The draft (incomplete definition) check is a separate, looser validator in Phase 3. The schema covers publishable definitions only.
-3. Carried over from `docs/DECISIONS.md`: slug and trademark clearance; pilot trigger semantics and the Pabbly contract; DataViews compatibility on the WordPress 6.6 floor (to verify in Phase 3); hosting checks for the queue and crypto.
+3. Carried over from `docs/DECISIONS.md`: slug and trademark clearance; DataViews compatibility on the WordPress 6.6 floor (to verify in Phase 3); hosting checks for the queue and crypto.
 4. Missing before any release: the GPL `LICENSE` text and `readme.txt` (Phase 5).
 
 ## Next phase
