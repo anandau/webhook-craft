@@ -23,9 +23,10 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
  *   sends. So a site paused for two weeks does not send week-old notifications on resume.
  * - The purge continues where the last pass stopped (`CURSOR_OPTION`), so families kept
  *   because of a recent replay do not hold back the ones after them.
- * - Each pass records its time, how many deliveries it purged, the running count of
- *   cancelled waiting deliveries, and the families too large to purge automatically found
- *   in the last whole cycle, for health. Only counts are kept, never IDs or content.
+ * - Each pass records its time, how many deliveries it purged, and the families too large to
+ *   purge automatically found in the last whole cycle, for health. Only counts are kept,
+ *   never IDs or content. Expired waiting deliveries are counted from the outbox itself
+ *   (`DeliveryRetention::expired()`), since the claim cancels them too.
  */
 final class RetentionJob {
 
@@ -82,11 +83,9 @@ final class RetentionJob {
 		update_option(
 			self::HEALTH_OPTION,
 			array(
-				'last_run_at'     => $now,
-				'last_purged'     => $purged,
-				'waiting_expired' => $health['waiting_expired'] + $expired,
-				'last_expired_at' => $expired > 0 ? $now : $health['last_expired_at'],
-				'too_large'       => $pass['wrapped'] ? $found : $health['too_large'],
+				'last_run_at' => $now,
+				'last_purged' => $purged,
+				'too_large'   => $pass['wrapped'] ? $found : $health['too_large'],
 			),
 			false
 		);
@@ -100,18 +99,16 @@ final class RetentionJob {
 	/**
 	 * What the last passes did.
 	 *
-	 * @return array{last_run_at: string|null, last_purged: int, waiting_expired: int, last_expired_at: string|null, too_large: int}
+	 * @return array{last_run_at: string|null, last_purged: int, too_large: int}
 	 */
 	public static function health(): array {
 		$stored = get_option( self::HEALTH_OPTION, array() );
 		$stored = is_array( $stored ) ? $stored : array();
 
 		return array(
-			'last_run_at'     => isset( $stored['last_run_at'] ) && is_string( $stored['last_run_at'] ) ? $stored['last_run_at'] : null,
-			'last_purged'     => isset( $stored['last_purged'] ) && is_int( $stored['last_purged'] ) ? $stored['last_purged'] : 0,
-			'waiting_expired' => isset( $stored['waiting_expired'] ) && is_int( $stored['waiting_expired'] ) ? $stored['waiting_expired'] : 0,
-			'last_expired_at' => isset( $stored['last_expired_at'] ) && is_string( $stored['last_expired_at'] ) ? $stored['last_expired_at'] : null,
-			'too_large'       => isset( $stored['too_large'] ) && is_int( $stored['too_large'] ) ? $stored['too_large'] : 0,
+			'last_run_at' => isset( $stored['last_run_at'] ) && is_string( $stored['last_run_at'] ) ? $stored['last_run_at'] : null,
+			'last_purged' => isset( $stored['last_purged'] ) && is_int( $stored['last_purged'] ) ? $stored['last_purged'] : 0,
+			'too_large'   => isset( $stored['too_large'] ) && is_int( $stored['too_large'] ) ? $stored['too_large'] : 0,
 		);
 	}
 

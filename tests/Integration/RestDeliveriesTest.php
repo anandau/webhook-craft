@@ -711,6 +711,59 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		self::assertNotNull( self::value( Schema::DELIVERIES, 'id', $first->id ) );
 	}
 
+	public function test_a_replay_whose_connection_is_replaced_writes_nothing(): void {
+		foreach ( array( self::LOCK, self::COUNT, self::INSERT ) as $pattern ) {
+			$parent = self::live( self::flow( true ), DeliveryRecord::FAILED );
+
+			// wpdb reconnects and repeats the statement on a new session, without the lock.
+			$connection                     = $this->connection();
+			$connection->before[ $pattern ] = array( $connection, 'reconnect' );
+			self::$services                 = Plugin::rest_services( self::$test_vault, $connection );
+
+			$response = self::call(
+				'POST',
+				'/deliveries/' . $parent->id . '/replay',
+				array(
+					'confirm'          => true,
+					'expected_replays' => 0,
+				)
+			);
+
+			self::assertSame( array(), $connection->before, $pattern . ': the connection was replaced.' );
+			self::assertSame( 'webhook_craft_database_error', self::failure( $response )[1], $pattern );
+			self::assertSame( 0, self::replays_of( $parent->id ), $pattern . ': nothing is written.' );
+		}
+	}
+
+	public function test_a_purge_after_a_lost_connection_leaves_no_replay(): void {
+		list( $parent, $first ) = $this->old_family( 40 );
+
+		// The view saw one replay. Its connection is replaced just before the insert, which
+		// releases the lock, and the purge removes the whole family in that moment.
+		$connection = $this->connection();
+		$purged     = null;
+
+		$connection->before[ self::INSERT ] = static function () use ( $connection, &$purged ): void {
+			$connection->reconnect();
+			$purged = self::purge();
+		};
+		self::$services                     = Plugin::rest_services( self::$test_vault, $connection );
+
+		$response = self::call(
+			'POST',
+			'/deliveries/' . $parent->id . '/replay',
+			array(
+				'confirm'          => true,
+				'expected_replays' => 1,
+			)
+		);
+
+		self::assertSame( 2, $purged, 'The purge ran while the replay had lost its lock.' );
+		self::assertSame( 'webhook_craft_database_error', self::failure( $response )[1] );
+		self::assertNull( self::value( Schema::DELIVERIES, 'id', $first->id ) );
+		self::assertSame( '0', (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE event_uuid = %s', self::wpdb()->prefix . Schema::DELIVERIES, $parent->event_uuid ) ), 'No orphan replay is written or queued.' );
+	}
+
 	public function test_a_committed_send_is_not_reported_as_failed(): void {
 		$flow_id = self::flow( true );
 		$parent  = self::live( $flow_id, DeliveryRecord::FAILED );

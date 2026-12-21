@@ -232,7 +232,8 @@ export interface Health {
 		days: number;
 		lastRunAt: string | null;
 		lastPurged: number;
-		waitingExpired: number;
+		/** Cancelled after waiting 7 days, still kept (the retention period); null when unknown. */
+		waitingExpired: number | null;
 		lastExpiredAt: string | null;
 		/** Families kept because they are too large to purge automatically. */
 		tooLarge: number;
@@ -281,7 +282,7 @@ export function parseHealth( raw: unknown ): Health {
 			days: int( retention.days, RETENTION_DAYS.default ),
 			lastRunAt: nstr( retention.last_run_at ),
 			lastPurged: int( retention.last_purged ),
-			waitingExpired: int( retention.waiting_expired ),
+			waitingExpired: nint( retention.waiting_expired ),
 			lastExpiredAt: nstr( retention.last_expired_at ),
 			tooLarge: int( retention.too_large ),
 		},

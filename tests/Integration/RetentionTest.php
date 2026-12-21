@@ -218,11 +218,9 @@ final class RetentionTest extends IntegrationTestCase {
 		self::assertFalse( self::kept( $finished->id ) );
 		self::assertSame(
 			array(
-				'last_run_at'     => '2026-12-16T06:00:00Z',
-				'last_purged'     => 1,
-				'waiting_expired' => 0,
-				'last_expired_at' => null,
-				'too_large'       => 0,
+				'last_run_at' => '2026-12-16T06:00:00Z',
+				'last_purged' => 1,
+				'too_large'   => 0,
 			),
 			RetentionJob::health()
 		);
@@ -415,8 +413,14 @@ final class RetentionTest extends IntegrationTestCase {
 		self::assertSame( DeliveryRecord::SENDING, $this->outbox()->find( $sending->id )?->status, 'Work being sent is never touched.' );
 		self::assertSame( 0, self::rows( Schema::ATTEMPTS ) );
 
-		self::assertSame( 2, RetentionJob::health()['waiting_expired'] );
-		self::assertSame( '2026-12-16T06:00:00Z', RetentionJob::health()['last_expired_at'] );
+		self::assertSame(
+			array(
+				'count'   => 2,
+				'last_at' => self::NOW,
+			),
+			self::retention()->expired(),
+			'Health counts them from the outbox.'
+		);
 	}
 
 	public function test_the_settings_are_checked_and_kept(): void {

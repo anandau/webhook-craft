@@ -20,6 +20,7 @@ use WPVibes\WebhookCraft\Application\Execution\SendGateInterface;
 use WPVibes\WebhookCraft\Application\Execution\TransportResult;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
+use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
 use WPVibes\WebhookCraft\Bootstrap\BuiltinCatalog;
 use WPVibes\WebhookCraft\Bootstrap\TriggerSet;
 use WPVibes\WebhookCraft\Bootstrap\Lifecycle;
@@ -41,6 +42,7 @@ use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 use WPVibes\WebhookCraft\Infrastructure\System\ResumeHold;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
 use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
+use WPVibes\WebhookCraft\Rest\HealthController;
 use WPVibes\WebhookCraft\Tests\Support\FakeTransport;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
@@ -498,6 +500,20 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		$after = $this->reread( $delivery->id );
 		self::assertSame( array( DeliveryRecord::CANCELLED, DeliveryRetention::WAITING_EXPIRED, 0 ), array( $after->status, $after->last_error_code, $after->attempt_count ) );
 		self::assertSame( array(), self::attempts( $delivery->id ) );
+		self::assertSame( array( 1, gmdate( 'Y-m-d\TH:i:s\Z', (int) strtotime( self::START ) + $week + 1 ) ), $this->health_expired(), 'Health reports what the worker cancelled.' );
+	}
+
+	/**
+	 * What `GET /health` reports for expired waiting deliveries: the count and the last time.
+	 *
+	 * @return array{mixed, mixed}
+	 */
+	private function health_expired(): array {
+		$data = ( new HealthController( Plugin::rest_services( $this->vault ) ) )->get()->get_data();
+		self::assertIsArray( $data );
+		self::assertIsArray( $data['retention'] );
+
+		return array( $data['retention']['waiting_expired'], $data['retention']['last_expired_at'] );
 	}
 
 	public function test_the_waiting_limit_counts_from_creation_for_a_retrying_delivery(): void {
@@ -539,6 +555,12 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		self::assertSame( array(), $transport->requests );
 		self::assertSame( '0', self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE status <> %s', $table, DeliveryRecord::CANCELLED ) ) );
 		self::assertSame( '0', self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::ATTEMPTS ) ) );
+
+		// Health counts all 251 once, whichever step cancelled them, also after another pass.
+		$expected = array( 251, gmdate( 'Y-m-d\TH:i:s\Z', (int) strtotime( self::START ) + $week + 1 ) );
+		self::assertSame( $expected, $this->health_expired() );
+		( new RetentionJob( new DeliveryRetention( self::wpdb(), self::at( $week + 120 ) ), self::at( $week + 120 ) ) )->run();
+		self::assertSame( $expected, $this->health_expired() );
 	}
 
 	public function test_a_proxy_in_the_environment_holds_deliveries_without_an_attempt(): void {

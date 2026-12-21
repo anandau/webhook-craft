@@ -562,6 +562,38 @@ export function DataControls( { client }: { client: Client } ) {
 	);
 }
 
+/**
+ * Deliveries cancelled after waiting 7 days that are still kept, in words.
+ *
+ * @param retention Retention health.
+ * @param unknown   Text for a count that could not be read.
+ */
+function expiredLabel(
+	retention: Health[ 'retention' ],
+	unknown: string
+): string {
+	if ( retention.waitingExpired === null ) {
+		return unknown;
+	}
+	if ( retention.waitingExpired === 0 ) {
+		return sprintf(
+			/* translators: %d: number of days. */
+			__( 'None in the last %d days', 'webhook-craft' ),
+			retention.days
+		);
+	}
+	return sprintf(
+		/* translators: 1: number of deliveries, 2: number of days, 3: time. */
+		__(
+			'%1$d cancelled after waiting 7 days, in the last %2$d days (last: %3$s)',
+			'webhook-craft'
+		),
+		retention.waitingExpired,
+		retention.days,
+		timeLabel( retention.lastExpiredAt )
+	);
+}
+
 function yes( value: boolean ): string {
 	return value ? __( 'Yes', 'webhook-craft' ) : __( 'No', 'webhook-craft' );
 }
@@ -752,17 +784,7 @@ export function HealthPanel( { client }: { client: Client } ) {
 					],
 					[
 						__( 'Expired waiting deliveries', 'webhook-craft' ),
-						health.retention.waitingExpired === 0
-							? __( 'None', 'webhook-craft' )
-							: sprintf(
-									/* translators: 1: number of deliveries, 2: time. */
-									__(
-										'%1$d cancelled after waiting 7 days (last: %2$s)',
-										'webhook-craft'
-									),
-									health.retention.waitingExpired,
-									timeLabel( health.retention.lastExpiredAt )
-								),
+						expiredLabel( health.retention, unknown ),
 					],
 					[
 						__( 'Kept, too large to purge', 'webhook-craft' ),

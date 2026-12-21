@@ -424,7 +424,7 @@ describe( 'data settings', () => {
 			days: 30,
 			lastRunAt: null,
 			lastPurged: 0,
-			waitingExpired: 0,
+			waitingExpired: null,
 			lastExpiredAt: null,
 			tooLarge: 0,
 		} );
@@ -485,7 +485,9 @@ describe( 'health', () => {
 		expect( text ).toContain( 'Environment typestaging' );
 		expect( text ).toContain( '30 days (last run ' );
 		expect( text ).toContain( ', 12 purged)' );
-		expect( text ).toContain( '3 cancelled after waiting 7 days' );
+		expect( text ).toContain(
+			'3 cancelled after waiting 7 days, in the last 30 days'
+		);
 		expect( text ).toContain( '2 deliveries with more than 500 replays' );
 		expect( text ).toContain(
 			'Phone formattingNot available: PHP on this server has neither the mbstring nor the iconv extension'

@@ -114,6 +114,38 @@ final class DeliveryRetention {
 	}
 
 	/**
+	 * Deliveries cancelled for waiting too long that are still kept, whichever step cancelled
+	 * them (the claim or a retention pass), and when the last one was cancelled. Each is
+	 * counted once; purged ones are no longer counted, so this covers the retention period.
+	 *
+	 * @return array{count: int, last_at: string|null}
+	 * @throws PersistenceException When the read fails.
+	 */
+	public function expired(): array {
+		$wpdb = $this->wpdb;
+		$row  = Database::read(
+			$wpdb,
+			$wpdb->get_row(
+				$wpdb->prepare(
+					'SELECT COUNT(*) AS n, MAX(terminal_at) AS last_at FROM %i WHERE status = %s AND last_error_code = %s',
+					$this->table( Schema::DELIVERIES ),
+					DeliveryRecord::CANCELLED,
+					self::WAITING_EXPIRED
+				),
+				ARRAY_A
+			)
+		);
+		if ( ! is_array( $row ) || ! is_numeric( $row['n'] ?? null ) ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
+
+		return array(
+			'count'   => (int) $row['n'],
+			'last_at' => isset( $row['last_at'] ) && is_string( $row['last_at'] ) ? $row['last_at'] : null,
+		);
+	}
+
+	/**
 	 * Purges whole replay families that finished more than `$days` days ago, continuing after
 	 * the cursor the previous pass returned.
 	 *
