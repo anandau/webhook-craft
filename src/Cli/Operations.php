@@ -11,6 +11,8 @@ namespace WPVibes\WebhookCraft\Cli;
 
 use Closure;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
+use WPVibes\WebhookCraft\Application\Execution\SchedulerInterface;
+use WPVibes\WebhookCraft\Application\Execution\SendGateInterface;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
@@ -30,7 +32,8 @@ use WPVibes\WebhookCraft\Rest\RestServices;
  * - `health`: the facts of `GET /health`: codes, counts and times, never a URL, payload,
  *   secret or personal data;
  * - `reconcile`: one watchdog pass with a chosen batch size. It schedules due deliveries
- *   only while the send gate is open, as the watchdog does every five minutes;
+ *   only while the send gate is open, as the watchdog does every five minutes, and returns
+ *   the codes of the steps that failed, which the command reports as a failure;
  * - `prune`: one retention pass, or with `dry_run` the counts it would act on, changing
  *   nothing;
  * - `pause` and `resume`: the global pause, through the same checks as the settings screen.
@@ -47,15 +50,19 @@ final class Operations {
 	/**
 	 * Constructor.
 	 *
-	 * @param Closure        $services Builds the services, or null while the schema is not current.
-	 * @param \wpdb          $wpdb     Database.
-	 * @param ClockInterface $clock    Clock.
+	 * @param Closure                 $services  Builds the services, or null while the schema is not current.
+	 * @param \wpdb                   $wpdb      Database.
+	 * @param ClockInterface          $clock     Clock.
+	 * @param SchedulerInterface|null $scheduler Scheduler; Action Scheduler when omitted.
+	 * @param SendGateInterface|null  $gate      Send gate; the site's when omitted.
 	 * @phpstan-param Closure(): ?RestServices $services
 	 */
 	public function __construct(
 		private readonly Closure $services,
 		private readonly \wpdb $wpdb,
-		private readonly ClockInterface $clock
+		private readonly ClockInterface $clock,
+		private readonly ?SchedulerInterface $scheduler = null,
+		private readonly ?SendGateInterface $gate = null
 	) {
 	}
 
@@ -65,14 +72,14 @@ final class Operations {
 	 * @return array<string, mixed>
 	 */
 	public function health(): array {
-		return ( new HealthController( ( $this->services )(), $this->clock ) )->report();
+		return ( new HealthController( ( $this->services )(), $this->clock, $this->wpdb ) )->report();
 	}
 
 	/**
 	 * One watchdog pass over at most `$limit` rows per step.
 	 *
 	 * @param int $limit Rows per step, 1–500.
-	 * @return array{expired: int, scheduled: int, send_gate: string|null}
+	 * @return array{expired: int, scheduled: int, errors: list<string>, send_gate: string|null}
 	 * @throws PersistenceException When the limit is out of range, the schema is not current or no scheduler is available.
 	 */
 	public function reconcile( int $limit ): array {
@@ -80,14 +87,15 @@ final class Operations {
 			throw new PersistenceException( 'webhook_craft_limit_invalid' );
 		}
 		$this->services();
-		if ( ! function_exists( 'as_schedule_single_action' ) ) {
+		if ( null === $this->scheduler && ! function_exists( 'as_schedule_single_action' ) ) {
 			throw new PersistenceException( 'webhook_craft_scheduler_unavailable' );
 		}
 
-		$gate = SiteSendGate::from_wordpress();
+		$site = SiteSendGate::from_wordpress();
+		$gate = $this->gate ?? $site;
 
-		return ( new Watchdog( new DeliveryQueue( $this->wpdb, $this->clock ), new ActionSchedulerQueue(), new DispatchHealth(), $gate, $limit ) )->run()
-			+ array( 'send_gate' => $gate->reason() );
+		return ( new Watchdog( new DeliveryQueue( $this->wpdb, $this->clock ), $this->scheduler ?? new ActionSchedulerQueue(), new DispatchHealth(), $gate, $limit ) )->run()
+			+ array( 'send_gate' => $gate->allows() ? null : $site->reason() );
 	}
 
 	/**

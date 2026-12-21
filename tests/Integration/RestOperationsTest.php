@@ -15,6 +15,7 @@ use WPVibes\WebhookCraft\Admin\Capabilities;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
+use WPVibes\WebhookCraft\Cli\Command;
 use WPVibes\WebhookCraft\Cli\Operations;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
@@ -32,6 +33,9 @@ use WPVibes\WebhookCraft\Rest\RestServices;
 use WPVibes\WebhookCraft\Rest\Routes;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
+use WPVibes\WebhookCraft\Tests\Support\RecordingOutput;
+use WPVibes\WebhookCraft\Tests\Support\RecordingScheduler;
+use WPVibes\WebhookCraft\Tests\Support\SwitchGate;
 
 /**
  * `webhook-craft/v1` credentials, settings and health (ARCHITECTURE.md §12–§15; ADR-0020).
@@ -704,5 +708,59 @@ final class RestOperationsTest extends IntegrationTestCase {
 				self::assertStringNotContainsString( strtolower( (string) $needle ), $text, $label . ' holds no URL, address, secret or body.' );
 			}
 		}
+	}
+
+	/**
+	 * The printed JSON of a command.
+	 *
+	 * @param RecordingOutput $output Output.
+	 * @return array<string, mixed>
+	 */
+	private static function printed( RecordingOutput $output ): array {
+		self::assertCount( 1, $output->lines );
+		$printed = json_decode( $output->lines[0], true, 512, JSON_THROW_ON_ERROR );
+		self::assertIsArray( $printed );
+
+		return $printed;
+	}
+
+	public function test_cli_reconcile_fails_visibly_when_the_queue_cannot_be_read(): void {
+		$vault      = self::$test_vault ?? self::vault();
+		$connection = $this->connection( array( '/lease_until < /', '/next_attempt_at <= /' ) );
+		$output     = new RecordingOutput();
+		$command    = new Command( new Operations( static fn (): RestServices => Plugin::rest_services( $vault ), $connection, new SystemClock(), new RecordingScheduler(), new SwitchGate( true ) ), $output );
+
+		$code = self::code_of( static fn () => $command->reconcile( array(), array( 'limit' => '10' ) ) );
+
+		$printed = self::printed( $output );
+		self::assertSame( array( 0, 0 ), array( $printed['expired'], $printed['scheduled'] ), 'The counts so far are printed.' );
+		self::assertIsArray( $printed['errors'] );
+		self::assertNotSame( array(), $printed['errors'] );
+		self::assertSame( $printed['errors'][0], $code, 'The command fails with the code of the step that failed.' );
+		self::assertMatchesRegularExpression( '/^webhook_craft_[a-z0-9_]+$/', $code );
+		self::assertSame( $code, DispatchHealth::read()['last_code'], 'Health records it, as for the scheduled watchdog.' );
+	}
+
+	public function test_cli_reconcile_reports_a_refused_schedule_with_its_partial_progress(): void {
+		self::queue( 2 );
+		$table = self::wpdb()->prefix . Schema::DELIVERIES;
+		$ids   = array_map( 'intval', self::wpdb()->get_col( (string) self::wpdb()->prepare( 'SELECT id FROM %i ORDER BY id', $table ) ) );
+		self::assertNotNull( ( new DeliveryQueue( self::wpdb(), new SystemClock() ) )->claim( $ids[0], 60 ) );
+		self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET lease_until = %s WHERE id = %d', $table, gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ), $ids[0] ) );
+		$vault = self::$test_vault ?? self::vault();
+		$cli   = static fn ( RecordingScheduler $scheduler, RecordingOutput $output ): Command => new Command( new Operations( static fn (): RestServices => Plugin::rest_services( $vault ), self::wpdb(), new SystemClock(), $scheduler, new SwitchGate( true ) ), $output );
+
+		$refused = new RecordingOutput();
+		self::assertSame( 'webhook_craft_schedule_failed', self::code_of( static fn () => $cli( new RecordingScheduler( false ), $refused )->reconcile( array(), array() ) ) );
+		$printed = self::printed( $refused );
+		self::assertSame( array( 1, 0, array( 'webhook_craft_schedule_failed' ) ), array( $printed['expired'], $printed['scheduled'], $printed['errors'] ), 'The expired lease is reported with the refusal.' );
+
+		$accepted  = new RecordingOutput();
+		$scheduler = new RecordingScheduler();
+		$cli( $scheduler, $accepted )->reconcile( array(), array() );
+		$printed = self::printed( $accepted );
+		self::assertSame( array( 0, 1, array() ), array( $printed['expired'], $printed['scheduled'], $printed['errors'] ), 'A pass without failures succeeds.' );
+		self::assertSame( $ids[1], $scheduler->deliveries[0][0] ?? null );
+		self::assertSame( 0, $this->http_calls );
 	}
 }

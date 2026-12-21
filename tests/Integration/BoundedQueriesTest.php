@@ -66,12 +66,17 @@ final class BoundedQueriesTest extends IntegrationTestCase {
 		self::assertLessThanOrEqual( 2, count( $db->sent ) );
 		self::assert_no_request( $db->sent );
 
-		// Health: counts and times in a fixed number of queries.
+		// Health: counts and times in a fixed number of aggregate queries, every one of them on
+		// the observed connection: the two queue aggregates, one count per encrypted column (five)
+		// and the retention window's count.
 		$db->sent = array();
-		$health   = ( new HealthController( Plugin::rest_services( $vault, $db ), $clock ) )->report();
+		$health   = ( new HealthController( Plugin::rest_services( $vault, $db ), $clock, $db ) )->report();
 		self::assertSame( self::DUE, $health['queue']['waiting'] );
-		self::assertLessThanOrEqual( 7, count( $db->sent ), 'Waiting, oldest, and one count for each of the five encrypted columns.' );
-		foreach ( self::queries( $db ) as $query ) {
+		self::assertSame( 0, $health['retention']['waiting_expired'] );
+		$queries = self::queries( $db );
+		self::assertCount( 8, $queries );
+		self::assertCount( 1, array_filter( $queries, static fn ( string $query ): bool => str_contains( $query, 'last_error_code = ' ) ), 'The retention count is observed too.' );
+		foreach ( $queries as $query ) {
 			self::assertMatchesRegularExpression( '/^SELECT (COUNT|MIN|MAX)\(/i', $query, 'Health only aggregates.' );
 		}
 	}

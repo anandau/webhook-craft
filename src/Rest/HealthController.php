@@ -38,10 +38,13 @@ final class HealthController {
 	 *
 	 * @param RestServices|null   $services Services; null while the schema is not current.
 	 * @param ClockInterface|null $clock    Clock for time windows; the system clock by default.
+	 * @param \wpdb|null          $database Connection for the reads made here; the site's by
+	 *                                      default. Give the services' own, so every read is on one.
 	 */
 	public function __construct(
 		private readonly ?RestServices $services,
-		private readonly ?ClockInterface $clock = null
+		private readonly ?ClockInterface $clock = null,
+		private readonly ?\wpdb $database = null
 	) {
 	}
 
@@ -62,6 +65,8 @@ final class HealthController {
 	public function diagnostics( string $version ): WP_REST_Response {
 		global $wpdb;
 
+		$db = $this->database ?? $wpdb;
+
 		$clock    = $this->clock ?? new SystemClock();
 		$response = new WP_REST_Response(
 			array(
@@ -71,7 +76,7 @@ final class HealthController {
 					'plugin'      => $version,
 					'wordpress'   => (string) get_bloginfo( 'version' ),
 					'php'         => PHP_VERSION,
-					'database'    => self::attempt( static fn (): string => (string) $wpdb->db_server_info() ),
+					'database'    => self::attempt( static fn (): string => (string) $db->db_server_info() ),
 					'multisite'   => is_multisite(),
 					'locale'      => get_locale(),
 					'environment' => wp_get_environment_type(),
@@ -92,10 +97,12 @@ final class HealthController {
 	public function report(): array {
 		global $wpdb;
 
+		$db = $this->database ?? $wpdb;
+
 		$services = $this->services;
-		$schema   = self::attempt( static fn (): string => ( new Migrator( $wpdb ) )->status() );
+		$schema   = self::attempt( static fn (): string => ( new Migrator( $db ) )->status() );
 		$clock    = $this->clock ?? new SystemClock();
-		$expired  = null === $services ? null : self::attempt( static fn (): array => ( new DeliveryRetention( $wpdb, $clock ) )->expired( DataSettings::retention_days() ) );
+		$expired  = null === $services ? null : self::attempt( static fn (): array => ( new DeliveryRetention( $db, $clock ) )->expired( DataSettings::retention_days() ) );
 
 		return array(
 			'schema'       => $schema,

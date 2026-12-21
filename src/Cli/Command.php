@@ -22,9 +22,10 @@ final class Command {
 	/**
 	 * Constructor.
 	 *
-	 * @param Operations $operations What the commands do.
+	 * @param Operations      $operations What the commands do.
+	 * @param OutputInterface $output     Where they write.
 	 */
-	public function __construct( private readonly Operations $operations ) {
+	public function __construct( private readonly Operations $operations, private readonly OutputInterface $output ) {
 	}
 
 	/**
@@ -34,7 +35,7 @@ final class Command {
 	 */
 	public static function register( Operations $operations ): void {
 		if ( defined( 'WP_CLI' ) && true === constant( 'WP_CLI' ) && class_exists( WP_CLI::class ) ) {
-			WP_CLI::add_command( 'webhook-craft', new self( $operations ) );
+			WP_CLI::add_command( 'webhook-craft', new self( $operations, new WpCliOutput() ) );
 		}
 	}
 
@@ -56,7 +57,8 @@ final class Command {
 
 	/**
 	 * Repairs the queue once: deliveries stuck in sending become unknown (never resent), and
-	 * due deliveries are scheduled again while sending is allowed.
+	 * due deliveries are scheduled again while sending is allowed. When a step fails, the
+	 * counts so far are printed and the command fails with the step's code.
 	 *
 	 * ## OPTIONS
 	 *
@@ -77,7 +79,7 @@ final class Command {
 		unset( $args );
 		$limit = $assoc_args['limit'] ?? '100';
 		if ( ! is_string( $limit ) || 1 !== preg_match( '/^[1-9][0-9]{0,2}\z/', $limit ) ) {
-			WP_CLI::error( 'webhook_craft_limit_invalid' );
+			$this->output->error( 'webhook_craft_limit_invalid' );
 		}
 		$this->run( fn (): array => $this->operations->reconcile( (int) $limit ) );
 	}
@@ -105,7 +107,7 @@ final class Command {
 		unset( $args );
 		$dry_run = true === ( $assoc_args['dry-run'] ?? false );
 		if ( ! $dry_run ) {
-			WP_CLI::confirm( 'Delete finished deliveries older than the retention period, and cancel deliveries waiting longer than 7 days?', $assoc_args );
+			$this->output->confirm( 'Delete finished deliveries older than the retention period, and cancel deliveries waiting longer than 7 days?', $assoc_args );
 		}
 		$this->run( fn (): array => $this->operations->prune( $dry_run ) );
 	}
@@ -164,20 +166,25 @@ final class Command {
 	}
 
 	/**
-	 * Prints an operation's result as JSON, or its stable error code.
+	 * Prints an operation's result as JSON. A failure ends the command with its stable code and
+	 * a nonzero exit status; a result that lists errors is printed first, for its counts.
 	 *
 	 * @param callable $operation The operation.
 	 * @phpstan-param callable(): array<string, mixed> $operation
 	 */
 	private function run( callable $operation ): void {
-		// WP_CLI::error() ends the command, so a result is printed only on success.
 		try {
 			$result = $operation();
 		} catch ( Throwable $e ) {
 			$message = $e->getMessage();
-			WP_CLI::error( 1 === preg_match( '/^webhook_craft_[a-z0-9_]+\z/', $message ) ? $message : 'webhook_craft_command_failed' );
+			$this->output->error( 1 === preg_match( '/^webhook_craft_[a-z0-9_]+\z/', $message ) ? $message : 'webhook_craft_command_failed' );
 		}
 
-		WP_CLI::line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+		$this->output->line( (string) wp_json_encode( $result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+
+		$errors = $result['errors'] ?? array();
+		if ( is_array( $errors ) && isset( $errors[0] ) && is_string( $errors[0] ) ) {
+			$this->output->error( $errors[0] );
+		}
 	}
 }

@@ -673,6 +673,7 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 			array(
 				'expired'   => 0,
 				'scheduled' => 1,
+				'errors'    => array(),
 			),
 			( new Watchdog( self::queue( 10 ), $this->scheduler, $health ) )->run()
 		);
@@ -683,6 +684,7 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 			array(
 				'expired'   => 1,
 				'scheduled' => 0,
+				'errors'    => array(),
 			),
 			( new Watchdog( self::queue( 1000 ), $this->scheduler, $health ) )->run()
 		);

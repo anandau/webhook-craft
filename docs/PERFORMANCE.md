@@ -59,7 +59,7 @@ The same test and runner as checkpoint 4B, on run 50847762590 at `e11a02c` (PR #
 | Delivery history, any page (offset paging) | 50 per page | 2 (page and total) | Never |
 | Flows list activity | grouped counts per flow | 2 | Never |
 | Watchdog / `wp webhook-craft reconcile` | 50 per pass (`--limit` 1–500) | 2 | Never |
-| Health, diagnostics, `wp webhook-craft health` | aggregates only | at most 7 (`COUNT`, `MIN`) | Never |
+| Health, diagnostics, `wp webhook-craft health` | aggregates only | 8 (`COUNT`, `MIN`, `MAX`): 2 for the queue, 5 for re-encryption, 1 for retention | Never |
 | Retention pass / `wp webhook-craft prune` | 200 deliveries per pass, families whole | bounded by the batch | Never |
 
 ## DataViews loading (checkpoint 5C, ADR-0022)
