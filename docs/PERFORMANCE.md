@@ -34,6 +34,20 @@ Nothing is sent: HTTP is refused in the suite.
 - **Ten flows on a 100-line order:** this profile has no target. Time grows with flows times lines, at about 10 to 19 ms per flow. A store with many flows on very large orders should expect that cost in the request that changes the order.
 - **Variance:** these are single CI runs on shared runners, so expect variance between runs. The numbers are a baseline for later checkpoints, not a benchmark of a production host.
 
+## Capture overhead, measured again (checkpoint 5C)
+
+The same test and runner as checkpoint 4B, on run 50847762590 at `e11a02c` (PR #41), 21 December 2026, MariaDB 12.3.4, x86_64.
+
+| WooCommerce | WordPress | PHP | Order storage | 1 flow, 10 lines (60 runs): median / p95 / max | 10 flows, 100 lines (20 runs): median / p95 / max |
+|---|---|---|---|---|---|
+| 9.0.0 | 6.6.2 | 8.1.34 | HPOS | 9.67 / 10.10 / 10.23 ms | 118.64 / 121.09 / 121.33 ms |
+| 9.0.0 | 6.6.2 | 8.1.34 | Posts | 11.40 / 12.63 / 26.47 ms | 144.66 / 159.82 / 159.96 ms |
+| 11.4.1 | 7.2 | 8.3.38 | HPOS | 5.43 / 5.83 / 11.19 ms | 72.15 / 86.33 / 87.25 ms |
+| 11.4.1 | 7.2 | 8.3.38 | Posts | 6.67 / 7.57 / 9.27 ms | 84.73 / 87.92 / 87.95 ms |
+
+- **One flow:** the target (p95 under 100 ms) is met in every cell, with p95 between 6 and 13 ms.
+- **Ten flows on a 100-line order:** between 7 and 16 ms per flow, within the range of the 4B baseline. The 5A and 5B work (retention, the data-subject hash and its encryption) did not add a measurable cost. Single runs on shared runners vary.
+
 ## Bounded queries (checkpoint 5C, §17.4)
 
 **What is checked:** that the screens and background jobs read a bounded number of rows, in a bounded number of queries, whatever the size of the outbox. Query counts and row limits are asserted; timings are not.
