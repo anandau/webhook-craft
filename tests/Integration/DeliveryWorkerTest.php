@@ -505,8 +505,10 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 
 	/**
 	 * What `GET /health` reports for expired waiting deliveries: the count and the last time.
+	 * Read from the database on each call.
 	 *
 	 * @return array{mixed, mixed}
+	 * @phpstan-impure
 	 */
 	private function health_expired(): array {
 		$data = ( new HealthController( Plugin::rest_services( $this->vault ) ) )->get()->get_data();
