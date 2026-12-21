@@ -1,7 +1,6 @@
 /**
  * WordPress dependencies
  */
-import { Button } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 import type { ReactNode } from 'react';
 import { __ } from '@wordpress/i18n';
@@ -9,6 +8,7 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import { FocusableButton } from './FocusableButton';
 import { useDrafts } from '../editor/drafts';
 import type { JsonValue } from '../json/strict';
 import { JsonTextField } from './JsonTextField';
@@ -58,23 +58,21 @@ export function BuilderOrJson( {
 		<div className="webhook-craft-builder">
 			<div className="webhook-craft-builder-switch">
 				{ showJson ? (
-					<Button
+					<FocusableButton
 						variant="secondary"
 						disabled={ jsonInvalid }
-						accessibleWhenDisabled
 						onClick={ () => setJson( false ) }
 					>
 						{ __( 'Use the visual builder', 'webhook-craft' ) }
-					</Button>
+					</FocusableButton>
 				) : (
-					<Button
+					<FocusableButton
 						variant="secondary"
 						disabled={ builderInvalid }
-						accessibleWhenDisabled
 						onClick={ () => setJson( true ) }
 					>
 						{ __( 'Edit as JSON', 'webhook-craft' ) }
-					</Button>
+					</FocusableButton>
 				) }
 				{ showJson && jsonInvalid && (
 					<span className="webhook-craft-hint">

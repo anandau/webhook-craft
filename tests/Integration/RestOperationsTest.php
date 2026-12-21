@@ -12,8 +12,12 @@ namespace WPVibes\WebhookCraft\Tests\Integration;
 use WP_REST_Request;
 use WP_REST_Response;
 use WPVibes\WebhookCraft\Admin\Capabilities;
+use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
+use WPVibes\WebhookCraft\Cli\Command;
+use WPVibes\WebhookCraft\Cli\Operations;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliverySource;
@@ -24,10 +28,14 @@ use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 use WPVibes\WebhookCraft\Infrastructure\System\GlobalPause;
 use WPVibes\WebhookCraft\Infrastructure\System\ResumeHold;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteOrigin;
+use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
 use WPVibes\WebhookCraft\Rest\RestServices;
 use WPVibes\WebhookCraft\Rest\Routes;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
+use WPVibes\WebhookCraft\Tests\Support\RecordingOutput;
+use WPVibes\WebhookCraft\Tests\Support\RecordingScheduler;
+use WPVibes\WebhookCraft\Tests\Support\SwitchGate;
 
 /**
  * `webhook-craft/v1` credentials, settings and health (ARCHITECTURE.md §12–§15; ADR-0020).
@@ -243,6 +251,7 @@ final class RestOperationsTest extends IntegrationTestCase {
 			array( 'GET', '/settings', array(), Capabilities::MANAGE_SETTINGS ),
 			array( 'PATCH', '/settings', array( 'paused' => true ), Capabilities::MANAGE_SETTINGS ),
 			array( 'GET', '/health', array(), Capabilities::MANAGE_SETTINGS ),
+			array( 'GET', '/diagnostics', array(), Capabilities::MANAGE_SETTINGS ),
 		);
 
 		// A flow manager has every capability but the one each route needs.
@@ -565,5 +574,193 @@ final class RestOperationsTest extends IntegrationTestCase {
 		self::assertSame( 200, $response->get_status() );
 		self::assertSame( array( 'webhook_craft_schema_not_current', null ), array( self::data( $response )['send_gate'], self::data( $response )['queue']['waiting'] ) );
 		self::assertNotSame( Migrator::CURRENT, self::data( $response )['schema'] );
+	}
+
+	/**
+	 * The WP-CLI operations on the site's services.
+	 */
+	private static function operations(): Operations {
+		$vault = self::$test_vault ?? self::vault();
+
+		return new Operations( static fn (): RestServices => Plugin::rest_services( $vault ), self::wpdb(), new SystemClock() );
+	}
+
+	public function test_the_cli_pauses_and_resumes_with_the_checks_of_the_settings_screen(): void {
+		self::queue( 2 );
+		$cli = self::operations();
+
+		$paused = $cli->pause();
+		self::assertSame( array( true, 'webhook_craft_paused', 2 ), array( $paused['paused'], $paused['send_gate'], $paused['waiting'] ) );
+		self::assertSame( array( 'paused', 'resume_required', 'origin_matches', 'send_gate', 'waiting' ), array_keys( $paused ), 'The site\'s addresses are never printed.' );
+		self::assertSame( 2, self::count_status( DeliveryRecord::QUEUED ), 'Pausing cancels nothing.' );
+
+		self::assertSame( 'webhook_craft_confirmation_required', self::code_of( static fn () => $cli->resume( false, 'send', false ) ) );
+		self::assertSame( 'webhook_craft_waiting_choice_required', self::code_of( static fn () => $cli->resume( true, null, false ) ) );
+		self::assertSame( 'webhook_craft_waiting_choice_invalid', self::code_of( static fn () => $cli->resume( true, 'later', false ) ) );
+		self::assertTrue( GlobalPause::is_paused(), 'A refused resume changes nothing.' );
+
+		self::assertTrue( ResumeHold::place() );
+		$resumed = $cli->resume( true, 'cancel', false );
+		self::assertSame( array( false, false, 0 ), array( $resumed['paused'], $resumed['resume_required'], $resumed['waiting'] ), 'Resuming lifts the pause and acknowledges the hold.' );
+		self::assertSame( 2, self::count_status( DeliveryRecord::CANCELLED ) );
+	}
+
+	public function test_cli_prune_dry_run_changes_nothing_and_a_pass_stays_in_its_batch(): void {
+		self::queue( 3 );
+		$table = self::wpdb()->prefix . Schema::DELIVERIES;
+		$old   = gmdate( 'Y-m-d H:i:s', time() - 60 * DAY_IN_SECONDS );
+		$ids   = array_map( 'intval', self::wpdb()->get_col( (string) self::wpdb()->prepare( 'SELECT id FROM %i ORDER BY id', $table ) ) );
+		self::wpdb()->update( $table, array( 'created_at' => $old ), array( 'id' => $ids[0] ) );
+		foreach ( array_slice( $ids, 1 ) as $id ) {
+			self::wpdb()->update(
+				$table,
+				array(
+					'status'      => DeliveryRecord::DELIVERED,
+					'created_at'  => $old,
+					'terminal_at' => $old,
+				),
+				array( 'id' => $id )
+			);
+		}
+		$before = self::wpdb()->get_results( (string) self::wpdb()->prepare( 'SELECT * FROM %i ORDER BY id', $table ), ARRAY_A );
+
+		$preview = self::operations()->prune( true );
+		self::assertSame(
+			array(
+				'waiting_to_expire' => 1,
+				'purgeable'         => 2,
+				'days'              => DataSettings::DEFAULT_RETENTION_DAYS,
+			),
+			$preview
+		);
+		self::assertSame( $before, self::wpdb()->get_results( (string) self::wpdb()->prepare( 'SELECT * FROM %i ORDER BY id', $table ), ARRAY_A ), 'A dry run changes nothing.' );
+
+		$pruned = self::operations()->prune( false );
+		self::assertSame( array( 1, 2 ), array( $pruned['waiting_expired'], $pruned['purged'] ) );
+		self::assertSame( 1, self::count_status( DeliveryRecord::CANCELLED ) );
+		self::assertSame( 1, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', $table ) ) );
+	}
+
+	public function test_cli_reconcile_is_bounded_by_its_limit_and_never_resends(): void {
+		self::queue( 3 );
+		$table = self::wpdb()->prefix . Schema::DELIVERIES;
+		// Three sends claimed by a worker that then died: their leases ran out an hour ago.
+		$queue = new DeliveryQueue( self::wpdb(), new SystemClock() );
+		foreach ( self::wpdb()->get_col( (string) self::wpdb()->prepare( 'SELECT id FROM %i', $table ) ) as $id ) {
+			self::assertNotNull( $queue->claim( (int) $id, 60 ) );
+		}
+		self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET lease_until = %s', $table, gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) ) );
+		$cli = self::operations();
+
+		foreach ( array( 0, 501 ) as $limit ) {
+			self::assertSame( 'webhook_craft_limit_invalid', self::code_of( static fn () => $cli->reconcile( $limit ) ) );
+		}
+
+		$pass = $cli->reconcile( 2 );
+		self::assertSame( 2, $pass['expired'], 'No more than the limit.' );
+		self::assertSame( 2, self::count_status( DeliveryRecord::UNKNOWN ), 'Stuck sends become unknown, never resent.' );
+		self::assertSame( 1, self::count_status( DeliveryRecord::SENDING ) );
+		self::assertSame( 0, $this->http_calls );
+	}
+
+	public function test_health_and_diagnostics_hold_no_url_email_secret_or_body(): void {
+		$vault    = self::$test_vault ?? self::vault();
+		$flows    = new FlowRepository( self::wpdb(), $vault, new FixedClock() );
+		$flow     = $flows->create( 'Diagnostics', 1 );
+		$revision = $flows->publish( $flow->id, 'wp.post.published', 1, '{"definition":1}', 0, 1 );
+		( new DeliveryRepository( self::wpdb(), $vault, new FixedClock() ) )->enqueue(
+			new DeliverySource( $revision, wp_generate_uuid4(), 'wp.post.published', 'post', 7, hash( 'sha256', wp_generate_uuid4() ), 'email:buyer@example.test' ),
+			'{"url":"https://receiver.example/hook?key=s3cret-query","body":"buyer@example.test"}',
+			null,
+			'safe_only',
+			5
+		);
+		self::call(
+			'POST',
+			'/credentials',
+			array(
+				'name'   => 'Receiver',
+				'type'   => 'bearer',
+				'secret' => array( 'token' => self::TOKEN ),
+			)
+		);
+		( new DispatchHealth() )->record( 'webhook_craft_schedule_failed' );
+
+		$response = self::call( 'GET', '/diagnostics' );
+		self::assertSame( 200, $response->get_status() );
+		self::assertSame( 'no-store, private', $response->get_headers()['Cache-Control'] ?? null );
+		$diagnostics = self::data( $response );
+		self::assertSame( array( 'format', 'generated_at', 'versions', 'health' ), array_keys( $diagnostics ) );
+		self::assertSame( 'webhook-craft-diagnostics-v1', $diagnostics['format'] );
+		self::assertSame( PHP_VERSION, $diagnostics['versions']['php'] );
+		self::assertSame( 1, $diagnostics['health']['queue']['waiting'] );
+		self::assertSame( 'webhook_craft_schedule_failed', $diagnostics['health']['dispatch']['last_code'] );
+
+		$cli = self::operations()->health();
+		self::assertSame( array_keys( $diagnostics['health'] ), array_keys( $cli ), 'The CLI shows the same facts.' );
+		$reports = array(
+			'diagnostics' => $diagnostics,
+			'cli health'  => $cli,
+		);
+		foreach ( $reports as $label => $report ) {
+			$text = strtolower( (string) wp_json_encode( $report ) );
+			foreach ( array( 'http', 'receiver.example', '@', 's3cret', strtolower( self::TOKEN ), 'buyer', home_url(), wp_parse_url( home_url(), PHP_URL_HOST ) ) as $needle ) {
+				self::assertStringNotContainsString( strtolower( (string) $needle ), $text, $label . ' holds no URL, address, secret or body.' );
+			}
+		}
+	}
+
+	/**
+	 * The printed JSON of a command.
+	 *
+	 * @param RecordingOutput $output Output.
+	 * @return array<string, mixed>
+	 */
+	private static function printed( RecordingOutput $output ): array {
+		self::assertCount( 1, $output->lines );
+		$printed = json_decode( $output->lines[0], true, 512, JSON_THROW_ON_ERROR );
+		self::assertIsArray( $printed );
+
+		return $printed;
+	}
+
+	public function test_cli_reconcile_fails_visibly_when_the_queue_cannot_be_read(): void {
+		$vault      = self::$test_vault ?? self::vault();
+		$connection = $this->connection( array( '/lease_until < /', '/next_attempt_at <= /' ) );
+		$output     = new RecordingOutput();
+		$command    = new Command( new Operations( static fn (): RestServices => Plugin::rest_services( $vault ), $connection, new SystemClock(), new RecordingScheduler(), new SwitchGate( true ) ), $output );
+
+		$code = self::code_of( static fn () => $command->reconcile( array(), array( 'limit' => '10' ) ) );
+
+		$printed = self::printed( $output );
+		self::assertSame( array( 0, 0 ), array( $printed['expired'], $printed['scheduled'] ), 'The counts so far are printed.' );
+		self::assertIsArray( $printed['errors'] );
+		self::assertNotSame( array(), $printed['errors'] );
+		self::assertSame( $printed['errors'][0], $code, 'The command fails with the code of the step that failed.' );
+		self::assertMatchesRegularExpression( '/^webhook_craft_[a-z0-9_]+$/', $code );
+		self::assertSame( $code, DispatchHealth::read()['last_code'], 'Health records it, as for the scheduled watchdog.' );
+	}
+
+	public function test_cli_reconcile_reports_a_refused_schedule_with_its_partial_progress(): void {
+		self::queue( 2 );
+		$table = self::wpdb()->prefix . Schema::DELIVERIES;
+		$ids   = array_map( 'intval', self::wpdb()->get_col( (string) self::wpdb()->prepare( 'SELECT id FROM %i ORDER BY id', $table ) ) );
+		self::assertNotNull( ( new DeliveryQueue( self::wpdb(), new SystemClock() ) )->claim( $ids[0], 60 ) );
+		self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET lease_until = %s WHERE id = %d', $table, gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ), $ids[0] ) );
+		$vault = self::$test_vault ?? self::vault();
+		$cli   = static fn ( RecordingScheduler $scheduler, RecordingOutput $output ): Command => new Command( new Operations( static fn (): RestServices => Plugin::rest_services( $vault ), self::wpdb(), new SystemClock(), $scheduler, new SwitchGate( true ) ), $output );
+
+		$refused = new RecordingOutput();
+		self::assertSame( 'webhook_craft_schedule_failed', self::code_of( static fn () => $cli( new RecordingScheduler( false ), $refused )->reconcile( array(), array() ) ) );
+		$printed = self::printed( $refused );
+		self::assertSame( array( 1, 0, array( 'webhook_craft_schedule_failed' ) ), array( $printed['expired'], $printed['scheduled'], $printed['errors'] ), 'The expired lease is reported with the refusal.' );
+
+		$accepted  = new RecordingOutput();
+		$scheduler = new RecordingScheduler();
+		$cli( $scheduler, $accepted )->reconcile( array(), array() );
+		$printed = self::printed( $accepted );
+		self::assertSame( array( 0, 1, array() ), array( $printed['expired'], $printed['scheduled'], $printed['errors'] ), 'A pass without failures succeeds.' );
+		self::assertSame( $ids[1], $scheduler->deliveries[0][0] ?? null );
+		self::assertSame( 0, $this->http_calls );
 	}
 }

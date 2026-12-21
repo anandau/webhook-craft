@@ -150,6 +150,31 @@ final class DeliveryRetention {
 	}
 
 	/**
+	 * What a retention pass would do, changing nothing (`wp webhook-craft prune --dry-run`):
+	 * the waiting deliveries older than the waiting limit, which it would cancel, and the
+	 * finished deliveries older than the retention period. A replay family is purged only as
+	 * a whole, so fewer may be purged than are counted here.
+	 *
+	 * @param int $days Retention period in days.
+	 * @return array{waiting_to_expire: int, purgeable: int}
+	 * @throws PersistenceException When a read fails.
+	 */
+	public function preview( int $days ): array {
+		$wpdb  = $this->wpdb;
+		$table = $this->table( Schema::DELIVERIES );
+		$wait  = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE status IN (%s, %s) AND created_at < %s', $table, DeliveryRecord::QUEUED, DeliveryRecord::RETRY_WAIT, $this->at( -self::MAX_WAITING_DAYS * DAY_IN_SECONDS ) ) ) );
+		$done  = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE terminal_at IS NOT NULL AND terminal_at < %s', $table, $this->at( -max( 1, $days ) * DAY_IN_SECONDS ) ) ) );
+		if ( ! is_numeric( $wait ) || ! is_numeric( $done ) ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
+
+		return array(
+			'waiting_to_expire' => (int) $wait,
+			'purgeable'         => (int) $done,
+		);
+	}
+
+	/**
 	 * Purges whole replay families that finished more than `$days` days ago, continuing after
 	 * the cursor the previous pass returned.
 	 *

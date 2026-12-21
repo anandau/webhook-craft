@@ -19,6 +19,8 @@ parameters:
 		# WooCommerce is optional and never loaded by the analysis; its API comes from stubs (ADR-0025).
 		- vendor/php-stubs/woocommerce-stubs/woocommerce-stubs.php
 		- vendor/php-stubs/woocommerce-stubs/woocommerce-packages-stubs.php
+		# WP-CLI is loaded only under the command line; its API comes from stubs (D75).
+		- vendor/php-stubs/wp-cli-stubs/wp-cli-stubs.php
 	ignoreErrors:
 		# Negative tests pass deliberately invalid arguments to prove runtime validation.
 		-

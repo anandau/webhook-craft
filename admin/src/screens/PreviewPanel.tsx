@@ -14,6 +14,7 @@ import { __, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import { FocusableButton } from '../components/FocusableButton';
 import type { Client } from '../api/client';
 import { sendTest } from '../api/deliveries';
 import { getFlow, listSamples, preview } from '../api/flows';
@@ -306,7 +307,7 @@ export function PreviewPanel( {
 							) }
 						</Notice>
 					) }
-					<Button
+					<FocusableButton
 						variant="secondary"
 						onClick={ openTest }
 						isBusy={ testing === 'loading' }
@@ -315,10 +316,9 @@ export function PreviewPanel( {
 							sample === undefined ||
 							testing !== null
 						}
-						accessibleWhenDisabled
 					>
 						{ __( 'Send test…', 'webhook-craft' ) }
-					</Button>
+					</FocusableButton>
 				</div>
 			) }
 			{ testing !== null &&
@@ -568,14 +568,13 @@ function TestConfirm( {
 				<Button variant="secondary" onClick={ onClose }>
 					{ __( 'Cancel', 'webhook-craft' ) }
 				</Button>
-				<Button
+				<FocusableButton
 					variant="primary"
 					onClick={ onConfirm }
 					disabled={ target.host === null }
-					accessibleWhenDisabled
 				>
 					{ __( 'Send test', 'webhook-craft' ) }
-				</Button>
+				</FocusableButton>
 			</div>
 		</Modal>
 	);

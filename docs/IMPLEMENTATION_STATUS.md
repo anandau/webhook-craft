@@ -27,14 +27,22 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 4D WordPress triggers: post updated, user registered, comment approved (D53, D64; ADR-0026 accepted; PR #36, `08e7846`)
 - [ ] Phase 5: Hardening (plan: `docs/PHASE_5_PLAN.md`; D66–D70; PR #38, `6266c83`)
   - [x] 5A Retention, uninstall and settings (D67, D71–D73; ADR-0027 accepted with corrections; PR #39, `af1c896`)
-  - [ ] 5B Privacy exporter and eraser, and delivery reveal (D68, D38)
+  - [x] 5B Privacy exporter and eraser, and delivery reveal (D68, D38, D74; ADR-0028 accepted with corrections; PR #40, `50d974e`)
   - [ ] 5C Operations and scale: WP-CLI, diagnostic export, bounded queries (D69)
   - [ ] 5D Release readiness: zip, LICENSE, readme.txt, Plugin Check (D70)
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 5, checkpoint 5B: what exists (in review)
+## Phase 5, checkpoint 5C: what exists (in review)
+
+- `wp webhook-craft` (D69): `health` (the health facts as JSON), `reconcile --limit=<1–500>` (one watchdog pass: stuck sends become unknown, due deliveries are scheduled only while sending is allowed; a failed step prints the counts so far and fails the command with its code), `prune [--dry-run] [--yes]` (one retention pass, or its counts), `pause`, and `resume --confirm [--waiting=send|cancel] [--record-origin]` with the settings screen's checks. No command prints a secret, URL or payload, or sends a request. The commands are a thin WP-CLI layer over `Cli\Operations`, which the integration tests drive; WP-CLI stubs are a development-only dependency for static analysis (D75).
+- `GET /diagnostics` and "Download diagnostics" on the Status screen: the health facts with the plugin, WordPress, PHP and database versions, as a JSON file, `no-store`. A test checks it, and the CLI health, for URLs, the site address, emails, secrets and bodies.
+- Bounded queries with 10,000 finished and 1,000 due deliveries (§17.4): history pages, flow activity, the watchdog and health, by query count and row limit (`docs/PERFORMANCE.md`).
+- `docs/PERFORMANCE.md`: the DataViews lazy-loading measurement and recommendation (keep it bundled).
+- The WordPress 6.6 `accessibleWhenDisabled` warning is gone: disabled buttons that stay focusable use `aria-disabled` through one component; a browser test watches the console on 6.6 and on the latest WordPress.
+
+## Phase 5, checkpoint 5B: what exists
 
 - Each delivery records whose personal data it holds (ADR-0028, accepted, D74: B): the order's customer or guest billing email, the user, the comment's registered or guest author, or the post's author; none for synthetic samples or records without a person. Only an HMAC under a key derived from the master key (`data_subject_ref`) and a vault-encrypted identity (`data_subject_cipher`, schema version 5) are stored; key rotation re-encrypts and re-hashes it. Replays and real-record test sends carry it too. If it cannot be read, nothing personal is kept or sent: a live event records a non-identifying preparation failure (`webhook_craft_subject_unresolved`, counted in health) and a test send is refused.
 - WordPress personal data exporter (time in the site's time zone, event, status, kind) and eraser (cancels waiting sends; clears the request, subject, source and dedupe hash on originals, replays and test sends; keeps non-identifying history). A request by email also finds the registered user with that address. Without a master key both answer with an error.
@@ -50,7 +58,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - Schema version 4: index `parent` on `parent_delivery_id`.
 - `uninstall.php`: nothing deleted by default; with the opt-in, only the plugin's tables, options, capabilities (roles and users) and its own Action Scheduler group, per site of a network.
 - Status screen "Data" card with help about purged deliveries and duplicate detection.
-- Manual purge: lower the retention period; WP-CLI `prune` follows in 5C.
+- Manual purge: lower the retention period, or run `wp webhook-craft prune` (5C).
 
 ## Phase 4, checkpoint 4D: what exists
 
@@ -371,4 +379,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phases 2, 3 and 4 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) finished on 2026-12-21 with checkpoints 4A (converter catalog), 4B (WooCommerce adapter), 4C (checkout browser tests and pilot payload) and 4D (WordPress triggers). Phase 5 (hardening, `docs/PHASE_5_PLAN.md`) is in progress: checkpoint 5A (retention, uninstall and settings) is merged and 5B (privacy and reveal) is in review; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phases 2, 3 and 4 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) finished on 2026-12-21 with checkpoints 4A (converter catalog), 4B (WooCommerce adapter), 4C (checkout browser tests and pilot payload) and 4D (WordPress triggers). Phase 5 (hardening, `docs/PHASE_5_PLAN.md`) is in progress: checkpoints 5A (retention, uninstall and settings) and 5B (privacy and reveal) are merged and 5C (operations and scale) is in review; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).

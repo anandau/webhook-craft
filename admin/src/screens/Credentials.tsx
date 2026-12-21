@@ -15,6 +15,7 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import { FocusableButton } from '../components/FocusableButton';
 import type { Client } from '../api/client';
 import {
 	CREDENTIAL_TYPES,
@@ -593,17 +594,16 @@ function CredentialForm( {
 					<Button variant="secondary" onClick={ onClose }>
 						{ __( 'Cancel', 'webhook-craft' ) }
 					</Button>
-					<Button
+					<FocusableButton
 						variant="primary"
 						type="submit"
 						isBusy={ busy }
 						disabled={ ! complete || busy }
-						accessibleWhenDisabled
 					>
 						{ credential === undefined
 							? __( 'Add credential', 'webhook-craft' )
 							: __( 'Replace secret', 'webhook-craft' ) }
-					</Button>
+					</FocusableButton>
 				</div>
 			</form>
 		</Modal>
