@@ -58,7 +58,7 @@ final class PrivacyTest extends IntegrationTestCase {
 		$this->outbox   = new DeliveryRepository( self::wpdb(), $this->vault, new FixedClock() );
 		$flows          = new FlowRepository( self::wpdb(), $this->vault, new FixedClock() );
 		$flow           = $flows->create( 'Privacy', 1 );
-		$this->revision = $flows->publish( $flow->id, 'wp.post.published', 1, '{"definition":1}', 1, 1 );
+		$this->revision = $flows->publish( $flow->id, 'wp.post.published', 1, '{"definition":1}', 0, 1 );
 	}
 
 	/**

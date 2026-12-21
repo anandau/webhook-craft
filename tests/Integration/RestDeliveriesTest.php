@@ -276,7 +276,8 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		$delivery = self::live( self::flow( true ), DeliveryRecord::DELIVERED );
 		$user     = get_current_user_id();
 
-		self::assertSame( array( 400, 'webhook_craft_confirmation_required' ), self::failure( self::call( 'POST', '/deliveries/' . $delivery->id . '/reveal' ) ) );
+		self::assertSame( array( 400, 'rest_missing_callback_param' ), self::failure( self::call( 'POST', '/deliveries/' . $delivery->id . '/reveal' ) ) );
+		self::assertSame( array( 400, 'webhook_craft_confirmation_required' ), self::failure( self::call( 'POST', '/deliveries/' . $delivery->id . '/reveal', array( 'confirm' => false ) ) ) );
 		self::assertSame( array( 404, 'webhook_craft_delivery_not_found' ), self::failure( self::call( 'POST', '/deliveries/999999/reveal', array( 'confirm' => true ) ) ) );
 		self::assertSame( 0, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::REVEALS ) ) );
 
