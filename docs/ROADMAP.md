@@ -12,7 +12,7 @@ Each phase is separately reviewed. Implement only the authorized phase; stop and
 | 5 | Operational hardening | Privacy erasure, environment safeguards, retention, health, release build, performance and staging; no production sends without approval |
 | 6 | Agent-ready core beta | Abilities discover/validate/transform/synthetic preview; optional gated draft and log tools; MCP opt-in; malicious/unauthorized access tests; manual functionality without adapter |
 | 7 | Public AI-assisted launch candidate | WP AI Client, natural language flow and chain proposals, validation/diff/approval, fake provider tests, optional controlled staging validation |
-| 8 | Expansion | Prioritized by pilot/competitive validation; API docs import, diagnosis, profiles, data enrichment, Playground, additional providers, Pro features; runtime AI last |
+| 8 | Expansion | Prioritized by competitive validation; API docs import, diagnosis, profiles, data enrichment, Playground, additional providers, Pro features; runtime AI last |
 
 ## Phase 0 checklist
 - Inspect repository; never overwrite existing work. Record actual PHP/Node/WordPress/Woo version matrix and pin dependencies. Confirm compatibility of @wordpress scripts, component dependencies and DataViews entry point. Do not introduce experimental/private APIs.
@@ -22,5 +22,5 @@ Each phase is separately reviewed. Implement only the authorized phase; stop and
 - ADRs: compatibility, master key provision, queue/retry semantics, event capture, AI exposure, package build. Document conflicts rather than silently altering the architecture.
 - Update docs/IMPLEMENTATION_STATUS.md. Run actual checks; report blocked or skipped tests accurately. No hundreds of empty files or fake features. Stop after Phase 0.
 
-## Pilot and launch decision
-Before production: confirm actual Marwadi Store triggers and expected Pabbly/Chatflow body, compare fixtures against provider docs, test staging against controlled endpoint, approve explicit live endpoint and traffic limits. Use baseline/after measurements from PRODUCT_SPEC.md. Before WordPress.org submission: clearance/slug, licensing/dependency compliance, readme, privacy disclosures including AI, documented setup/recovery, security and accessibility review, support/rollback strategy. Do not publish without explicit approval.
+## Launch decision
+No live-site pilot is planned (decision D65); the reference order flow is validated with synthetic fixtures. Before WordPress.org submission: clearance/slug, licensing/dependency compliance, readme, privacy disclosures including AI, documented setup/recovery, security and accessibility review, support/rollback strategy. Do not publish without explicit approval.

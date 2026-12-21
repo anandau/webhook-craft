@@ -21,10 +21,10 @@
 - Trigger semantics follow §6.1 exactly: submitted is not paid; `checkout-draft` is ignored; a status transition uses the hook's own old/new arguments, never a later lookup.
 - Dedupe identity: per flow, with a stable per-order identity for checkout submission and the event UUID otherwise. A permanent order+status dedupe is deliberately not used.
 
-## Open questions (pilot-dependent)
+## Open questions
 
-- The Marwadi Store's real trigger choice: submitted, processing or paid. COD and prepaid behaviour needs confirming.
-- Whether any pilot field is filled in by hooks that run after the capture hook. If so, that needs a dedicated adapter with the correct timing, not a silent switch to deferred capture.
+- Which order trigger a site should notify on (submitted, processing or paid) is the site owner's choice; the plugin offers each with exact semantics. No live-site pilot is planned (decision D65).
+- Whether any order field is filled in by hooks that run after the capture hook. If so, that needs a dedicated adapter with the correct timing, not a silent switch to deferred capture.
 - The p95 capture overhead target (< 100 ms) has not been measured yet.
 
 ## Accepted decision

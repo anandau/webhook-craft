@@ -1,28 +1,29 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-21 by Claude (checkpoint 4D merged; Phase 4 complete)_
+_Last updated: 2026-12-21 by Claude (D65: no live-site pilot; docs PR)_
 
 ## Now
 - **Milestone:** Phase 4 (issue #5, WooCommerce pilot) complete on 2026-12-21; Phase 5 (hardening) next.
-- **Active task:** none. Next: the Phase 5 plan.
+- **Active task:** docs PR removing the live-site pilot (D65), branch `docs/no-live-pilot`.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Follow-ups:** WP 6.6 components do not know the Button prop `accessibleWhenDisabled` (console warning; decide whether to keep it). Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Claude drafts the Phase 5 (hardening) plan for the product owner's review.
+- Codex reviews the D65 docs PR; the product owner merges. Then Claude drafts the Phase 5 (hardening) plan.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-21 D65: no live-site pilot (product owner). Docs no longer name a pilot store or require a live pilot; the provider-questions doc is removed. Issue #5 closed with its evidence.
 - 2026-12-21 Checkpoint 4D merged (PR #36, `08e7846`) after the round-1 Codex review approved `109821a`; CI 20/20. Phase 4 complete.
 - 2026-12-21 D64: A (ADR-0026 accepted). The round-0 Codex review of `b0072a1` found no findings (decision_required only).
 - 2026-12-20 4D handed over (round 0): `wp.post.updated`, `wp.user.registered`, `wp.comment.approved`, user and comment fields and samples, ADR-0026 proposed (D64); CI 20/20.
 - 2026-12-20 Checkpoint 4C merged (PR #35, `5dfd0c4`) after the round-2 Codex review approved `b8fe0bb`; CI 20/20.
 - 2026-12-20 PR #35 round 2: F3 fixed (the WooCommerce integration job's matrix restored as on main; round 1 had duplicated two of its cells). Round 1 was approved at `e143e72` with F3 as non-blocking.
 - 2026-12-20 PR #35 round 1: F1 (checkout browser tests in all four D55 cells: 9.0 and latest, HPOS on and off) and F2 (axe scans of the flow list, Add flow dialog and Destination tab) fixed; D63: A (checkout site config excluded from releases).
-- 2026-12-20 4C handed over (round 0): checkout browser tests (7 per cell; WooCommerce 9.0 HPOS off, latest HPOS on), the pilot payload built and previewed in the editor, status selectors, `docs/PILOT_OPEN_QUESTIONS.md`. Found and fixed: block orders on WooCommerce 9.0 queued nothing; preview warning text; keyboard scrolling of the payload.
+- 2026-12-20 4C handed over (round 0): checkout browser tests (7 per cell; WooCommerce 9.0 HPOS off, latest HPOS on), the pilot payload built and previewed in the editor, status selectors, a provider-questions doc (removed 2026-12-21, D65). Found and fixed: block orders on WooCommerce 9.0 queued nothing; preview warning text; keyboard scrolling of the payload.
 - 2026-12-20 Checkpoint 4B merged (PR #34, `c7b12fb`) after the round-1 Codex review approved `a1f1933`; CI 16/16.
 - 2026-12-20 PR #34 round 1: F1 fixed (real-order samples need permission to edit that order; denied orders are not listed and are refused for previews and test sends). D59 approved, D60: A, D61: A (ADR-0025 accepted with corrections), D62: A.
 - 2026-12-20 4B handed over (round 0): WooCommerce adapter, five order triggers, 39 order fields, real-order samples, HPOS and checkout-blocks compatibility, ADR-0025 proposed; WooCommerce suite green on 9.0 and 11.4.1 with HPOS on and off; one-flow capture p95 9–16 ms (`docs/PERFORMANCE.md`).
