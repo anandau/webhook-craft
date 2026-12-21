@@ -252,12 +252,38 @@ final class MigratorTest extends IntegrationTestCase {
 		$migrator = new Migrator( self::wpdb() );
 		self::assertSame( Migrator::PENDING, $migrator->status() );
 		self::assertSame( Migrator::MIGRATED, $migrator->migrate() );
-		self::assertSame( 3, $migrator->installed_version() );
+		self::assertSame( Schema::VERSION, $migrator->installed_version() );
 		self::assertTrue( self::table_exists( Schema::ATTEMPTS ) );
 		$unique = self::unique_indexes( Schema::ATTEMPTS );
 		sort( $unique );
 		self::assertSame( array( 'PRIMARY', 'delivery_attempt' ), $unique );
 		self::assertSame( '1', (string) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', $deliveries ) ), 'Deliveries are kept.' );
+	}
+
+	public function test_a_version_3_site_gains_the_parent_index_keeping_its_deliveries(): void {
+		self::wpdb()->query( (string) self::wpdb()->prepare( 'ALTER TABLE %i DROP INDEX parent', self::wpdb()->prefix . Schema::DELIVERIES ) );
+		update_option( Migrator::VERSION_OPTION, '3', true );
+		self::wpdb()->insert(
+			self::wpdb()->prefix . Schema::DELIVERIES,
+			array(
+				'uuid'            => wp_generate_uuid4(),
+				'event_uuid'      => wp_generate_uuid4(),
+				'trigger_id'      => 'wp.post.published',
+				'dedupe_hash'     => str_repeat( 'b', 64 ),
+				'status'          => 'delivered',
+				'idempotency_key' => str_repeat( 'c', 64 ),
+				'retry_mode'      => 'safe_only',
+				'created_at'      => '2026-12-01 00:00:00',
+				'updated_at'      => '2026-12-01 00:00:00',
+			)
+		);
+
+		$migrator = new Migrator( self::wpdb() );
+		self::assertSame( Migrator::PENDING, $migrator->status() );
+		self::assertSame( Migrator::MIGRATED, $migrator->migrate() );
+		self::assertSame( 4, $migrator->installed_version() );
+		self::assertSame( '1', (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::DELIVERIES ) ), 'The delivery was kept.' );
+		self::assertSame( 'parent_delivery_id', (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND INDEX_NAME = %s', self::wpdb()->prefix . Schema::DELIVERIES, 'parent' ) ) );
 	}
 
 	public function test_a_session_lost_while_applying_the_schema_makes_no_further_change(): void {

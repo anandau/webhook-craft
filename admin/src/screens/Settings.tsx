@@ -6,10 +6,12 @@ import {
 	Card,
 	CardBody,
 	CardHeader,
+	CheckboxControl,
 	Modal,
 	Notice,
 	RadioControl,
 	Spinner,
+	TextControl,
 } from '@wordpress/components';
 import { useCallback, useEffect, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
@@ -19,7 +21,12 @@ import { __, _n, sprintf } from '@wordpress/i18n';
  */
 import type { Client } from '../api/client';
 import { ApiError } from '../api/client';
-import { getHealth, getSettings, updateSettings } from '../api/operations';
+import {
+	RETENTION_DAYS,
+	getHealth,
+	getSettings,
+	updateSettings,
+} from '../api/operations';
 import type { Health, Settings, SettingsChange } from '../api/operations';
 import {
 	databaseSchemaLabel,
@@ -399,6 +406,162 @@ function ReleaseDialog( {
 	);
 }
 
+/**
+ * How long finished deliveries are kept, and whether uninstalling deletes the plugin's data
+ * (D67; ADR-0027). Saving changes local settings only and never sends a request.
+ *
+ * @param props        Props.
+ * @param props.client REST client.
+ */
+export function DataControls( { client }: { client: Client } ) {
+	const [ settings, setSettings ] = useState< Settings | null >( null );
+	const [ days, setDays ] = useState( '' );
+	const [ remove, setRemove ] = useState( false );
+	const [ error, setError ] = useState< string | null >( null );
+	const [ notice, setNotice ] = useState< string | null >( null );
+	const [ busy, setBusy ] = useState( false );
+
+	const show = useCallback( ( result: Settings ) => {
+		setSettings( result );
+		setDays( String( result.retentionDays ) );
+		setRemove( result.deleteDataOnUninstall );
+	}, [] );
+
+	useEffect( () => {
+		let current = true;
+		getSettings( client ).then(
+			( result ) => current && show( result ),
+			( failure ) => current && setError( failureMessage( failure ) )
+		);
+		return () => {
+			current = false;
+		};
+	}, [ client, show ] );
+
+	const parsed = /^[0-9]{1,2}$/.test( days.trim() )
+		? Number( days.trim() )
+		: null;
+	const valid =
+		parsed !== null &&
+		parsed >= RETENTION_DAYS.min &&
+		parsed <= RETENTION_DAYS.max;
+	const changed =
+		settings !== null &&
+		( parsed !== settings.retentionDays ||
+			remove !== settings.deleteDataOnUninstall );
+
+	const save = async () => {
+		if ( settings === null || ! valid || parsed === null ) {
+			return;
+		}
+		setBusy( true );
+		setError( null );
+		setNotice( null );
+		try {
+			show(
+				await updateSettings( client, {
+					retentionDays: parsed,
+					deleteDataOnUninstall: remove,
+				} )
+			);
+			setNotice( __( 'Data settings saved.', 'webhook-craft' ) );
+		} catch ( failure ) {
+			setError( failureMessage( failure ) );
+		}
+		setBusy( false );
+	};
+
+	return (
+		<Card className="webhook-craft-data">
+			<CardHeader>
+				<h2>{ __( 'Data', 'webhook-craft' ) }</h2>
+			</CardHeader>
+			<CardBody>
+				{ error !== null && (
+					<Notice status="error" onRemove={ () => setError( null ) }>
+						{ error }
+					</Notice>
+				) }
+				{ notice !== null && (
+					<Notice
+						status="success"
+						onRemove={ () => setNotice( null ) }
+					>
+						{ notice }
+					</Notice>
+				) }
+				{ settings === null && error === null && <Spinner /> }
+				{ settings !== null && (
+					<>
+						<TextControl
+							__next40pxDefaultSize
+							__nextHasNoMarginBottom
+							type="number"
+							min={ RETENTION_DAYS.min }
+							max={ RETENTION_DAYS.max }
+							label={ __(
+								'Keep finished deliveries for (days)',
+								'webhook-craft'
+							) }
+							help={ sprintf(
+								/* translators: 1: fewest days, 2: most days. */
+								__(
+									'From %1$d to %2$d days. Older finished deliveries are deleted with their attempts, together with their replays. A purged delivery can no longer be viewed or replayed, and an event that happens again after its delivery was purged is no longer recognised as a duplicate. Deliveries still waiting after 7 days are cancelled.',
+									'webhook-craft'
+								),
+								RETENTION_DAYS.min,
+								RETENTION_DAYS.max
+							) }
+							value={ days }
+							onChange={ setDays }
+						/>
+						{ ! valid && (
+							<p
+								className="webhook-craft-field-error"
+								role="alert"
+							>
+								{ sprintf(
+									/* translators: 1: fewest days, 2: most days. */
+									__(
+										'Enter a whole number of days from %1$d to %2$d.',
+										'webhook-craft'
+									),
+									RETENTION_DAYS.min,
+									RETENTION_DAYS.max
+								) }
+							</p>
+						) }
+						<CheckboxControl
+							__nextHasNoMarginBottom
+							label={ __(
+								'Delete all Webhook Craft data when the plugin is uninstalled',
+								'webhook-craft'
+							) }
+							help={ __(
+								'Off by default: uninstalling keeps flows, credentials, deliveries and settings, so a reinstall continues where it stopped. When on, deleting the plugin removes its tables, settings, capabilities and scheduled jobs on this site. Deactivating never deletes anything.',
+								'webhook-craft'
+							) }
+							checked={ remove }
+							onChange={ setRemove }
+						/>
+						<div className="webhook-craft-data-actions">
+							<Button
+								variant="primary"
+								isBusy={ busy }
+								accessibleWhenDisabled
+								disabled={ busy || ! valid || ! changed }
+								onClick={ save }
+							>
+								{ __( 'Save data settings', 'webhook-craft' ) }
+							</Button>
+						</div>
+					</>
+				) }
+			</CardBody>
+		</Card>
+	);
+}
+
 function yes( value: boolean ): string {
 	return value ? __( 'Yes', 'webhook-craft' ) : __( 'No', 'webhook-craft' );
 }
@@ -563,6 +726,42 @@ export function HealthPanel( { client }: { client: Client } ) {
 									health.dispatch.failures,
 									health.dispatch.lastCode ?? unknown,
 									timeLabel( health.dispatch.lastAt )
+								),
+					],
+					[
+						__( 'Retention', 'webhook-craft' ),
+						health.retention.lastRunAt === null
+							? sprintf(
+									/* translators: %d: number of days. */
+									__(
+										'%d days (not run yet)',
+										'webhook-craft'
+									),
+									health.retention.days
+								)
+							: sprintf(
+									/* translators: 1: number of days, 2: time, 3: number of deliveries. */
+									__(
+										'%1$d days (last run %2$s, %3$d purged)',
+										'webhook-craft'
+									),
+									health.retention.days,
+									timeLabel( health.retention.lastRunAt ),
+									health.retention.lastPurged
+								),
+					],
+					[
+						__( 'Expired waiting deliveries', 'webhook-craft' ),
+						health.retention.waitingExpired === 0
+							? __( 'None', 'webhook-craft' )
+							: sprintf(
+									/* translators: 1: number of deliveries, 2: time. */
+									__(
+										'%1$d cancelled after waiting 7 days (last: %2$s)',
+										'webhook-craft'
+									),
+									health.retention.waitingExpired,
+									timeLabel( health.retention.lastExpiredAt )
 								),
 					],
 					[

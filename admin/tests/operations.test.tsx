@@ -1,6 +1,10 @@
 import { ApiError } from '../src/api/client';
 import { Credentials } from '../src/screens/Credentials';
-import { HealthPanel, SendingControls } from '../src/screens/Settings';
+import {
+	DataControls,
+	HealthPanel,
+	SendingControls,
+} from '../src/screens/Settings';
 import { parseHealth } from '../src/api/operations';
 import {
 	button,
@@ -358,6 +362,74 @@ describe( 'sending controls', () => {
 	} );
 } );
 
+describe( 'data settings', () => {
+	it( 'shows the retention and the uninstall choice, and saves both without sending anything else', async () => {
+		const client = fakeClient( {
+			'GET settings': settings( {
+				retention_days: 30,
+				delete_data_on_uninstall: false,
+			} ),
+			'PATCH settings': settings( {
+				retention_days: 14,
+				delete_data_on_uninstall: true,
+			} ),
+		} );
+		const { container, unmount } = await render(
+			<DataControls client={ client } />
+		);
+		await flush();
+
+		const days = field( container, 'Keep finished deliveries for (days)' );
+		expect( days?.value ).toBe( '30' );
+		expect( container.textContent ).toContain(
+			'no longer recognised as a duplicate'
+		);
+		expect(
+			button( container, 'Save data settings' )?.getAttribute(
+				'aria-disabled'
+			)
+		).toBe( 'true' );
+
+		await type( days, '91' );
+		expect( container.textContent ).toContain(
+			'Enter a whole number of days from 1 to 90.'
+		);
+		expect(
+			button( container, 'Save data settings' )?.getAttribute(
+				'aria-disabled'
+			)
+		).toBe( 'true' );
+
+		await type( days, '14' );
+		await click(
+			field(
+				container,
+				'Delete all Webhook Craft data when the plugin is uninstalled'
+			)
+		);
+		await click( button( container, 'Save data settings' ) );
+
+		expect(
+			client.sent.filter( ( sent ) => sent.method === 'PATCH' )
+		).toHaveLength( 1 );
+		expect(
+			client.sent.find( ( sent ) => sent.method === 'PATCH' )?.body
+		).toEqual( { retention_days: 14, delete_data_on_uninstall: true } );
+		expect( container.textContent ).toContain( 'Data settings saved.' );
+		unmount();
+	} );
+
+	it( 'reads a missing retention as the default', () => {
+		expect( parseHealth( {} ).retention ).toEqual( {
+			days: 30,
+			lastRunAt: null,
+			lastPurged: 0,
+			waitingExpired: 0,
+			lastExpiredAt: null,
+		} );
+	} );
+} );
+
 describe( 'health', () => {
 	it( 'shows each part in words, and unknown for a part that could not be read', async () => {
 		const client = fakeClient( {
@@ -376,6 +448,13 @@ describe( 'health', () => {
 					failures: 2,
 					last_code: 'webhook_craft_database_error',
 					last_at: '2026-12-19T10:00:00Z',
+				},
+				retention: {
+					days: 30,
+					last_run_at: '2026-12-19T10:00:00Z',
+					last_purged: 12,
+					waiting_expired: 3,
+					last_expired_at: '2026-12-19T10:00:00Z',
 				},
 				converters: { phone: false },
 				integrations: {
@@ -402,6 +481,9 @@ describe( 'health', () => {
 		expect( text ).toContain( 'Waiting deliveriesUnknown' );
 		expect( text ).toContain( '2 (last: webhook_craft_database_error' );
 		expect( text ).toContain( 'Environment typestaging' );
+		expect( text ).toContain( '30 days (last run ' );
+		expect( text ).toContain( ', 12 purged)' );
+		expect( text ).toContain( '3 cancelled after waiting 7 days' );
 		expect( text ).toContain(
 			'Phone formattingNot available: PHP on this server has neither the mbstring nor the iconv extension'
 		);

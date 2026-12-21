@@ -1,0 +1,67 @@
+# ADR-0027: Retention, uninstall and their settings (checkpoint 5A)
+
+- Status: **Proposed**. It applies D67 (with the F1 correction from the PR #38 review).
+- Date: 2026-12-21
+- Relates to:
+  - ARCHITECTURE.md §11.1 (delivery states), §11.2 step 7 (the watchdog), §12 (dedupe), §15 (privacy and uninstall).
+  - ADR-0020 (sending controls and settings), ADR-0021 (replay numbering and confirmation).
+  - `docs/PHASE_5_PLAN.md`, checkpoint 5A.
+
+## Context
+
+Before 5A the outbox grew without a limit, uninstalling left every table, option and capability behind, and work that waited for weeks (a site paused or held after a reactivation) would still be sent when sending resumed.
+
+D67 sets the rules: finished deliveries are kept 30 days by default (1 to 90 allowed), waiting work older than 7 days is cancelled, purges run in batches of 200, and nothing is deleted on uninstall unless an administrator opted in. The F1 finding of the plan review added one more rule: replay numbers are found by looking for each number in turn (ADR-0021), so deleting one replay of a family would let its number be used again, and a confirmation made against the old count could be accepted twice.
+
+## Decision
+
+### Settings
+
+- `webhook_craft_retention_days`: whole days from 1 to 90, default 30. A stored value that is not such a number reads as 30.
+- `webhook_craft_delete_data_on_uninstall`: off unless set; per site.
+- Both are fields of `PATCH /settings` (`retention_days`, `delete_data_on_uninstall`) under the `webhook_craft_manage_settings` capability. The route's schema refuses a value out of range or of another type (`rest_invalid_param`), and the controller checks the retention again before any change of the request is applied: an invalid retention changes nothing, a pause in the same request included. A write that does not stick is `webhook_craft_setting_not_saved`. `GET /settings` and every `PATCH` answer return both.
+- Saving changes options only and never sends a request.
+
+### The retention pass
+
+It runs at the end of each watchdog run (every 5 minutes, on Action Scheduler), on a current schema only. It runs whether or not sending is allowed, because it only ends or removes local work. A failure is recorded in the dispatch health with its code (`webhook_craft_retention_failed` when there is none) and does not stop the watchdog.
+
+1. **Waiting work that expired:** a delivery queued or waiting for a retry and created more than 7 days ago is cancelled with `last_error_code = webhook_craft_waiting_expired`, `terminal_at` now and no attempt. There is no new state: it is an ordinary cancellation (§11.1). A delivery being sent is never touched; the watchdog's lease expiry handles it. At most 200 per pass.
+2. **Purge:** whole replay families past the retention period. A pass stops once it has deleted 200 deliveries; since a family is never split, the last family can take it a little past 200.
+   - A family is an original delivery with every replay made from it or from its replays (`parent_delivery_id`, indexed from schema version 4). Test sends are their own one-member families.
+   - A family is purged only when every member is in a terminal state with `terminal_at` before the cut-off. One member still waiting, being sent, or finished recently keeps the whole family. A family is never partly deleted, so replay numbering and the replay confirmation never restart (F1).
+   - The family is read again with locking reads in the transaction that deletes it, so a replay written at the same moment either waits for the purge or is seen by it. The delete is conditional on the same rules and must remove exactly the members read, or the transaction is rolled back. A replay written while its original was purged has no parent left and is the root of its own family from then on.
+   - Attempts are deleted with their deliveries, in the same transaction. No response excerpt is stored (D67), so none is left behind.
+   - Bounds: at most 1,000 families are looked at per pass, oldest first, and a family of more than 500 members is left in place (it would take one administrator more than 500 replays; it can be removed by hand). Kept families are looked at again on each pass, so more than 1,000 old families kept by a recent replay would delay the purge of newer ones; that needs more than 1,000 replays of old deliveries within one retention period.
+3. **Health:** the pass records its time, the deliveries it purged and the running count of expired waiting deliveries with the last time one expired (`webhook_craft_retention_health`, counts only, no IDs or content). `GET /health` returns them with the retention period, and the Status screen shows them.
+
+**Duplicate detection after a purge (§12):** the dedupe hash lives on the delivery row. Once a delivery is purged, the same event happening again (for example, an order status set back and forth months later) is no longer recognised as a duplicate. The setting's help text says so.
+
+### Uninstall
+
+`uninstall.php` stays parseable by old PHP versions, like the main plugin file, and does nothing unless PHP 8.1 and the Composer autoloader are present. Then, for the site, or for each site of a network:
+
+- **Without the opt-in:** nothing is deleted. A reinstall continues where it stopped.
+- **With the opt-in**, only the plugin's own data on that site:
+  - its own scheduled actions, through Action Scheduler's API (`as_unschedule_all_actions` for the `webhook_craft` group) when it is loaded; never with SQL on Action Scheduler's tables, and never another group;
+  - its five tables (`DROP TABLE IF EXISTS`);
+  - its seven capabilities, from every role and from users given one directly;
+  - every option it writes (`Uninstaller::OPTIONS`; a test checks the list against every option constant in `src/`).
+- The master key is configuration outside the database and is not touched. Deactivating never deletes data.
+
+### Manual purge
+
+There is no "delete now" button in 5A. An administrator who needs space sooner lowers the retention period; each watchdog run then removes up to 200 more deliveries. The WP-CLI `prune --dry-run` command follows in 5C (D69).
+
+## Consequences
+
+- The outbox stays bounded by traffic × retention period, and a held site does not send work older than a week when sending resumes.
+- A family with one recent replay keeps its old members past the period; the cost is a few rows.
+- A purged delivery cannot be viewed or replayed, and its event is no longer deduplicated.
+- Schema version 4 adds one index (`parent` on `parent_delivery_id`); the migration keeps every row.
+
+## Not in this decision
+
+- The privacy exporter and eraser, subject mapping and reveal (5B, D68).
+- WP-CLI commands (5C, D69).
+- Archiving or exporting deliveries before purging them.

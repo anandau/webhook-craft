@@ -23,8 +23,11 @@ namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
  *   interrupted step is safe.
  * - Version 1 (checkpoint 2A) adds the flow, revision and credential tables; version 2
  *   (checkpoint 2B) the delivery table; version 3 (checkpoint 2C) the attempt table.
- * - No migration yet changes a table after creating it, so expected() is checked for every
- *   table from the version that creates it. A migration that alters a table must change that.
+ * - Version 4 (checkpoint 5A, ADR-0027) adds the delivery table's `parent` index, which
+ *   retention uses to find a delivery's replays. It repeats the delivery table's statement, so
+ *   dbDelta adds only the missing index to an existing table, and a new site gets the index
+ *   from version 2 already. expected() is therefore checked for every table from the version
+ *   that creates it.
  */
 final class Schema {
 
@@ -37,7 +40,7 @@ final class Schema {
 	/**
 	 * The schema version this code needs.
 	 */
-	public const VERSION = 3;
+	public const VERSION = 4;
 
 	/**
 	 * Tables that must exist once each version is applied.
@@ -49,6 +52,7 @@ final class Schema {
 			1 => array( self::FLOWS, self::REVISIONS, self::CREDENTIALS ),
 			2 => array( self::DELIVERIES ),
 			3 => array( self::ATTEMPTS ),
+			4 => array(),
 		);
 	}
 
@@ -172,6 +176,7 @@ final class Schema {
 					'terminal'     => self::index( false, 'terminal_at', 'id' ),
 					'source'       => self::index( false, 'source_type', 'source_id' ),
 					'data_subject' => self::index( false, 'data_subject_ref' ),
+					'parent'       => self::index( false, 'parent_delivery_id' ),
 				),
 			),
 			self::ATTEMPTS    => array(
@@ -262,7 +267,7 @@ final class Schema {
 			);
 		}
 
-		if ( 2 === $version ) {
+		if ( 2 === $version || 4 === $version ) {
 			$deliveries = $prefix . self::DELIVERIES;
 
 			return array(
@@ -304,7 +309,8 @@ final class Schema {
   KEY flow_created (flow_id,created_at,id),
   KEY terminal (terminal_at,id),
   KEY source (source_type,source_id),
-  KEY data_subject (data_subject_ref)
+  KEY data_subject (data_subject_ref),
+  KEY parent (parent_delivery_id)
 ) ENGINE=InnoDB {$charset_collate};",
 			);
 		}

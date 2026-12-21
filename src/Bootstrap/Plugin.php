@@ -21,6 +21,7 @@ use WPVibes\WebhookCraft\Application\Execution\TestDelivery;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Flow\CredentialReferences;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
+use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
 use WPVibes\WebhookCraft\Application\Maintenance\VaultResealJob;
 use WPVibes\WebhookCraft\Application\Preview\PreviewFlow;
 use WPVibes\WebhookCraft\Application\Settings\SendControl;
@@ -35,6 +36,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryHistory;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\VaultRotation;
@@ -142,6 +144,17 @@ final class Plugin {
 					global $wpdb;
 
 					( new Watchdog( new DeliveryQueue( $wpdb, $clock ), new ActionSchedulerQueue(), $health, SiteSendGate::from_wordpress() ) )->run();
+
+					// Retention never sends, so it runs whether or not sending is allowed; only
+					// on a current schema (ADR-0027).
+					if ( Migrator::CURRENT === ( new Migrator( $wpdb ) )->status() ) {
+						try {
+							( new RetentionJob( new DeliveryRetention( $wpdb, $clock ), $clock ) )->run();
+						} catch ( \Throwable $e ) {
+							$message = $e->getMessage();
+							$health->record( 1 === preg_match( '/^webhook_craft_[a-z0-9_]+\z/', $message ) ? $message : 'webhook_craft_retention_failed' );
+						}
+					}
 				}
 			);
 			add_action(

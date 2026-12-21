@@ -12,6 +12,8 @@ namespace WPVibes\WebhookCraft\Rest;
 use Throwable;
 use WP_REST_Response;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
+use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
+use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Application\Execution\SchedulerInterface;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Engine\Transform\Builtin\PhoneNormalize;
@@ -64,6 +66,7 @@ final class HealthController {
 					'wp_cron_disabled'   => defined( 'DISABLE_WP_CRON' ) && true === constant( 'DISABLE_WP_CRON' ),
 				),
 				'dispatch'     => DispatchHealth::read(),
+				'retention'    => RetentionJob::health() + array( 'days' => DataSettings::retention_days() ),
 				'converters'   => array(
 					'phone' => PhoneNormalize::host_supports(),
 				),

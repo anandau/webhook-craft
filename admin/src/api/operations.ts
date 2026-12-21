@@ -140,7 +140,14 @@ export interface Settings {
 	sendGate: string;
 	/** Deliveries waiting to be sent; null when it could not be read. */
 	waiting: number | null;
+	/** Days finished deliveries are kept (ADR-0027). */
+	retentionDays: number;
+	/** Whether uninstalling deletes the plugin's data. */
+	deleteDataOnUninstall: boolean;
 }
+
+/** The retention period's bounds and default, as the server checks them. */
+export const RETENTION_DAYS = { min: 1, max: 90, default: 30 } as const;
 
 export function parseSettings( raw: unknown ): Settings {
 	const data = obj( raw );
@@ -155,6 +162,8 @@ export function parseSettings( raw: unknown ): Settings {
 		},
 		sendGate: str( data.send_gate, 'unknown' ),
 		waiting: nint( data.waiting ),
+		retentionDays: int( data.retention_days, RETENTION_DAYS.default ),
+		deleteDataOnUninstall: bool( data.delete_data_on_uninstall ),
 	};
 }
 
@@ -168,6 +177,8 @@ export interface SettingsChange {
 	recordOrigin?: boolean;
 	/** What happens to deliveries that waited while sending was held. */
 	waiting?: 'send' | 'cancel';
+	retentionDays?: number;
+	deleteDataOnUninstall?: boolean;
 }
 
 export async function updateSettings(
@@ -186,6 +197,12 @@ export async function updateSettings(
 	}
 	if ( change.waiting !== undefined ) {
 		body.waiting = change.waiting;
+	}
+	if ( change.retentionDays !== undefined ) {
+		body.retention_days = change.retentionDays;
+	}
+	if ( change.deleteDataOnUninstall !== undefined ) {
+		body.delete_data_on_uninstall = change.deleteDataOnUninstall;
 	}
 
 	return parseSettings(
@@ -210,6 +227,14 @@ export interface Health {
 		lastCode: string | null;
 		lastAt: string | null;
 	};
+	/** Retention passes (ADR-0027): counts only. */
+	retention: {
+		days: number;
+		lastRunAt: string | null;
+		lastPurged: number;
+		waitingExpired: number;
+		lastExpiredAt: string | null;
+	};
 	/** Whether `phone.normalize` can run here (D57); null when not reported. */
 	phoneFormatting: boolean | null;
 	/** WooCommerce: its version when active, and why the order triggers are unavailable. */
@@ -223,6 +248,7 @@ export function parseHealth( raw: unknown ): Health {
 	const queue = obj( data.queue );
 	const scheduler = obj( data.scheduler );
 	const dispatch = obj( data.dispatch );
+	const retention = obj( data.retention );
 	const watchdog = scheduler.watchdog_scheduled;
 	const phone = obj( data.converters ).phone;
 	const woocommerce = obj( obj( data.integrations ).woocommerce );
@@ -248,6 +274,13 @@ export function parseHealth( raw: unknown ): Health {
 			failures: int( dispatch.failures ),
 			lastCode: nstr( dispatch.last_code ),
 			lastAt: nstr( dispatch.last_at ),
+		},
+		retention: {
+			days: int( retention.days, RETENTION_DAYS.default ),
+			lastRunAt: nstr( retention.last_run_at ),
+			lastPurged: int( retention.last_purged ),
+			waitingExpired: int( retention.waiting_expired ),
+			lastExpiredAt: nstr( retention.last_expired_at ),
 		},
 		phoneFormatting: typeof phone === 'boolean' ? phone : null,
 		woocommerce: {
