@@ -1,21 +1,23 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-21 by Claude (5A round 2 handed over)_
+_Last updated: 2026-12-21 by Claude (5A round 3 handed over)_
 
 ## Now
 - **Milestone:** Phase 5 (issue #6, operational hardening and release readiness); Phase 4 complete on 2026-12-21.
-- **Active task:** checkpoint 5A, retention, uninstall and settings (D67), branch `feature/phase-5a-retention`, draft PR #39, round 2 (the last automatic round); CI 20/20.
+- **Active task:** checkpoint 5A, retention, uninstall and settings (D67), branch `feature/phase-5a-retention`, draft PR #39, round 3 (authorized by the product owner, D73); CI 20/20.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Follow-ups:** WP 6.6 components do not know the Button prop `accessibleWhenDisabled` (console warning; decide whether to keep it). Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews PR #39 (round 2). If it is not approved, the product owner directs (policy limit of 3 rounds).
+- Codex reviews PR #39 (round 3); then the product owner decides on the merge.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-21 PR #39 round 3: expired-delivery count in health limited to the retention window in its query (D73); CI 20/20.
+- 2026-12-21 D73: A (product owner): one more round after the round-2 review of `c91b016` (changes_required, F5 window).
 - 2026-12-21 PR #39 round 2: F4 (replay row written only on the session holding the lock) and F5 (expired waiting deliveries counted from the outbox, over the retention period) fixed per D72; CI 20/20.
 - 2026-12-21 D72 (product owner): F4: A, F5: A. Round-1 Codex review of `a241380`: changes_required with F4, F5.
 - 2026-12-21 PR #39 round 1: F1 (expiry at the claim), F2 (replay and purge serialized), F3 (bounded family reads) fixed; D71: B corrections applied (strict 200 batch, cursor, oversized families reported); ADR-0027 accepted with corrections; CI 20/20.
