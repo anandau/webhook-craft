@@ -272,7 +272,7 @@ final class Routes {
 							),
 							'type'      => array(
 								'type' => 'string',
-								'enum' => array( 'post', 'order' ),
+								'enum' => array( 'post', 'order', 'user', 'comment' ),
 							),
 							'id'        => array(
 								'type'    => 'integer',

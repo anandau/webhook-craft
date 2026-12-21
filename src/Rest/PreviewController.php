@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Rest;
 
+use WP_Comment;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -22,12 +23,14 @@ use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\OrderAccess;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\WooCommerceSupport;
 use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
+use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostUpdated;
 
 /**
  * `POST /preview` and `GET /samples` (ARCHITECTURE.md §13; ADR-0019). A preview never
- * persists, enqueues or sends anything. A real record is used only when the user may read it
- * (`read_post`; for an order, WooCommerce's order-editing capabilities, ADR-0025), and its
- * personal values only with `webhook_craft_view_sensitive`.
+ * persists, enqueues or sends anything. A real record is used only when the user may read it:
+ * `read_post` for a post, `edit_user` for a user, `edit_comment` for a comment (ADR-0026), and
+ * WooCommerce's order-editing capabilities for an order (ADR-0025). Its personal values are
+ * shown only with `webhook_craft_view_sensitive`.
  */
 final class PreviewController {
 
@@ -71,8 +74,9 @@ final class PreviewController {
 	}
 
 	/**
-	 * `GET /samples?trigger=`: synthetic samples first, then a few published posts the user
-	 * may read, by ID and title only.
+	 * `GET /samples?trigger=`: synthetic samples first, then a few recent records of the
+	 * trigger's kind that the user may use: published posts by ID and title, orders, users and
+	 * approved comments by ID only.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -104,7 +108,54 @@ final class PreviewController {
 			}
 		}
 
-		if ( PostPublished::ID === $trigger ) {
+		if ( in_array( 'user', $definition->provider_ids(), true ) ) {
+			$users = get_users(
+				array(
+					'orderby' => array(
+						'registered' => 'DESC',
+						'ID'         => 'DESC',
+					),
+					'number'  => self::MAX_RECORD_SAMPLES,
+					'fields'  => 'ID',
+				)
+			);
+			foreach ( $users as $user_id ) {
+				$user_id = is_numeric( $user_id ) ? (int) $user_id : 0;
+				if ( $user_id > 0 && current_user_can( 'edit_user', $user_id ) ) {
+					$items[] = array(
+						'kind'  => 'record',
+						'type'  => 'user',
+						'id'    => $user_id,
+						/* translators: %d: user ID. */
+						'label' => sprintf( __( 'User #%d', 'webhook-craft' ), $user_id ),
+					);
+				}
+			}
+		}
+
+		if ( in_array( 'comment', $definition->provider_ids(), true ) ) {
+			$comments = get_comments(
+				array(
+					'status'  => 'approve',
+					'number'  => self::MAX_RECORD_SAMPLES,
+					'orderby' => 'comment_date_gmt',
+					'order'   => 'DESC',
+				)
+			);
+			foreach ( is_array( $comments ) ? $comments : array() as $comment ) {
+				if ( $comment instanceof WP_Comment && current_user_can( 'edit_comment', (int) $comment->comment_ID ) ) {
+					$items[] = array(
+						'kind'  => 'record',
+						'type'  => 'comment',
+						'id'    => (int) $comment->comment_ID,
+						/* translators: 1: comment ID, 2: post ID. */
+						'label' => sprintf( __( 'Comment #%1$d on post #%2$d', 'webhook-craft' ), (int) $comment->comment_ID, (int) $comment->comment_post_ID ),
+					);
+				}
+			}
+		}
+
+		if ( PostPublished::ID === $trigger || PostUpdated::ID === $trigger ) {
 			$search    = $request->get_param( 'search' );
 			$post_type = $request->get_param( 'post_type' );
 			$posts     = get_posts(
@@ -184,7 +235,7 @@ final class PreviewController {
 	}
 
 	/**
-	 * The sample: a synthetic sample ID, or a post the user may read.
+	 * The sample: a synthetic sample ID, or a record the user may use.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -202,7 +253,7 @@ final class PreviewController {
 
 		$type = $sample['type'] ?? null;
 		$id   = $sample['id'] ?? null;
-		if ( ! in_array( $type, array( 'post', 'order' ), true ) || ! is_int( $id ) || $id < 1 ) {
+		if ( ! in_array( $type, array( 'post', 'order', 'user', 'comment' ), true ) || ! is_int( $id ) || $id < 1 ) {
 			return RestResponse::error( 'webhook_craft_sample_required', 400 );
 		}
 
@@ -214,10 +265,15 @@ final class PreviewController {
 			return SampleReference::record( new EntityReference( 'order', $id ) );
 		}
 
-		if ( ! current_user_can( 'read_post', $id ) ) {
+		$capability = match ( $type ) {
+			'user'    => 'edit_user',
+			'comment' => 'edit_comment',
+			default   => 'read_post',
+		};
+		if ( ! current_user_can( $capability, $id ) ) {
 			return RestResponse::error( 'webhook_craft_sample_not_authorized', 403 );
 		}
 
-		return SampleReference::record( new EntityReference( 'post', $id ) );
+		return SampleReference::record( new EntityReference( $type, $id ) );
 	}
 }

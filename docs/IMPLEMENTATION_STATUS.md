@@ -30,6 +30,16 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
+## Phase 4, checkpoint 4D: what exists (in review)
+
+- Triggers `wp.post.updated`, `wp.user.registered` and `wp.comment.approved` (ADR-0026, accepted, D64: A):
+  - post updated fires for a real change to an existing post's own fields, once per post in a request, never for revisions, autosaves, attachments, new posts or trash moves; `post_types` and `statuses` options, published posts only by default;
+  - user registered fires once per new user;
+  - comment approved fires for a comment approved on creation (any creation path, `wp_insert_comment`) or later, once per approval, never for spam or trash; `comment_types` option, comments only by default.
+- The user and comment fields of §6.2, plus `comment.type`. No password, session or metadata is read; names, emails, the user ID, comment author and content are personal data.
+- Synthetic user and comment samples. Real users and comments are samples only with `edit_user` and `edit_comment` for that record.
+- Integration tests: `tests/Integration/WordPressTriggersTest.php`.
+
 ## Phase 4, checkpoint 4C: what exists
 
 - Checkout browser tests (D56) on a disposable WooCommerce site that never sends (`.wp-env.e2e-woocommerce.json`; D50). CI job `checkout` runs them on WooCommerce 9.0 (WP 6.6, PHP 8.1) and the latest (latest WP, PHP 8.3), each with HPOS on and off (D55).
