@@ -289,9 +289,12 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		self::assertSame( array( 'id', 'method', 'url', 'headers', 'content_type', 'body', 'body_bytes', 'authentication' ), array_keys( $data ), 'No credential or other value.' );
 
 		$audit = self::wpdb()->get_results( (string) self::wpdb()->prepare( 'SELECT * FROM %i', self::wpdb()->prefix . Schema::REVEALS ), ARRAY_A );
+		self::assertIsArray( $audit );
 		self::assertCount( 1, $audit );
-		self::assertSame( array( 'id', 'delivery_id', 'user_id', 'revealed_at' ), array_keys( $audit[0] ), 'Who and when, never the content.' );
-		self::assertSame( array( (string) $delivery->id, (string) $user ), array( $audit[0]['delivery_id'], $audit[0]['user_id'] ) );
+		$record = $audit[0] ?? null;
+		self::assertIsArray( $record );
+		self::assertSame( array( 'id', 'delivery_id', 'user_id', 'revealed_at' ), array_keys( $record ), 'Who and when, never the content.' );
+		self::assertSame( array( (string) $delivery->id, (string) $user ), array( $record['delivery_id'], $record['user_id'] ) );
 	}
 
 	public function test_an_erased_request_cannot_be_revealed_or_replayed(): void {
