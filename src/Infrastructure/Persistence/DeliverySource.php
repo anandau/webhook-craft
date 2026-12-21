@@ -23,6 +23,7 @@ final class DeliverySource {
 	 * @param string|null    $source_type Source record type, e.g. `post`.
 	 * @param int|null       $source_id   Source record ID.
 	 * @param string         $dedupe_hash 64 hex characters, unique per flow and event identity.
+	 * @param string|null    $subject     Identity of the data subject (DataSubject), or null.
 	 */
 	public function __construct(
 		public readonly RevisionRecord $revision,
@@ -30,7 +31,8 @@ final class DeliverySource {
 		public readonly string $trigger_id,
 		public readonly ?string $source_type,
 		public readonly ?int $source_id,
-		public readonly string $dedupe_hash
+		public readonly string $dedupe_hash,
+		public readonly ?string $subject = null
 	) {
 	}
 }

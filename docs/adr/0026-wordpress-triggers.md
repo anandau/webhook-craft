@@ -51,7 +51,7 @@ All three follow ADR-0016: the hook only builds a small event naming the record,
 - **Event:** names the comment and its post, so the comment and post fields are both available. It carries `new_status` (`approved`), `old_status` for a later approval, and `comment_type`.
 - **Fields (`CommentProvider`):** `comment.id`, `comment.post_id`, `comment.type`, `comment.author_name`, `comment.content` (the stored text, unfiltered), `comment.date` (UTC) and `comment.status`.
   - `comment.type` is added to §6.2's list. It is needed to tell a review from a comment in the payload.
-  - The author's name and the content are personal data. The author's email, IP address and browser are never read.
+  - The author's name and the content are personal data. The author's IP address and browser are never read. The author's email is never a field; it is read only to identify a guest author as the data subject of the delivery (amended by D68, ADR-0028).
 
 ### Samples (ADR-0019, §14.2)
 

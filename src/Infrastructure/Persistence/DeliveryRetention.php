@@ -288,15 +288,18 @@ final class DeliveryRetention {
 			}
 
 			$deliveries = $this->table( Schema::DELIVERIES );
-			Database::rows(
-				$wpdb,
-				$wpdb->query(
-					(string) $wpdb->prepare(
-						'DELETE FROM %i WHERE delivery_id IN (' . implode( ', ', array_fill( 0, count( $family ), '%d' ) ) . ') AND CONNECTION_ID() = %d',
-						array_merge( array( $this->table( Schema::ATTEMPTS ) ), $family, array( $session ) )
+			// Attempts and reveal audit records go with their deliveries (ADR-0028).
+			foreach ( array( Schema::ATTEMPTS, Schema::REVEALS ) as $table ) {
+				Database::rows(
+					$wpdb,
+					$wpdb->query(
+						(string) $wpdb->prepare(
+							'DELETE FROM %i WHERE delivery_id IN (' . implode( ', ', array_fill( 0, count( $family ), '%d' ) ) . ') AND CONNECTION_ID() = %d',
+							array_merge( array( $this->table( $table ) ), $family, array( $session ) )
+						)
 					)
-				)
-			);
+				);
+			}
 			$removed = Database::rows(
 				$wpdb,
 				$wpdb->query(

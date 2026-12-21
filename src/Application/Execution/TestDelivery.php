@@ -12,6 +12,7 @@ namespace WPVibes\WebhookCraft\Application\Execution;
 use Closure;
 use DateTimeZone;
 use InvalidArgumentException;
+use WPVibes\WebhookCraft\Application\Privacy\SubjectResolverInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\EventFilterInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\TriggerInterface;
@@ -42,22 +43,26 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\PersistenceException;
  *   same send gate; nothing is sent here.
  * - A flow that cannot produce a request for the sample is refused with a stable code and a
  *   pointer, and nothing is written.
+ * - A test of a real record records that record's data subject, so erasure finds it as it
+ *   finds live deliveries (D68); if that cannot be read, the test is refused (D74). A
+ *   synthetic sample has none.
  */
 final class TestDelivery {
 
 	/**
 	 * Constructor.
 	 *
-	 * @param Closure                 $catalog_for Catalog for a sample: `fn (SampleReference): EngineCatalog`.
-	 * @param array                   $triggers    Triggers by ID.
-	 * @param FlowRepository          $flows       Flows.
-	 * @param CredentialRepository    $credentials Credentials.
-	 * @param DeliveryRepository      $deliveries  Outbox.
-	 * @param ClockInterface          $clock       Clock.
-	 * @param string                  $locale      Site locale.
-	 * @param DateTimeZone            $timezone    Site time zone.
-	 * @param SchedulerInterface|null $scheduler   Schedules the attempt; null while the site may
-	 *                                             not send, when the watchdog schedules it later.
+	 * @param Closure                       $catalog_for Catalog for a sample: `fn (SampleReference): EngineCatalog`.
+	 * @param array                         $triggers    Triggers by ID.
+	 * @param FlowRepository                $flows       Flows.
+	 * @param CredentialRepository          $credentials Credentials.
+	 * @param DeliveryRepository            $deliveries  Outbox.
+	 * @param ClockInterface                $clock       Clock.
+	 * @param string                        $locale      Site locale.
+	 * @param DateTimeZone                  $timezone    Site time zone.
+	 * @param SchedulerInterface|null       $scheduler   Schedules the attempt; null while the site may
+	 *                                                   not send, when the watchdog schedules it later.
+	 * @param SubjectResolverInterface|null $subjects    Finds a real record's data subject.
 	 * @phpstan-param Closure(SampleReference): EngineCatalog $catalog_for
 	 * @phpstan-param array<string, TriggerInterface> $triggers
 	 */
@@ -70,7 +75,8 @@ final class TestDelivery {
 		private readonly ClockInterface $clock,
 		private readonly string $locale,
 		private readonly DateTimeZone $timezone,
-		private readonly ?SchedulerInterface $scheduler
+		private readonly ?SchedulerInterface $scheduler,
+		private readonly ?SubjectResolverInterface $subjects = null
 	) {
 	}
 
@@ -104,6 +110,18 @@ final class TestDelivery {
 			throw new PreparationException( 'webhook_craft_sample_excluded_by_trigger_options', '/trigger/options' );
 		}
 
+		// A real record's data subject, so erasure finds the test send (D68). If it cannot be
+		// read, the test is refused before anything personal is prepared or kept (D74).
+		$subject = null;
+		$record  = $event->entities[0] ?? null;
+		if ( null !== $record && ! $sample->is_synthetic() && null !== $this->subjects ) {
+			try {
+				$subject = $this->subjects->subject( $record );
+			} catch ( \Throwable ) {
+				throw new PreparationException( 'webhook_craft_subject_unresolved', '/sample' );
+			}
+		}
+
 		try {
 			$context  = EvaluationContext::create( $this->clock, $this->locale, $this->timezone );
 			$compiled = ( new FlowCompiler( ( $this->catalog_for )( $sample ) ) )->compile( $definition, new ResolutionContext( $event ), $context );
@@ -132,7 +150,8 @@ final class TestDelivery {
 				null === $entity ? null : $entity->type,
 				null === $entity ? null : $entity->id,
 				// A hash of its own, so a test never satisfies live deduplication.
-				hash( 'sha256', "webhook-craft-test-v1\n" . wp_generate_uuid4() )
+				hash( 'sha256', "webhook-craft-test-v1\n" . wp_generate_uuid4() ),
+				$subject
 			),
 			FrozenRequest::encode( $plan, $credential_id, is_string( $header ) ? $header : null ),
 			$credential_id,

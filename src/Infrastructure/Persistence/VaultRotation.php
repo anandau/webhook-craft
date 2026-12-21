@@ -26,8 +26,10 @@ use WPVibes\WebhookCraft\Infrastructure\Security\VaultException;
  *   blocks the records after it.
  * - Fenced: a record is replaced only if its ciphertext is still, byte for byte, the one that
  *   was read (the cipher columns use a binary collation); otherwise it is counted as skipped.
- *   A credential's ciphertext and key ID change in the same statement. Content, checksums and
- *   lock versions are unchanged.
+ *   A credential's ciphertext and key ID change in the same statement, as do a delivery's
+ *   data subject ciphertext and its keyed hash, re-hashed under the current key (ADR-0028):
+ *   a subject erased meanwhile is never restored. Content, checksums and lock versions are
+ *   unchanged.
  * - Fails closed: a failed query is `webhook_craft_database_error`, never a zero count.
  */
 final class VaultRotation {
@@ -148,6 +150,7 @@ final class VaultRotation {
 				'flow_drafts'          => $wpdb->get_row( $wpdb->prepare( 'SELECT uuid, draft_cipher AS cipher FROM %i WHERE id = %d', $wpdb->prefix . Schema::FLOWS, $record_id ), ARRAY_A ),
 				'revision_definitions' => $wpdb->get_row( $wpdb->prepare( 'SELECT f.uuid, r.revision_no, r.definition_cipher AS cipher FROM %i r INNER JOIN %i f ON f.id = r.flow_id WHERE r.id = %d', $wpdb->prefix . Schema::REVISIONS, $wpdb->prefix . Schema::FLOWS, $record_id ), ARRAY_A ),
 				'delivery_requests'    => $wpdb->get_row( $wpdb->prepare( 'SELECT uuid, request_cipher AS cipher FROM %i WHERE id = %d', $wpdb->prefix . Schema::DELIVERIES, $record_id ), ARRAY_A ),
+				'delivery_subjects'    => $wpdb->get_row( $wpdb->prepare( 'SELECT uuid, data_subject_cipher AS cipher FROM %i WHERE id = %d', $wpdb->prefix . Schema::DELIVERIES, $record_id ), ARRAY_A ),
 				default                => $wpdb->get_row( $wpdb->prepare( 'SELECT uuid, secret_cipher AS cipher FROM %i WHERE id = %d', $wpdb->prefix . Schema::CREDENTIALS, $record_id ), ARRAY_A ),
 			}
 		);
@@ -161,11 +164,19 @@ final class VaultRotation {
 			'flow_drafts'          => 'flow:' . $row['uuid'] . ':draft',
 			'revision_definitions' => FlowRepository::revision_context( (string) $row['uuid'], (int) $row['revision_no'] ),
 			'delivery_requests'    => DeliveryRepository::request_context( (string) $row['uuid'] ),
+			'delivery_subjects'    => DeliveryRepository::subject_context( (string) $row['uuid'] ),
 			default                => CredentialRepository::context( (string) $row['uuid'] ),
 		};
 
+		$subject_ref = '';
 		try {
-			$resealed = $this->vault->reseal( $row['cipher'], $context );
+			if ( 'delivery_subjects' === $name ) {
+				$identity    = $this->vault->decrypt( $row['cipher'], $context );
+				$resealed    = $this->vault->encrypt( $identity, $context );
+				$subject_ref = $this->vault->subject_ref( $identity );
+			} else {
+				$resealed = $this->vault->reseal( $row['cipher'], $context );
+			}
 		} catch ( VaultException ) {
 			return 'failed';
 		}
@@ -176,6 +187,7 @@ final class VaultRotation {
 				'flow_drafts'          => $wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET draft_cipher = %s WHERE id = %d AND draft_cipher = %s', $wpdb->prefix . Schema::FLOWS, $resealed, $record_id, $row['cipher'] ) ),
 				'revision_definitions' => $wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET definition_cipher = %s WHERE id = %d AND definition_cipher = %s', $wpdb->prefix . Schema::REVISIONS, $resealed, $record_id, $row['cipher'] ) ),
 				'delivery_requests'    => $wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET request_cipher = %s WHERE id = %d AND request_cipher = %s', $wpdb->prefix . Schema::DELIVERIES, $resealed, $record_id, $row['cipher'] ) ),
+				'delivery_subjects'    => $wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET data_subject_cipher = %s, data_subject_ref = %s WHERE id = %d AND data_subject_cipher = %s', $wpdb->prefix . Schema::DELIVERIES, $resealed, $subject_ref, $record_id, $row['cipher'] ) ),
 				default                => $wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET secret_cipher = %s, key_version = %s WHERE id = %d AND secret_cipher = %s', $wpdb->prefix . Schema::CREDENTIALS, $resealed, (string) $this->vault->current_key_id(), $record_id, $row['cipher'] ) ),
 			}
 		);
@@ -194,6 +206,7 @@ final class VaultRotation {
 			'revision_definitions' => array( Schema::REVISIONS, 'definition_cipher' ),
 			'credential_secrets'   => array( Schema::CREDENTIALS, 'secret_cipher' ),
 			'delivery_requests'    => array( Schema::DELIVERIES, 'request_cipher' ),
+			'delivery_subjects'    => array( Schema::DELIVERIES, 'data_subject_cipher' ),
 		);
 	}
 }

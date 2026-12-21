@@ -9,8 +9,10 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
 
+use WPVibes\WebhookCraft\Application\Privacy\DataSubject;
 use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
+use WPVibes\WebhookCraft\Infrastructure\Security\VaultException;
 
 /**
  * The durable outbox (ARCHITECTURE.md §11, §11.2; ADR-0016).
@@ -98,10 +100,12 @@ final class DeliveryRepository {
 	 * @param string         $mode         `preserve` keeps its idempotency key; `new` makes one.
 	 * @param int            $sequence     This replay's number among the parent's replays.
 	 * @param int|null       $session      When set, the connection that must write it (see insert()).
+	 * @param string|null    $subject      The original's data subject identity, decrypted; the
+	 *                                     replay carries it too, so erasure finds it (D68).
 	 * @return array{DeliveryRecord, bool} The replay, and whether this call created it.
 	 * @throws PersistenceException When a query fails or the mode is unknown.
 	 */
-	public function replay( DeliveryRecord $original, string $request_json, string $mode, int $sequence, ?int $session = null ): array {
+	public function replay( DeliveryRecord $original, string $request_json, string $mode, int $sequence, ?int $session = null, ?string $subject = null ): array {
 		if ( self::REPLAY_PRESERVE !== $mode && self::REPLAY_NEW !== $mode ) {
 			throw new PersistenceException( 'webhook_craft_replay_mode_invalid' );
 		}
@@ -116,6 +120,7 @@ final class DeliveryRepository {
 				'trigger_id'      => $original->trigger_id,
 				'source_type'     => $original->source_type,
 				'source_id'       => $original->source_id,
+				'subject'         => $subject,
 				'dedupe_hash'     => self::replay_hash( $original, $sequence ),
 				'is_test'         => 0,
 				'parent_id'       => $original->id,
@@ -150,8 +155,10 @@ final class DeliveryRepository {
 	 * @param string         $mode         `preserve` or `new`.
 	 * @param int            $expected     How many replays the administrator saw.
 	 * @throws PersistenceException `webhook_craft_delivery_not_found` when it is gone,
-	 *                              `webhook_craft_replay_limit`, `webhook_craft_replay_conflict`,
-	 *                              or when a query or the commit fails.
+	 *                              `webhook_craft_delivery_request_erased` when its request was
+	 *                              erased, `webhook_craft_replay_limit`,
+	 *                              `webhook_craft_replay_conflict`, or when a query or the commit
+	 *                              fails.
 	 * @throws \Throwable What a failed step threw, after the rollback.
 	 */
 	public function replay_confirmed( DeliveryRecord $original, string $request_json, string $mode, int $expected ): DeliveryRecord {
@@ -162,10 +169,15 @@ final class DeliveryRepository {
 		}
 
 		try {
-			$locked = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE id = %d FOR UPDATE', $this->table(), $original->id ) ) );
-			if ( null === $locked ) {
+			$locked = Database::read( $wpdb, $wpdb->get_row( $wpdb->prepare( 'SELECT id, request_cipher IS NOT NULL AS has_request, data_subject_cipher FROM %i WHERE id = %d FOR UPDATE', $this->table(), $original->id ), ARRAY_A ) );
+			if ( ! is_array( $locked ) ) {
 				throw new PersistenceException( 'webhook_craft_delivery_not_found' );
 			}
+			// Erased since it was read (D68): the request read before the lock is never written.
+			if ( '1' !== (string) $locked['has_request'] ) {
+				throw new PersistenceException( 'webhook_craft_delivery_request_erased' );
+			}
+			$subject = is_string( $locked['data_subject_cipher'] ) && '' !== $locked['data_subject_cipher'] ? $this->vault->decrypt( $locked['data_subject_cipher'], self::subject_context( $original->uuid ) ) : null;
 
 			$count = $this->replays( $original );
 			if ( $count >= self::MAX_REPLAYS ) {
@@ -178,7 +190,7 @@ final class DeliveryRepository {
 
 			// Written only on the session that holds the lock: after a reconnect wpdb repeats
 			// the statement on a new session, where the guard writes nothing (ADR-0015).
-			list( $replay, $created ) = $this->replay( $original, $request_json, $mode, $count + 1, $session );
+			list( $replay, $created ) = $this->replay( $original, $request_json, $mode, $count + 1, $session, $subject );
 			if ( ! $created ) {
 				throw new PersistenceException( 'webhook_craft_replay_conflict' );
 			}
@@ -286,6 +298,40 @@ final class DeliveryRepository {
 	}
 
 	/**
+	 * Reveals a delivery's frozen request to a user (D38, ADR-0028): writes the audit record of
+	 * who and when, never the content, and only then decrypts. Without the record nothing is
+	 * revealed.
+	 *
+	 * @param DeliveryRecord $delivery Delivery.
+	 * @param int            $user_id  The user it is revealed to.
+	 * @throws PersistenceException `webhook_craft_delivery_request_erased` when it has no
+	 *                              request, or when a query fails.
+	 * @throws VaultException       When it cannot be decrypted.
+	 */
+	public function reveal( DeliveryRecord $delivery, int $user_id ): string {
+		$wpdb   = $this->wpdb;
+		$stored = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT request_cipher IS NOT NULL FROM %i WHERE id = %d', $this->table(), $delivery->id ) ) );
+		if ( '1' !== (string) $stored ) {
+			throw new PersistenceException( 'webhook_craft_delivery_request_erased' );
+		}
+
+		// Written only while the delivery still has its request, in one statement that reads
+		// the row with a shared lock, so a retention purge or an erasure either runs first
+		// (nothing is written) or waits and removes the record with the delivery (D74, F3).
+		$audited = Database::rows( $wpdb, $wpdb->query( (string) $wpdb->prepare( 'INSERT INTO %i (delivery_id, user_id, revealed_at) SELECT id, %d, %s FROM %i WHERE id = %d AND request_cipher IS NOT NULL LOCK IN SHARE MODE', $wpdb->prefix . Schema::REVEALS, $user_id, $this->now(), $this->table(), $delivery->id ) ) );
+		if ( 1 !== $audited ) {
+			throw new PersistenceException( 'webhook_craft_delivery_request_erased' );
+		}
+
+		try {
+			return $this->request( $delivery );
+		} catch ( PersistenceException $e ) {
+			// Erased between the check and the read.
+			throw 'webhook_craft_request_not_found' === $e->getMessage() ? new PersistenceException( 'webhook_craft_delivery_request_erased' ) : $e;
+		}
+	}
+
+	/**
 	 * Encryption context of a delivery's frozen request.
 	 *
 	 * @param string $uuid Delivery UUID.
@@ -295,10 +341,19 @@ final class DeliveryRepository {
 	}
 
 	/**
+	 * Encryption context of a delivery's data subject identity.
+	 *
+	 * @param string $uuid Delivery UUID.
+	 */
+	public static function subject_context( string $uuid ): string {
+		return 'delivery:' . $uuid . ':subject';
+	}
+
+	/**
 	 * The row values of a delivery source.
 	 *
 	 * @param DeliverySource $source Source.
-	 * @return array{flow_id: int, revision_id: int, event_uuid: string, trigger_id: string, source_type: string|null, source_id: int|null, dedupe_hash: string, is_test: int, parent_id: int|null, replay_mode: string|null, idempotency_key: string|null}
+	 * @return array{flow_id: int, revision_id: int, event_uuid: string, trigger_id: string, source_type: string|null, source_id: int|null, subject: string|null, dedupe_hash: string, is_test: int, parent_id: int|null, replay_mode: string|null, idempotency_key: string|null}
 	 */
 	private static function values( DeliverySource $source ): array {
 		return array(
@@ -308,6 +363,7 @@ final class DeliveryRepository {
 			'trigger_id'      => $source->trigger_id,
 			'source_type'     => $source->source_type,
 			'source_id'       => $source->source_id,
+			'subject'         => $source->subject,
 			'dedupe_hash'     => $source->dedupe_hash,
 			'is_test'         => 0,
 			'parent_id'       => null,
@@ -339,7 +395,8 @@ final class DeliveryRepository {
 	 *                                     any other (a reconnect) nothing is written and it fails.
 	 * @return array{DeliveryRecord, bool}
 	 * @throws PersistenceException When a query fails or the existing row cannot be read.
-	 * @phpstan-param array{flow_id: int, revision_id: int, event_uuid: string, trigger_id: string, source_type: string|null, source_id: int|null, dedupe_hash: string, is_test: int, parent_id: int|null, replay_mode: string|null, idempotency_key: string|null} $values
+	 * @throws VaultException       When a delivery's data subject cannot be encrypted.
+	 * @phpstan-param array{flow_id: int, revision_id: int, event_uuid: string, trigger_id: string, source_type: string|null, source_id: int|null, subject: string|null, dedupe_hash: string, is_test: int, parent_id: int|null, replay_mode: string|null, idempotency_key: string|null} $values
 	 */
 	private function insert( array $values, string $uuid, string $status, ?string $request_cipher, ?int $credential_id, string $retry_mode, int $max_attempts, ?string $next_attempt_at, ?string $error_code, ?string $terminal_at, ?int $session = null ): array {
 		if ( 1 !== preg_match( '/^[0-9a-f]{64}\z/', $values['dedupe_hash'] ) ) {
@@ -362,11 +419,34 @@ final class DeliveryRepository {
 		$terminal_at     = '' === $terminal_at ? null : $terminal_at;
 		$idempotency_key = $values['idempotency_key'] ?? bin2hex( random_bytes( 32 ) );
 
+		// The data subject is stored only as a keyed hash, for lookups, and vault-encrypted, so a
+		// key rotation can re-hash it (D68). A failure record written because the vault is not
+		// ready keeps no subject and, so that nothing identifying stays unerasable, no source.
+		$subject_ref    = null;
+		$subject_cipher = null;
+		if ( null !== $values['subject'] && ! DataSubject::is_identity( $values['subject'] ) ) {
+			throw new PersistenceException( 'webhook_craft_invalid_subject' );
+		}
+		if ( null !== $values['subject'] ) {
+			try {
+				$subject_ref    = $this->vault->subject_ref( $values['subject'] );
+				$subject_cipher = $this->vault->encrypt( $values['subject'], self::subject_context( $uuid ) );
+			} catch ( VaultException $e ) {
+				if ( DeliveryRecord::PREPARATION_FAILED !== $status ) {
+					throw $e;
+				}
+				$subject_ref    = null;
+				$subject_cipher = null;
+				$source_type    = null;
+				$source_id      = null;
+			}
+		}
+
 		$inserted = Database::rows(
 			$wpdb,
 			$wpdb->query(
 				(string) $wpdb->prepare(
-					"INSERT INTO %i (uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, is_test, dedupe_hash, parent_delivery_id, replay_mode, status, request_cipher, credential_id, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, last_error_code, created_at, updated_at, terminal_at) SELECT %s, %d, %d, %s, %s, NULLIF(%s, ''), NULLIF(%d, 0), %d, %s, NULLIF(%d, 0), NULLIF(%s, ''), %s, NULLIF(%s, ''), NULLIF(%d, 0), %s, %s, 0, %d, NULLIF(%s, ''), NULLIF(%s, ''), %s, %s, NULLIF(%s, '') FROM DUAL WHERE ( 0 = %d OR CONNECTION_ID() = %d ) ON DUPLICATE KEY UPDATE id = id",
+					"INSERT INTO %i (uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, data_subject_ref, data_subject_cipher, is_test, dedupe_hash, parent_delivery_id, replay_mode, status, request_cipher, credential_id, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, last_error_code, created_at, updated_at, terminal_at) SELECT %s, %d, %d, %s, %s, NULLIF(%s, ''), NULLIF(%d, 0), NULLIF(%s, ''), NULLIF(%s, ''), %d, %s, NULLIF(%d, 0), NULLIF(%s, ''), %s, NULLIF(%s, ''), NULLIF(%d, 0), %s, %s, 0, %d, NULLIF(%s, ''), NULLIF(%s, ''), %s, %s, NULLIF(%s, '') FROM DUAL WHERE ( 0 = %d OR CONNECTION_ID() = %d ) ON DUPLICATE KEY UPDATE id = id",
 					$this->table(),
 					$uuid,
 					$values['flow_id'],
@@ -375,6 +455,8 @@ final class DeliveryRepository {
 					$values['trigger_id'],
 					(string) $source_type,
 					(int) $source_id,
+					(string) $subject_ref,
+					(string) $subject_cipher,
 					$values['is_test'],
 					$values['dedupe_hash'],
 					(int) $parent_id,

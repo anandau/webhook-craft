@@ -183,6 +183,73 @@ describe( 'delivery detail', () => {
 		unmount();
 	} );
 
+	it( 'offers no reveal without the sensitive-data capability', async () => {
+		const client = fakeClient( { 'GET deliveries/41': detail() } );
+		const { container, unmount } = await render(
+			<DeliveryDetail
+				client={ client }
+				id={ 41 }
+				canReplay
+				canReadFlows
+			/>
+		);
+		await flush();
+		expect( button( container, 'Reveal request…' ) ).toBeNull();
+		unmount();
+	} );
+
+	it( 'reveals the request only after confirmation, and hides it again', async () => {
+		const client = fakeClient( {
+			'GET deliveries/41': detail(),
+			'POST deliveries/41/reveal': {
+				id: 41,
+				method: 'POST',
+				url: 'https://hooks.example.com/in/abc',
+				headers: [ { name: 'X-Shop', value: 'demo' } ],
+				content_type: 'application/json',
+				body: '{"order":1}',
+				body_bytes: 11,
+				authentication: 'bearer',
+			},
+		} );
+		const { container, unmount } = await render(
+			<DeliveryDetail
+				client={ client }
+				id={ 41 }
+				canReplay
+				canReadFlows
+				canReveal
+			/>
+		);
+		await flush();
+
+		await click( button( container, 'Reveal request…' ) );
+		await click( button( document.body, 'Cancel' ) );
+		expect( client.sent.some( ( sent ) => sent.method === 'POST' ) ).toBe(
+			false
+		);
+
+		await click( button( container, 'Reveal request…' ) );
+		const dialog = document.querySelector( '.components-modal__frame' );
+		expect( dialog?.textContent ).toContain(
+			'Your user name and the time are recorded'
+		);
+		await click( button( dialog as HTMLElement, 'Reveal request' ) );
+		const posted = client.sent.find( ( sent ) => sent.method === 'POST' );
+		expect( posted?.path ).toBe( 'deliveries/41/reveal' );
+		expect( posted?.body ).toEqual( { confirm: true } );
+
+		const text = container.textContent ?? '';
+		expect( text ).toContain( 'POST https://hooks.example.com/in/abc' );
+		expect( text ).toContain( 'X-Shop: demo' );
+		expect( text ).toContain( '{"order":1}' );
+		expect( text ).toContain( 'bearer (added when sending; never shown)' );
+
+		await click( button( container, 'Hide request' ) );
+		expect( container.textContent ).not.toContain( '{"order":1}' );
+		unmount();
+	} );
+
 	it( 'cancels a waiting delivery only after confirmation', async () => {
 		const client = fakeClient( {
 			'GET deliveries/41': detail( {

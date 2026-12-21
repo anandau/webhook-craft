@@ -39,7 +39,10 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\SubjectDeliveries;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\VaultRotation;
+use WPVibes\WebhookCraft\Infrastructure\Privacy\PrivacyTools;
+use WPVibes\WebhookCraft\Infrastructure\Privacy\SiteSubjects;
 use WPVibes\WebhookCraft\Infrastructure\Queue\ActionSchedulerQueue;
 use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyring;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
@@ -106,6 +109,8 @@ final class Plugin {
 			SiteOrigin::record_if_absent();
 
 			$clock = new SystemClock();
+			// Personal data export and erasure, and the privacy policy text (ADR-0028).
+			( new PrivacyTools( new SubjectDeliveries( $wpdb, $clock ), new Vault( MasterKeyring::from_environment() ) ) )->register();
 			// A hold left unverified, for example by a migration that failed during activation,
 			// is settled before anything can be sent.
 			ResumeHold::settle( Migrator::CURRENT, new DeliveryQueue( $wpdb, $clock ) );
@@ -249,7 +254,8 @@ final class Plugin {
 			FlowRepository::FLOW_PAGE_SIZE,
 			// A held site schedules nothing; the watchdog schedules due deliveries once the
 			// gate opens.
-			SiteSendGate::from_wordpress()->allows() ? new ActionSchedulerQueue() : null
+			SiteSendGate::from_wordpress()->allows() ? new ActionSchedulerQueue() : null,
+			new SiteSubjects()
 		);
 	}
 
@@ -299,7 +305,7 @@ final class Plugin {
 			$deliveries,
 			new DeliveryHistory( $database ),
 			new DeliveryActions( $deliveries, $queue, $flows, $credentials, $clock, $scheduler ),
-			new TestDelivery( $catalog_for, $set->triggers, $flows, $credentials, $deliveries, $clock, get_locale(), wp_timezone(), $scheduler )
+			new TestDelivery( $catalog_for, $set->triggers, $flows, $credentials, $deliveries, $clock, get_locale(), wp_timezone(), $scheduler, new SiteSubjects() )
 		);
 	}
 

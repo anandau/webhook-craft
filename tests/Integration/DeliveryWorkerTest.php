@@ -38,6 +38,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\SubjectDeliveries;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 use WPVibes\WebhookCraft\Infrastructure\System\ResumeHold;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
@@ -484,6 +485,32 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		self::assertSame( array(), $transport->requests );
 		self::assertSame( array( DeliveryRecord::QUEUED, 0 ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->attempt_count ) );
 		self::assertSame( array(), self::attempts( $delivery->id ) );
+	}
+
+	public function test_a_delivery_erased_after_its_claim_is_blocked_and_never_sent(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		self::wpdb()->update( self::wpdb()->prefix . Schema::DELIVERIES, array( 'data_subject_ref' => $this->vault->subject_ref( 'user:9' ) ), array( 'id' => $delivery->id ) );
+		$transport = new FakeTransport( array( TransportResult::response( 202, null, 5 ) ) );
+
+		// Erased on the site's connection once it is claimed, just before its request is read.
+		$connection = $this->connection();
+		$connection->before['/^SELECT request_cipher FROM/'] = function (): void {
+			self::assertSame( DeliveryRecord::SENDING, $this->reread_status() );
+			self::assertSame( 1, ( new SubjectDeliveries( self::wpdb(), new FixedClock( self::START ) ) )->erase( $this->vault->subject_refs( 'user:9' ), 10 )['erased'] );
+		};
+		( new DeliveryWorker( new DeliveryRepository( $connection, $this->vault, new FixedClock( self::START ) ), new DeliveryQueue( self::wpdb(), self::at( 0 ) ), $this->flows, $this->credentials, $transport, new SwitchGate( true ), new ResponseClassifier( static fn ( int $max ): int => min( 0, $max ) ), $this->scheduler, self::at( 0 ), new DispatchHealth() ) )->run( $delivery->id );
+
+		self::assertSame( array(), $connection->before, 'The erasure ran.' );
+		self::assertSame( array(), $transport->requests, 'Nothing is sent.' );
+		$after = $this->reread( $delivery->id );
+		self::assertSame( array( DeliveryRecord::BLOCKED, 'webhook_craft_delivery_request_erased' ), array( $after->status, $after->last_error_code ), 'Blocked for good, not retried.' );
+	}
+
+	/**
+	 * The status of the only delivery, read on the site's connection.
+	 */
+	private function reread_status(): string {
+		return (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT status FROM %i', self::wpdb()->prefix . Schema::DELIVERIES ) );
 	}
 
 	public function test_work_that_waited_more_than_seven_days_is_never_sent(): void {

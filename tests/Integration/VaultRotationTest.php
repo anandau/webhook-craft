@@ -38,9 +38,11 @@ final class VaultRotationTest extends IntegrationTestCase {
 		$revision   = $flows->publish( $flow->id, 'wp.post.published', 1, '{"definition":1}', 1, 1 );
 		$credential = $credentials->create( 'Token', CredentialType::BEARER, array(), array( 'token' => 'rotate-me' ), 1 );
 		$deliveries = new DeliveryRepository( self::wpdb(), $old, new FixedClock() );
-		$delivery   = $deliveries->enqueue( new DeliverySource( $revision, wp_generate_uuid4(), 'wp.post.published', 'post', 1, hash( 'sha256', 'rotate' ) ), '{"request":1}', null, 'safe_only', 5 )[0];
+		$delivery   = $deliveries->enqueue( new DeliverySource( $revision, wp_generate_uuid4(), 'wp.post.published', 'post', 1, hash( 'sha256', 'rotate' ), 'user:7' ), '{"request":1}', null, 'safe_only', 5 )[0];
+		self::assertSame( array( $old->subject_ref( 'user:7' ) ), self::column( Schema::DELIVERIES, 'data_subject_ref' ) );
 
 		$rotating = self::vault( $new_key, $old_key );
+		self::assertSame( array( $rotating->subject_ref( 'user:7' ), $old->subject_ref( 'user:7' ) ), $rotating->subject_refs( 'user:7' ), 'Lookups during a rotation try both keys.' );
 		$rotation = new VaultRotation( self::wpdb(), $rotating );
 		self::assertSame(
 			array(
@@ -48,13 +50,16 @@ final class VaultRotationTest extends IntegrationTestCase {
 				'revision_definitions' => 1,
 				'credential_secrets'   => 1,
 				'delivery_requests'    => 1,
+				'delivery_subjects'    => 1,
 			),
 			$rotation->pending()
 		);
 
 		$batch = $rotation->reseal_batch( 100 );
-		self::assertSame( array( 4, 0, 0, true ), array( $batch['resealed'], $batch['failed'], $batch['skipped'], $batch['complete'] ) );
-		self::assertSame( array( 0, 0, 0, 0 ), array_values( (array) $rotation->pending() ) );
+		self::assertSame( array( 5, 0, 0, true ), array( $batch['resealed'], $batch['failed'], $batch['skipped'], $batch['complete'] ) );
+		self::assertSame( array( 0, 0, 0, 0, 0 ), array_values( (array) $rotation->pending() ) );
+		self::assertSame( array( self::vault( $new_key )->subject_ref( 'user:7' ) ), self::column( Schema::DELIVERIES, 'data_subject_ref' ), 'The subject is re-hashed under the new key.' );
+		self::assertNotSame( $old->subject_ref( 'user:7' ), self::vault( $new_key )->subject_ref( 'user:7' ) );
 		self::assertSame( '{"request":1}', ( new DeliveryRepository( self::wpdb(), self::vault( $new_key ), new FixedClock() ) )->request( $delivery ) );
 		self::assertSame( array( (string) $rotating->current_key_id() ), self::column( Schema::CREDENTIALS, 'key_version' ) );
 

@@ -1,7 +1,8 @@
 /**
  * Delivery history, cancel, replay and test sends (ADR-0021). Answers are parsed defensively:
  * they hold identifiers, states, codes, times and a masked request, never a body, a header
- * value, an idempotency key or a secret.
+ * value, an idempotency key or a secret. The one exception is an explicit, audited reveal
+ * (ADR-0028), which is never stored by the client.
  */
 
 /**
@@ -229,6 +230,53 @@ export async function cancelDelivery(
 	await client.send( 'POST', `deliveries/${ id }/cancel`, {
 		confirm: true,
 	} );
+}
+
+export interface RevealedRequest {
+	method: string;
+	url: string;
+	headers: { name: string; value: string }[];
+	contentType: string | null;
+	/** Null when there is no body, or it is not text. */
+	body: string | null;
+	bodyBytes: number | null;
+	authentication: string;
+}
+
+export function parseRevealed( raw: unknown ): RevealedRequest {
+	const data = obj( raw );
+	return {
+		method: str( data.method ),
+		url: str( data.url ),
+		headers: list( data.headers ).map( ( header ) => {
+			const item = obj( header );
+			return { name: str( item.name ), value: str( item.value ) };
+		} ),
+		contentType: nstr( data.content_type ),
+		body: nstr( data.body ),
+		bodyBytes: nint( data.body_bytes ),
+		authentication: str( data.authentication, 'none' ),
+	};
+}
+
+/**
+ * Reveals a delivery's frozen request. The server records who revealed it and when, never
+ * the content, and answers with `no-store`.
+ *
+ * @param client Client.
+ * @param id     Delivery ID.
+ */
+export async function revealDelivery(
+	client: Client,
+	id: number
+): Promise< RevealedRequest > {
+	return parseRevealed(
+		(
+			await client.send( 'POST', `deliveries/${ id }/reveal`, {
+				confirm: true,
+			} )
+		).data
+	);
 }
 
 export interface Queued {

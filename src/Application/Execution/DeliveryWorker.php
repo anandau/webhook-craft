@@ -21,6 +21,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\PersistenceException;
 
 /**
  * Runs one attempt of one delivery (ARCHITECTURE.md §11.2 steps 4–5; ADR-0017).
@@ -139,6 +140,11 @@ final class DeliveryWorker {
 					$request = $this->outbound( $delivery, $stored, $credential );
 				}
 			}
+		} catch ( PersistenceException $e ) {
+			$outcome = 'webhook_craft_request_not_found' === $e->getMessage()
+				// Erased after it was claimed (D68): nothing is left to send, now or later.
+				? new AttemptOutcome( DeliveryRecord::BLOCKED, AttemptOutcome::BLOCKED, null, 'webhook_craft_delivery_request_erased' )
+				: $this->classifier->classify( TransportResult::not_sent( self::code( $e ), 0 ), $delivery->retry_mode, null !== $stored && null !== $stored->idempotency_header, $claim->attempt_no, $delivery->max_attempts, $this->clock->now() );
 		} catch ( Throwable $e ) {
 			$outcome = $this->classifier->classify( TransportResult::not_sent( self::code( $e ), 0 ), $delivery->retry_mode, null !== $stored && null !== $stored->idempotency_header, $claim->attempt_no, $delivery->max_attempts, $this->clock->now() );
 		}
