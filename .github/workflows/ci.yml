@@ -665,9 +665,9 @@ jobs:
           else
             printf '%s\n' "$versions" | grep -q 'WooCommerce absent' || { echo '::error::WooCommerce is active'; exit 1; }
           fi
-          wpcli eval-file wp-content/webhook-craft-tests/Release/release-setup.php | tee setup.log
+          wpcli eval 'require ABSPATH . "wp-content/webhook-craft-tests/Release/release-setup.php";' | tee setup.log
           grep -qx 'WEBHOOK_CRAFT_SMOKE=setup ok' setup.log
-          wpcli eval-file wp-content/webhook-craft-tests/Release/release-run.php | tee run.log
+          wpcli eval 'require ABSPATH . "wp-content/webhook-craft-tests/Release/release-run.php";' | tee run.log
           grep -qx 'WEBHOOK_CRAFT_SMOKE=run ok' run.log
           # The WP-CLI commands, from the zip, under real WP-CLI: each prints JSON and exits 0.
           wpcli webhook-craft health | tee health.json

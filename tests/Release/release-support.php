@@ -2,7 +2,7 @@
 /**
  * Shared by the release smoke test (decision D70, checkpoint 5D): `release-setup.php` and
  * `release-run.php`. CI installs the release zip on a clean WordPress, without Node or
- * Composer, and runs the two files with `wp eval-file`, in two WP-CLI calls, because triggers
+ * Composer, and loads the two files with `wp eval "require …"`, in two WP-CLI calls, because triggers
  * are subscribed when the plugin boots. Each prints one line, `WEBHOOK_CRAFT_SMOKE=<step> ok`,
  * which CI checks. They refuse any site other than the disposable release site of
  * .wp-env.release.json.
