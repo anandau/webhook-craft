@@ -48,6 +48,7 @@ final class RetentionTest extends IntegrationTestCase {
 		delete_option( DataSettings::RETENTION_OPTION );
 		delete_option( DataSettings::UNINSTALL_OPTION );
 		delete_option( RetentionJob::HEALTH_OPTION );
+		delete_option( RetentionJob::CURSOR_OPTION );
 
 		$this->vault    = self::vault();
 		$flows          = new FlowRepository( self::wpdb(), $this->vault, new FixedClock() );
@@ -59,6 +60,7 @@ final class RetentionTest extends IntegrationTestCase {
 		delete_option( DataSettings::RETENTION_OPTION );
 		delete_option( DataSettings::UNINSTALL_OPTION );
 		delete_option( RetentionJob::HEALTH_OPTION );
+		delete_option( RetentionJob::CURSOR_OPTION );
 		parent::tearDown();
 	}
 
@@ -188,14 +190,14 @@ final class RetentionTest extends IntegrationTestCase {
 		self::attempt( $old_failed->id );
 		self::attempt( $recent->id );
 
-		self::assertSame( 2, self::retention()->purge( 30, 200 ) );
+		self::assertSame( 2, self::retention()->purge( 30, 200 )['purged'] );
 
 		self::assertSame(
 			array( false, false, true, true, true, true, true ),
 			array_map( static fn ( DeliveryRecord $d ): bool => self::kept( $d->id ), array( $old_failed, $old_delivered, $recent, $queued, $retrying, $sending, $no_end_time ) )
 		);
 		self::assertSame( array( (string) $recent->id ), self::column( Schema::ATTEMPTS, 'delivery_id' ), 'Attempts go with their delivery only.' );
-		self::assertSame( 0, self::retention()->purge( 30, 200 ), 'Nothing more to purge.' );
+		self::assertSame( 0, self::retention()->purge( 30, 200 )['purged'], 'Nothing more to purge.' );
 	}
 
 	public function test_the_period_is_the_setting(): void {
@@ -220,6 +222,7 @@ final class RetentionTest extends IntegrationTestCase {
 				'last_purged'     => 1,
 				'waiting_expired' => 0,
 				'last_expired_at' => null,
+				'too_large'       => 0,
 			),
 			RetentionJob::health()
 		);
@@ -231,7 +234,7 @@ final class RetentionTest extends IntegrationTestCase {
 		$this->replay( $original, 2, DeliveryRecord::DELIVERED, 5, 5 );
 		$nested = $this->replay( $first, 1, DeliveryRecord::FAILED, 45, 45 );
 
-		self::assertSame( 0, self::retention()->purge( 30, 200 ), 'The second replay is recent: the whole family stays.' );
+		self::assertSame( 0, self::retention()->purge( 30, 200 )['purged'], 'The second replay is recent: the whole family stays.' );
 		self::assertTrue( self::kept( $first->id ) );
 		self::assertTrue( self::kept( $nested->id ) );
 		// The replay confirmation compares the count an administrator saw with this one
@@ -250,7 +253,7 @@ final class RetentionTest extends IntegrationTestCase {
 		$nested   = $this->replay( $first, 1, DeliveryRecord::CANCELLED, 40, 40 );
 		self::attempt( $second->id );
 
-		self::assertSame( 4, self::retention()->purge( 30, 200 ) );
+		self::assertSame( 4, self::retention()->purge( 30, 200 )['purged'] );
 		self::assertSame( 0, self::rows( Schema::DELIVERIES ) );
 		self::assertSame( 0, self::rows( Schema::ATTEMPTS ) );
 		self::assertFalse( self::kept( $nested->id ) );
@@ -261,8 +264,110 @@ final class RetentionTest extends IntegrationTestCase {
 		$replay   = $this->replay( $original, 1, DeliveryRecord::FAILED, 50, 50 );
 		self::wpdb()->delete( self::wpdb()->prefix . Schema::DELIVERIES, array( 'id' => $original->id ) );
 
-		self::assertSame( 1, self::retention()->purge( 30, 200 ) );
+		self::assertSame( 1, self::retention()->purge( 30, 200 )['purged'] );
 		self::assertFalse( self::kept( $replay->id ) );
+	}
+
+	/**
+	 * Copies of a finished delivery, as replays of a parent; never decrypted.
+	 *
+	 * @param DeliveryRecord $seed      Delivery copied.
+	 * @param int            $count     Copies.
+	 * @param int|null       $parent_id Parent of every copy, or none.
+	 * @return list<int> Their IDs.
+	 */
+	private static function copies( DeliveryRecord $seed, int $count, ?int $parent_id ): array {
+		$table = self::wpdb()->prefix . Schema::DELIVERIES;
+		$ids   = array();
+		for ( $copy = 0; $copy < $count; $copy++ ) {
+			self::wpdb()->query(
+				(string) self::wpdb()->prepare(
+					'INSERT INTO %i (uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, is_test, dedupe_hash, parent_delivery_id, status, request_cipher, idempotency_key, retry_mode, attempt_count, max_attempts, created_at, updated_at, terminal_at)
+					SELECT UUID(), flow_id, revision_id, UUID(), trigger_id, source_type, source_id, is_test, SHA2(UUID(), 256), NULLIF(%d, 0), status, request_cipher, SHA2(UUID(), 256), retry_mode, attempt_count, max_attempts, created_at, updated_at, terminal_at FROM %i WHERE id = %d',
+					$table,
+					(int) $parent_id,
+					$table,
+					$seed->id
+				)
+			);
+			$ids[] = (int) self::wpdb()->insert_id;
+		}
+
+		return $ids;
+	}
+
+	public function test_a_pass_never_deletes_more_than_its_batch_and_continues_where_it_stopped(): void {
+		$big   = $this->delivery( DeliveryRecord::FAILED, 60, 60 );
+		$small = $this->delivery( DeliveryRecord::FAILED, 59, 59 );
+		$last  = $this->delivery( DeliveryRecord::FAILED, 58, 58 );
+		self::copies( $big, 149, $big->id );
+		self::copies( $small, 99, $small->id );
+
+		$first = self::retention()->purge( 30, 200 );
+		self::assertSame( 150, $first['purged'], 'The second family (100) does not fit in the 50 left.' );
+		self::assertFalse( $first['wrapped'] );
+		self::assertTrue( self::kept( $small->id ) );
+
+		$second = self::retention()->purge( 30, 200, $first['after'] );
+		self::assertSame( 101, $second['purged'], 'The next pass starts with the family that waited.' );
+		self::assertFalse( self::kept( $last->id ) );
+		self::assertSame( 0, self::rows( Schema::DELIVERIES ) );
+
+		$alone = $this->delivery( DeliveryRecord::FAILED, 60, 60 );
+		self::copies( $alone, 299, $alone->id );
+		self::assertSame( 300, self::retention()->purge( 30, 200 )['purged'], 'A family larger than the batch is purged in a pass of its own.' );
+	}
+
+	public function test_kept_families_do_not_hold_back_later_ones(): void {
+		$kept = array();
+		for ( $family = 0; $family < 3; $family++ ) {
+			$original = $this->delivery( DeliveryRecord::FAILED, 60, 60 );
+			$this->replay( $original, 1, DeliveryRecord::DELIVERED, 1, 1 );
+			$kept[] = $original->id;
+		}
+		$later = $this->delivery( DeliveryRecord::FAILED, 40, 40 );
+
+		$first = self::retention()->purge( 30, 200, array( '', 0 ) );
+		self::assertSame( 1, $first['purged'], 'The kept families are passed over.' );
+		self::assertFalse( self::kept( $later->id ) );
+
+		$again = self::retention()->purge( 30, 200, $first['after'] );
+		self::assertTrue( $again['wrapped'], 'At the end the cursor starts again.' );
+		self::assertSame( DeliveryRetention::START, $again['after'] );
+
+		$job = new RetentionJob( self::retention(), new FixedClock() );
+		$job->run();
+		$job->run();
+		self::assertSame( array( true, true, true ), array_map( static fn ( int $id ): bool => self::kept( $id ), $kept ) );
+	}
+
+	public function test_a_family_too_large_is_kept_counted_and_read_within_its_bound(): void {
+		$root     = $this->delivery( DeliveryRecord::FAILED, 60, 60 );
+		$children = self::copies( $root, 30, $root->id );
+		foreach ( $children as $child ) {
+			$copy = $this->outbox()->find( $child );
+			self::assertNotNull( $copy );
+			self::copies( $copy, 20, $child );
+		}
+		self::assertSame( 631, self::rows( Schema::DELIVERIES ) );
+
+		$connection = $this->connection();
+		$result     = ( new DeliveryRetention( $connection, new FixedClock() ) )->purge( 30, 200 );
+
+		self::assertSame( array( 0, 1 ), array( $result['purged'], $result['too_large'] ) );
+		self::assertSame( 631, self::rows( Schema::DELIVERIES ), 'Nothing of it is deleted.' );
+		self::assertNotSame( array(), $connection->queries );
+		foreach ( $connection->queries as $query ) {
+			if ( 1 === preg_match( '/WHERE parent_delivery_id IN .* LIMIT (\d+) FOR UPDATE/', $query, $limit ) ) {
+				self::assertLessThanOrEqual( DeliveryRetention::MAX_FAMILY + 1, (int) $limit[1], 'No read returns more than the family may have.' );
+			}
+		}
+		self::assertSame( 1, preg_match_all( '/LIMIT 470 FOR UPDATE/', implode( "\n", $connection->queries ) ), 'The grandchildren are read with the 469 places left, plus one.' );
+
+		$job = new RetentionJob( self::retention(), new FixedClock() );
+		$job->run();
+		$job->run();
+		self::assertSame( 1, RetentionJob::health()['too_large'], 'Reported once the cycle ends.' );
 	}
 
 	public function test_one_call_is_bounded_on_a_large_outbox(): void {
@@ -284,7 +389,7 @@ final class RetentionTest extends IntegrationTestCase {
 		self::assertSame( $total, self::rows( Schema::DELIVERIES ) );
 		self::assertTrue( self::kept( $seed->id ) );
 
-		self::assertSame( RetentionJob::BATCH, self::retention()->purge( 30, RetentionJob::BATCH ) );
+		self::assertSame( RetentionJob::BATCH, self::retention()->purge( 30, RetentionJob::BATCH )['purged'] );
 		self::assertSame( $total - RetentionJob::BATCH, self::rows( Schema::DELIVERIES ) );
 
 		self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET status = %s, terminal_at = NULL', $table, DeliveryRecord::QUEUED ) );

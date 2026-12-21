@@ -36,8 +36,9 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 
 ## Phase 5, checkpoint 5A: what exists (in review)
 
-- Settings `retention_days` (1–90, default 30) and `delete_data_on_uninstall` (off) in `GET`/`PATCH /settings`, checked before any change of the request is applied (ADR-0027, proposed).
-- A retention pass at the end of each watchdog run, whether or not sending is allowed: waiting work older than 7 days is cancelled with `webhook_craft_waiting_expired` and no attempt; whole finished replay families past the period are purged with their attempts, about 200 deliveries per pass, so replay numbering and confirmation never restart (F1). Counts in `GET /health` and on the Status screen.
+- Settings `retention_days` (1–90, default 30) and `delete_data_on_uninstall` (off) in `GET`/`PATCH /settings`, checked before any change of the request is applied (ADR-0027, accepted with corrections, D71: B).
+- No waiting delivery older than 7 days is ever sent: the claim cancels it with `webhook_craft_waiting_expired` and no attempt, and so does a retention pass at the end of each watchdog run, whether or not sending is allowed.
+- Whole finished replay families past the period are purged with their attempts, never more than 200 deliveries per pass, from a cursor kept between passes, so replay numbering and confirmation never restart (F1). A replay locks the delivery it replays, so replay and purge take turns. Families over 500 members are kept and reported. Counts in `GET /health` and on the Status screen.
 - Schema version 4: index `parent` on `parent_delivery_id`.
 - `uninstall.php`: nothing deleted by default; with the opt-in, only the plugin's tables, options, capabilities (roles and users) and its own Action Scheduler group, per site of a network.
 - Status screen "Data" card with help about purged deliveries and duplicate detection.

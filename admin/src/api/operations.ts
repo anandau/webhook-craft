@@ -234,6 +234,8 @@ export interface Health {
 		lastPurged: number;
 		waitingExpired: number;
 		lastExpiredAt: string | null;
+		/** Families kept because they are too large to purge automatically. */
+		tooLarge: number;
 	};
 	/** Whether `phone.normalize` can run here (D57); null when not reported. */
 	phoneFormatting: boolean | null;
@@ -281,6 +283,7 @@ export function parseHealth( raw: unknown ): Health {
 			lastPurged: int( retention.last_purged ),
 			waitingExpired: int( retention.waiting_expired ),
 			lastExpiredAt: nstr( retention.last_expired_at ),
+			tooLarge: int( retention.too_large ),
 		},
 		phoneFormatting: typeof phone === 'boolean' ? phone : null,
 		woocommerce: {

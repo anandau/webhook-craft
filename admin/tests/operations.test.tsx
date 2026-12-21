@@ -426,6 +426,7 @@ describe( 'data settings', () => {
 			lastPurged: 0,
 			waitingExpired: 0,
 			lastExpiredAt: null,
+			tooLarge: 0,
 		} );
 	} );
 } );
@@ -455,6 +456,7 @@ describe( 'health', () => {
 					last_purged: 12,
 					waiting_expired: 3,
 					last_expired_at: '2026-12-19T10:00:00Z',
+					too_large: 2,
 				},
 				converters: { phone: false },
 				integrations: {
@@ -484,6 +486,7 @@ describe( 'health', () => {
 		expect( text ).toContain( '30 days (last run ' );
 		expect( text ).toContain( ', 12 purged)' );
 		expect( text ).toContain( '3 cancelled after waiting 7 days' );
+		expect( text ).toContain( '2 deliveries with more than 500 replays' );
 		expect( text ).toContain(
 			'Phone formattingNot available: PHP on this server has neither the mbstring nor the iconv extension'
 		);

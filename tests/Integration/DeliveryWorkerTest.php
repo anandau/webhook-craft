@@ -33,6 +33,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryHistory;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
@@ -481,6 +482,58 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		self::assertSame( array(), $transport->requests );
 		self::assertSame( array( DeliveryRecord::QUEUED, 0 ), array( $this->reread( $delivery->id )->status, $this->reread( $delivery->id )->attempt_count ) );
 		self::assertSame( array(), self::attempts( $delivery->id ) );
+	}
+
+	public function test_work_that_waited_more_than_seven_days_is_never_sent(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$transport          = new FakeTransport( array( TransportResult::response( 202, null, 5 ) ) );
+		$week               = DeliveryRetention::MAX_WAITING_DAYS * DAY_IN_SECONDS;
+
+		// Held for the whole week, then sending resumes before any retention pass has run.
+		$this->worker( $transport, $week - 60, false )->run( $delivery->id );
+		self::assertSame( DeliveryRecord::QUEUED, $this->reread( $delivery->id )->status );
+		$this->worker( $transport, $week + 1 )->run( $delivery->id );
+
+		self::assertSame( array(), $transport->requests, 'Nothing is sent after seven days, whatever ran first.' );
+		$after = $this->reread( $delivery->id );
+		self::assertSame( array( DeliveryRecord::CANCELLED, DeliveryRetention::WAITING_EXPIRED, 0 ), array( $after->status, $after->last_error_code, $after->attempt_count ) );
+		self::assertSame( array(), self::attempts( $delivery->id ) );
+
+		// A retrying delivery is cancelled the same way, and the limit is the creation time.
+		list( , $retrying ) = $this->queued( self::flow() );
+		self::wpdb()->update( self::wpdb()->prefix . Schema::DELIVERIES, array( 'status' => DeliveryRecord::RETRY_WAIT ), array( 'id' => $retrying->id ) );
+		$this->worker( $transport, $week - 1 )->run( $retrying->id );
+		self::assertCount( 1, $transport->requests, 'Just inside the limit it is still sent.' );
+	}
+
+	public function test_a_backlog_larger_than_a_retention_batch_is_never_sent(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$table              = self::wpdb()->prefix . Schema::DELIVERIES;
+		for ( $copy = 0; $copy < 250; $copy++ ) {
+			// Copies of the waiting delivery, each with its own identity; never decrypted here.
+			self::wpdb()->query(
+				(string) self::wpdb()->prepare(
+					'INSERT INTO %i (uuid, flow_id, revision_id, event_uuid, trigger_id, source_type, source_id, is_test, dedupe_hash, status, request_cipher, idempotency_key, retry_mode, attempt_count, max_attempts, next_attempt_at, created_at, updated_at)
+					SELECT UUID(), flow_id, revision_id, UUID(), trigger_id, source_type, source_id, is_test, SHA2(UUID(), 256), status, request_cipher, SHA2(UUID(), 256), retry_mode, attempt_count, max_attempts, next_attempt_at, created_at, updated_at FROM %i WHERE id = %d',
+					$table,
+					$table,
+					$delivery->id
+				)
+			);
+		}
+		$week = DeliveryRetention::MAX_WAITING_DAYS * DAY_IN_SECONDS;
+
+		self::assertSame( 200, ( new DeliveryRetention( self::wpdb(), self::at( $week + 1 ) ) )->expire_waiting( 200 ) );
+		$left = self::wpdb()->get_col( self::wpdb()->prepare( 'SELECT id FROM %i WHERE status = %s ORDER BY id DESC', $table, DeliveryRecord::QUEUED ) );
+		self::assertCount( 51, $left, 'One pass leaves the rest of the backlog waiting.' );
+
+		$transport = new FakeTransport();
+		foreach ( $left as $id ) {
+			$this->worker( $transport, $week + 1 )->run( (int) $id );
+		}
+		self::assertSame( array(), $transport->requests );
+		self::assertSame( '0', self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE status <> %s', $table, DeliveryRecord::CANCELLED ) ) );
+		self::assertSame( '0', self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::ATTEMPTS ) ) );
 	}
 
 	public function test_a_proxy_in_the_environment_holds_deliveries_without_an_attempt(): void {

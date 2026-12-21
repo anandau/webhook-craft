@@ -1,6 +1,6 @@
 # ADR-0027: Retention, uninstall and their settings (checkpoint 5A)
 
-- Status: **Proposed**. It applies D67 (with the F1 correction from the PR #38 review).
+- Status: **Accepted with corrections (D71: B, 2026-12-21, PR #39)**. It applies D67 (with the F1 correction from the PR #38 review). The corrections, from the round-0 review of PR #39: no waiting delivery older than 7 days is ever sent; replay and purge are serialized; a pass never deletes more than its batch; oversized families are reported; the purge keeps a cursor between passes.
 - Date: 2026-12-21
 - Relates to:
   - ARCHITECTURE.md §11.1 (delivery states), §11.2 step 7 (the watchdog), §12 (dedupe), §15 (privacy and uninstall).
@@ -26,14 +26,14 @@ D67 sets the rules: finished deliveries are kept 30 days by default (1 to 90 all
 
 It runs at the end of each watchdog run (every 5 minutes, on Action Scheduler), on a current schema only. It runs whether or not sending is allowed, because it only ends or removes local work. A failure is recorded in the dispatch health with its code (`webhook_craft_retention_failed` when there is none) and does not stop the watchdog.
 
-1. **Waiting work that expired:** a delivery queued or waiting for a retry and created more than 7 days ago is cancelled with `last_error_code = webhook_craft_waiting_expired`, `terminal_at` now and no attempt. There is no new state: it is an ordinary cancellation (§11.1). A delivery being sent is never touched; the watchdog's lease expiry handles it. At most 200 per pass.
-2. **Purge:** whole replay families past the retention period. A pass stops once it has deleted 200 deliveries; since a family is never split, the last family can take it a little past 200.
+1. **Waiting work that expired:** a delivery queued or waiting for a retry and created more than 7 days ago is never sent. The claim that starts an attempt cancels it instead, in the same transaction, with `last_error_code = webhook_craft_waiting_expired`, `terminal_at` now and no attempt, so it holds whatever ran first (a worker after cron downtime, or right after sending resumes) and however large the backlog. The retention pass also cancels such deliveries, at most 200 per pass, so they do not wait for a worker. There is no new state: it is an ordinary cancellation (§11.1). A delivery being sent is never touched; the watchdog's lease expiry handles it.
+2. **Purge:** whole replay families past the retention period. A pass never deletes more than 200 deliveries: a family that does not fit in what is left waits for the next pass, which starts with it. A family larger than 200 (and at most 500) is purged alone, in a pass that starts with it.
    - A family is an original delivery with every replay made from it or from its replays (`parent_delivery_id`, indexed from schema version 4). Test sends are their own one-member families.
    - A family is purged only when every member is in a terminal state with `terminal_at` before the cut-off. One member still waiting, being sent, or finished recently keeps the whole family. A family is never partly deleted, so replay numbering and the replay confirmation never restart (F1).
-   - The family is read again with locking reads in the transaction that deletes it, so a replay written at the same moment either waits for the purge or is seen by it. The delete is conditional on the same rules and must remove exactly the members read, or the transaction is rolled back. A replay written while its original was purged has no parent left and is the root of its own family from then on.
+   - **Replay and purge take turns (F2 of the PR #39 review).** The purge reads the family again with locking reads in the transaction that deletes it, every member included. A replay locks the delivery it replays, then counts its replays and writes the next one in the same transaction. So a replay that waited for a purge finds its delivery gone and is refused (`webhook_craft_delivery_not_found`, nothing written), and a purge that waited for a replay finds the new replay and keeps the family. A confirmation that saw an older count is refused as before. The delete is conditional on the same rules and must remove exactly the members read, or the transaction is rolled back. A replay whose original is gone some other way is the root of its own family.
    - Attempts are deleted with their deliveries, in the same transaction. No response excerpt is stored (D67), so none is left behind.
-   - Bounds: at most 1,000 families are looked at per pass, oldest first, and a family of more than 500 members is left in place (it would take one administrator more than 500 replays; it can be removed by hand). Kept families are looked at again on each pass, so more than 1,000 old families kept by a recent replay would delay the purge of newer ones; that needs more than 1,000 replays of old deliveries within one retention period.
-3. **Health:** the pass records its time, the deliveries it purged and the running count of expired waiting deliveries with the last time one expired (`webhook_craft_retention_health`, counts only, no IDs or content). `GET /health` returns them with the retention period, and the Status screen shows them.
+   - **Bounds:** at most 1,000 families are looked at per pass, oldest first, continuing from where the last pass stopped (`webhook_craft_retention_cursor`); at the end of the roots the cursor starts again from the beginning. Families kept because of a recent replay are therefore looked at once per cycle and do not hold back later ones. No read returns more than one family's limit: each level of a family is read with a limit of the members it may still have, plus one. A family of more than 500 members is kept (it would take more than 500 replays) and counted; the WP-CLI `prune` command of 5C can remove such families on request.
+3. **Health:** the pass records its time, the deliveries it purged, the running count of expired waiting deliveries with the last time one expired, and the families too large to purge automatically found in the last whole cycle (`webhook_craft_retention_health`, counts only, no IDs or content). `GET /health` returns them with the retention period, and the Status screen shows them.
 
 **Duplicate detection after a purge (§12):** the dedupe hash lives on the delivery row. Once a delivery is purged, the same event happening again (for example, an order status set back and forth months later) is no longer recognised as a duplicate. The setting's help text says so.
 
@@ -46,7 +46,7 @@ It runs at the end of each watchdog run (every 5 minutes, on Action Scheduler), 
   - its own scheduled actions, through Action Scheduler's API (`as_unschedule_all_actions` for the `webhook_craft` group) when it is loaded; never with SQL on Action Scheduler's tables, and never another group;
   - its five tables (`DROP TABLE IF EXISTS`);
   - its seven capabilities, from every role and from users given one directly;
-  - every option it writes (`Uninstaller::OPTIONS`; a test checks the list against every option constant in `src/`).
+  - every option it writes, the retention cursor included (`Uninstaller::OPTIONS`; a test checks the list against every option constant in `src/`).
 - The master key is configuration outside the database and is not touched. Deactivating never deletes data.
 
 ### Manual purge

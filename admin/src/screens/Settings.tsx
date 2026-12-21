@@ -765,6 +765,21 @@ export function HealthPanel( { client }: { client: Client } ) {
 								),
 					],
 					[
+						__( 'Kept, too large to purge', 'webhook-craft' ),
+						health.retention.tooLarge === 0
+							? __( 'None', 'webhook-craft' )
+							: sprintf(
+									/* translators: %d: number of delivery families. */
+									_n(
+										'%d delivery with more than 500 replays',
+										'%d deliveries with more than 500 replays',
+										health.retention.tooLarge,
+										'webhook-craft'
+									),
+									health.retention.tooLarge
+								),
+					],
+					[
 						__( 'Phone formatting', 'webhook-craft' ),
 						phoneLabel( health.phoneFormatting, unknown ),
 					],

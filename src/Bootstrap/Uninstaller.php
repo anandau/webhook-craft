@@ -51,6 +51,7 @@ final class Uninstaller {
 		DataSettings::RETENTION_OPTION,
 		DataSettings::UNINSTALL_OPTION,
 		RetentionJob::HEALTH_OPTION,
+		RetentionJob::CURSOR_OPTION,
 	);
 
 	/**

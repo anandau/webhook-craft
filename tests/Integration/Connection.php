@@ -32,6 +32,13 @@ final class Connection extends \wpdb {
 	public array $before = array();
 
 	/**
+	 * Every query sent or refused, in order.
+	 *
+	 * @var list<string>
+	 */
+	public array $queries = array();
+
+	/**
 	 * A new connection with the site's table prefix and errors kept out of test output.
 	 */
 	public static function open(): self {
@@ -51,6 +58,8 @@ final class Connection extends \wpdb {
 	 * @return int|bool
 	 */
 	public function query( $query ) {
+		$this->queries[] = (string) $query;
+
 		foreach ( $this->before as $pattern => $callback ) {
 			if ( 1 === preg_match( $pattern, (string) $query ) ) {
 				unset( $this->before[ $pattern ] );

@@ -24,13 +24,16 @@ use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
  *   status) before the cut-off. A member still waiting, or finished recently, keeps the whole
  *   family. Numbering and the one-replay-per-view confirmation therefore never restart.
  * - **Concurrency:** a family is read again with locking reads inside the transaction that
- *   deletes it, so a replay written at the same moment either waits for the purge or is seen
- *   by it. The delete is conditional on the same rules and must remove exactly the members
- *   read, or the transaction is rolled back. A replay that was written while its original was
- *   being purged has no parent left; it is the root of its own family from then on.
- * - **Bounds:** at most `$limit` deliveries are deleted per call, and at most `SCAN_LIMIT`
- *   families are looked at, so one call is short even when old families are kept. Attempts
- *   are deleted with their delivery, in the same transaction.
+ *   deletes it, every member included. A replay locks the delivery it replays before it
+ *   counts and writes (`DeliveryRepository::replay_confirmed()`), so the two take turns: a
+ *   replay that waited for a purge finds its delivery gone and is refused, and a purge that
+ *   waited for a replay finds the new replay and keeps the family. The delete is conditional
+ *   on the same rules and must remove exactly the members read, or it is rolled back. A
+ *   replay whose original is gone some other way is the root of its own family.
+ * - **Bounds:** at most `$limit` deliveries are deleted per call (a larger family alone, in a
+ *   call that starts with it), at most `SCAN_LIMIT` families are looked at, and no read
+ *   returns more than one family's limit. The caller keeps the cursor between calls, so kept
+ *   families do not hold back later ones. Attempts are deleted with their delivery.
  */
 final class DeliveryRetention {
 
@@ -49,9 +52,24 @@ final class DeliveryRetention {
 	public const MAX_FAMILY = 500;
 
 	/**
+	 * The cursor before every root.
+	 */
+	public const START = array( '', 0 );
+
+	/**
 	 * Families read per query.
 	 */
 	private const PAGE = 50;
+
+	/**
+	 * `purge_family()`: the family has more than MAX_FAMILY members and is kept.
+	 */
+	private const TOO_LARGE = -1;
+
+	/**
+	 * `purge_family()`: the family does not fit in what is left of the batch.
+	 */
+	private const NO_ROOM = -2;
 
 	/**
 	 * Constructor.
@@ -96,38 +114,67 @@ final class DeliveryRetention {
 	}
 
 	/**
-	 * Purges whole replay families that finished more than `$days` days ago.
+	 * Purges whole replay families that finished more than `$days` days ago, continuing after
+	 * the cursor the previous pass returned.
 	 *
-	 * @param int $days  Retention period in days.
-	 * @param int $limit Most deliveries deleted.
-	 * @return int Deliveries deleted.
+	 * - At most `$limit` deliveries are deleted. A family that does not fit in what is left
+	 *   waits for the next pass, from the same place; a family larger than `$limit` is purged
+	 *   alone, in a pass that starts with it.
+	 * - A family of more than `MAX_FAMILY` members is kept and counted in `too_large`.
+	 * - At the end of the roots the cursor starts again from the beginning (`wrapped`), so
+	 *   families kept because of a recent replay are looked at again in the next cycle, and do
+	 *   not hold back the families after them.
+	 *
+	 * @param int               $days  Retention period in days.
+	 * @param int               $limit Most deliveries deleted.
+	 * @param array{string,int} $after The cursor the previous pass returned; the start by default.
+	 * @return array{purged: int, after: array{string,int}, too_large: int, wrapped: bool}
 	 * @throws PersistenceException When a query fails.
 	 */
-	public function purge( int $days, int $limit ): int {
-		$cutoff  = $this->at( -max( 1, $days ) * DAY_IN_SECONDS );
-		$limit   = max( 1, $limit );
-		$deleted = 0;
-		$scanned = 0;
-		$after   = array( '', 0 );
+	public function purge( int $days, int $limit, array $after = self::START ): array {
+		$cutoff    = $this->at( -max( 1, $days ) * DAY_IN_SECONDS );
+		$limit     = max( 1, $limit );
+		$deleted   = 0;
+		$scanned   = 0;
+		$too_large = 0;
+		$wrapped   = false;
 
 		while ( $deleted < $limit && $scanned < self::SCAN_LIMIT ) {
 			$roots = $this->roots( $cutoff, $after );
 			if ( array() === $roots ) {
+				$after   = self::START;
+				$wrapped = true;
 				break;
 			}
 
 			foreach ( $roots as $root ) {
+				if ( $deleted >= $limit || $scanned >= self::SCAN_LIMIT ) {
+					break 2;
+				}
 				++$scanned;
-				$after = $root;
-				if ( $deleted >= $limit || $scanned > self::SCAN_LIMIT ) {
-					break;
+
+				$room   = 0 === $deleted ? max( $limit, self::MAX_FAMILY ) : $limit - $deleted;
+				$result = $this->purge_family( $root[1], $cutoff, $room );
+				if ( self::NO_ROOM === $result ) {
+					// Not advanced: the next pass starts with this family.
+					break 2;
 				}
 
-				$deleted += $this->purge_family( $root[1], $cutoff );
+				$after = $root;
+				if ( self::TOO_LARGE === $result ) {
+					++$too_large;
+				} else {
+					$deleted += $result;
+				}
 			}
 		}
 
-		return $deleted;
+		return array(
+			'purged'    => $deleted,
+			'after'     => $after,
+			'too_large' => $too_large,
+			'wrapped'   => $wrapped,
+		);
 	}
 
 	/**
@@ -174,11 +221,12 @@ final class DeliveryRetention {
 	 *
 	 * @param int    $root   Root delivery ID.
 	 * @param string $cutoff Cut-off, UTC.
-	 * @return int Deliveries deleted: the family size, or 0 when it is kept.
+	 * @param int    $room   Most deliveries this family may have to be deleted now.
+	 * @return int Deliveries deleted: the family size, 0 when it is kept, TOO_LARGE, or NO_ROOM.
 	 * @throws PersistenceException When a query or the commit fails.
 	 * @throws \Throwable What a failed step threw, after the rollback.
 	 */
-	private function purge_family( int $root, string $cutoff ): int {
+	private function purge_family( int $root, string $cutoff, int $room ): int {
 		$wpdb    = $this->wpdb;
 		$session = $this->session();
 		if ( 0 !== Database::rows( $wpdb, $wpdb->query( 'START TRANSACTION' ) ) ) {
@@ -187,10 +235,20 @@ final class DeliveryRetention {
 
 		try {
 			$family = $this->family( $root );
-			if ( null === $family || ! $this->all_expired( $family, $cutoff ) ) {
+			if ( null === $family ) {
+				$this->rollback( $session );
+
+				return self::TOO_LARGE;
+			}
+			if ( ! $this->all_expired( $family, $cutoff ) ) {
 				$this->rollback( $session );
 
 				return 0;
+			}
+			if ( count( $family ) > $room ) {
+				$this->rollback( $session );
+
+				return self::NO_ROOM;
 			}
 
 			$deliveries = $this->table( Schema::DELIVERIES );
@@ -230,7 +288,8 @@ final class DeliveryRetention {
 
 	/**
 	 * A family's member IDs, root first, read with locking reads so no replay can be added
-	 * to it until the transaction ends; null when it is larger than MAX_FAMILY.
+	 * to it until the transaction ends; null when it is larger than MAX_FAMILY. No read
+	 * returns more rows than the family may still have, plus one.
 	 *
 	 * @param int $root Root delivery ID.
 	 * @return list<int>|null
@@ -249,16 +308,14 @@ final class DeliveryRetention {
 
 		while ( array() !== $level ) {
 			$members = array_merge( $members, $level );
-			if ( count( $members ) > self::MAX_FAMILY ) {
-				return null;
-			}
 
+			// Never more children than the family may still have, plus one to see it is over.
 			$children = Database::read(
 				$wpdb,
 				$wpdb->get_col(
 					$wpdb->prepare(
-						'SELECT id FROM %i WHERE parent_delivery_id IN (' . implode( ', ', array_fill( 0, count( $level ), '%d' ) ) . ') ORDER BY id FOR UPDATE',
-						array_merge( array( $table ), $level )
+						'SELECT id FROM %i WHERE parent_delivery_id IN (' . implode( ', ', array_fill( 0, count( $level ), '%d' ) ) . ') ORDER BY id LIMIT %d FOR UPDATE',
+						array_merge( array( $table ), $level, array( self::MAX_FAMILY - count( $members ) + 1 ) )
 					)
 				)
 			);
@@ -268,6 +325,9 @@ final class DeliveryRetention {
 				if ( is_numeric( $child ) && ! in_array( (int) $child, $members, true ) ) {
 					$level[] = (int) $child;
 				}
+			}
+			if ( count( $members ) + count( $level ) > self::MAX_FAMILY ) {
+				return null;
 			}
 		}
 

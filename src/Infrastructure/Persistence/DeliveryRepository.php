@@ -134,6 +134,81 @@ final class DeliveryRepository {
 	}
 
 	/**
+	 * Writes the next replay of a delivery when the administrator saw the current count, in one
+	 * transaction holding a lock on the delivery replayed (ADR-0021, ADR-0027).
+	 *
+	 * - Two replays of one delivery, and a replay and the retention purge of its family, take
+	 *   that lock in turn: the purge locks every member of a family before deleting it.
+	 * - A delivery purged before the lock is taken is refused as not found; nothing is written.
+	 * - The count is read after the lock is held, so a confirmation that saw an older count is
+	 *   refused, and replay numbers are never written twice.
+	 *
+	 * @param DeliveryRecord $original     The delivery replayed.
+	 * @param string         $request_json Its frozen request, decrypted.
+	 * @param string         $mode         `preserve` or `new`.
+	 * @param int            $expected     How many replays the administrator saw.
+	 * @throws PersistenceException `webhook_craft_delivery_not_found` when it is gone,
+	 *                              `webhook_craft_replay_limit`, `webhook_craft_replay_conflict`,
+	 *                              or when a query or the commit fails.
+	 * @throws \Throwable What a failed step threw, after the rollback.
+	 */
+	public function replay_confirmed( DeliveryRecord $original, string $request_json, string $mode, int $expected ): DeliveryRecord {
+		$wpdb    = $this->wpdb;
+		$session = $this->session();
+		if ( 0 !== Database::rows( $wpdb, $wpdb->query( 'START TRANSACTION' ) ) ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
+
+		try {
+			$locked = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE id = %d FOR UPDATE', $this->table(), $original->id ) ) );
+			if ( null === $locked ) {
+				throw new PersistenceException( 'webhook_craft_delivery_not_found' );
+			}
+
+			$count = $this->replays( $original );
+			if ( $count >= self::MAX_REPLAYS ) {
+				throw new PersistenceException( 'webhook_craft_replay_limit' );
+			}
+			if ( $expected !== $count ) {
+				// Replayed since the administrator looked.
+				throw new PersistenceException( 'webhook_craft_replay_conflict' );
+			}
+
+			list( $replay, $created ) = $this->replay( $original, $request_json, $mode, $count + 1 );
+			if ( ! $created ) {
+				throw new PersistenceException( 'webhook_craft_replay_conflict' );
+			}
+		} catch ( \Throwable $e ) {
+			$wpdb->query( 'ROLLBACK' );
+
+			throw $e;
+		}
+
+		if ( false === $wpdb->query( 'COMMIT' ) || '' !== $wpdb->last_error || $this->session() !== $session ) {
+			$wpdb->query( 'ROLLBACK' );
+
+			throw new PersistenceException( 'webhook_craft_commit_uncertain' );
+		}
+
+		return $replay;
+	}
+
+	/**
+	 * The connection ID.
+	 *
+	 * @throws PersistenceException When it cannot be read.
+	 */
+	private function session(): int {
+		$wpdb    = $this->wpdb;
+		$session = Database::count( $wpdb, $wpdb->get_var( 'SELECT CONNECTION_ID()' ) );
+		if ( $session < 1 ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
+
+		return $session;
+	}
+
+	/**
 	 * How many replays of a delivery are written: replay sequence numbers have no gaps, so this
 	 * is the last number whose hash is written. Each check is a lookup on the unique hash index.
 	 *

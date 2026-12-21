@@ -49,7 +49,9 @@ final class DeliveryQueue {
 
 	/**
 	 * Claims a due delivery and starts its next attempt, or returns null when it is not due,
-	 * not claimable, out of attempts, or another worker won.
+	 * not claimable, out of attempts, or another worker won. A waiting delivery created more
+	 * than `DeliveryRetention::MAX_WAITING_DAYS` ago is cancelled instead, with
+	 * `webhook_craft_waiting_expired` and no attempt, and null is returned.
 	 *
 	 * @param int $delivery_id   Delivery ID.
 	 * @param int $lease_seconds Lease length; longer than the longest request.
@@ -61,6 +63,7 @@ final class DeliveryQueue {
 		$deliveries = $this->table( Schema::DELIVERIES );
 		$now        = $this->now();
 		$token      = bin2hex( random_bytes( 32 ) );
+		$cutoff     = $this->at( -DeliveryRetention::MAX_WAITING_DAYS * DAY_IN_SECONDS );
 
 		$session = $this->session();
 		if ( 0 !== Database::rows( $wpdb, $wpdb->query( 'START TRANSACTION' ) ) ) {
@@ -68,11 +71,37 @@ final class DeliveryQueue {
 		}
 
 		try {
+			// Work that waited longer than the limit is never sent, whatever ran first (D67;
+			// ADR-0027): it is cancelled here, with no attempt, and not claimed.
+			$expired = Database::rows(
+				$wpdb,
+				$wpdb->query(
+					(string) $wpdb->prepare(
+						'UPDATE %i SET status = %s, last_error_code = %s, next_attempt_at = NULL, terminal_at = %s, updated_at = %s WHERE id = %d AND status IN (%s, %s) AND created_at < %s AND CONNECTION_ID() = %d',
+						$deliveries,
+						DeliveryRecord::CANCELLED,
+						DeliveryRetention::WAITING_EXPIRED,
+						$now,
+						$now,
+						$delivery_id,
+						self::CLAIMABLE[0],
+						self::CLAIMABLE[1],
+						$cutoff,
+						$session
+					)
+				)
+			);
+			if ( 0 !== $expired ) {
+				$this->commit( $session );
+
+				return null;
+			}
+
 			$claimed = Database::rows(
 				$wpdb,
 				$wpdb->query(
 					(string) $wpdb->prepare(
-						'UPDATE %i SET status = %s, lease_token = %s, lease_until = %s, attempt_count = attempt_count + 1, updated_at = %s WHERE id = %d AND status IN (%s, %s) AND next_attempt_at <= %s AND attempt_count < max_attempts AND CONNECTION_ID() = %d',
+						'UPDATE %i SET status = %s, lease_token = %s, lease_until = %s, attempt_count = attempt_count + 1, updated_at = %s WHERE id = %d AND status IN (%s, %s) AND next_attempt_at <= %s AND created_at >= %s AND attempt_count < max_attempts AND CONNECTION_ID() = %d',
 						$deliveries,
 						DeliveryRecord::SENDING,
 						$token,
@@ -82,6 +111,7 @@ final class DeliveryQueue {
 						self::CLAIMABLE[0],
 						self::CLAIMABLE[1],
 						$now,
+						$cutoff,
 						$session
 					)
 				)

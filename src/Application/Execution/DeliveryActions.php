@@ -142,22 +142,9 @@ final class DeliveryActions {
 			throw new PersistenceException( 'webhook_craft_idempotency_unsupported' );
 		}
 
-		$count = $this->deliveries->replays( $delivery );
-		if ( $count >= DeliveryRepository::MAX_REPLAYS ) {
-			throw new PersistenceException( 'webhook_craft_replay_limit' );
-		}
-
-		if ( $expected !== $count ) {
-			// Replayed since the administrator looked.
-			throw new PersistenceException( 'webhook_craft_replay_conflict' );
-		}
-
-		// The sequence number's hash is unique: of two requests that saw the same count, one
-		// writes the replay and the other finds it written.
-		list( $replay, $created ) = $this->deliveries->replay( $delivery, $json, $mode, $count + 1 );
-		if ( ! $created ) {
-			throw new PersistenceException( 'webhook_craft_replay_conflict' );
-		}
+		// Checked and written under a lock on the delivery replayed, which the retention purge
+		// takes too (ADR-0027): a replay counted before a purge cannot be written after it.
+		$replay = $this->deliveries->replay_confirmed( $delivery, $json, $mode, $expected );
 
 		// The row is durable; a job that fails to schedule is repaired by the watchdog.
 		$this->scheduler?->schedule_delivery( $replay->id, $this->clock->now()->getTimestamp() );
