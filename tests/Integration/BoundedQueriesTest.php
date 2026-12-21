@@ -142,7 +142,6 @@ final class BoundedQueriesTest extends IntegrationTestCase {
 	 *
 	 * @param Connection $db Connection.
 	 * @return list<string>
-	 * @phpstan-impure
 	 */
 	private static function queries( Connection $db ): array {
 		return $db->sent;
