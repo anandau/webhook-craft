@@ -24,6 +24,7 @@ import { __, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import { FocusableButton } from '../components/FocusableButton';
 import type { Catalog, OperatorInfo, TransformerInfo } from '../api/flows';
 import { JsonTextField } from '../components/JsonTextField';
 import { OptionsForm } from '../components/OptionsForm';
@@ -214,11 +215,10 @@ function RowControls( {
 }: RowControlsProps ) {
 	return (
 		<div className="webhook-craft-row-controls">
-			<Button
+			<FocusableButton
 				size="small"
 				variant="tertiary"
 				disabled={ index === 0 }
-				accessibleWhenDisabled
 				label={ sprintf(
 					/* translators: %s: row name, such as "entry 2". */
 					__( 'Move %s up', 'webhook-craft' ),
@@ -227,12 +227,11 @@ function RowControls( {
 				onClick={ () => onMove( index - 1 ) }
 			>
 				{ __( 'Up', 'webhook-craft' ) }
-			</Button>
-			<Button
+			</FocusableButton>
+			<FocusableButton
 				size="small"
 				variant="tertiary"
 				disabled={ index === count - 1 }
-				accessibleWhenDisabled
 				label={ sprintf(
 					/* translators: %s: row name, such as "entry 2". */
 					__( 'Move %s down', 'webhook-craft' ),
@@ -241,7 +240,7 @@ function RowControls( {
 				onClick={ () => onMove( index + 1 ) }
 			>
 				{ __( 'Down', 'webhook-craft' ) }
-			</Button>
+			</FocusableButton>
 			<Button
 				size="small"
 				variant="tertiary"

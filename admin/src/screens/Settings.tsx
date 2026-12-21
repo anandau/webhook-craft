@@ -19,6 +19,7 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import { FocusableButton } from '../components/FocusableButton';
 import type { Client } from '../api/client';
 import { ApiError } from '../api/client';
 import {
@@ -390,17 +391,16 @@ function ReleaseDialog( {
 				<Button variant="secondary" onClick={ onClose }>
 					{ __( 'Cancel', 'webhook-craft' ) }
 				</Button>
-				<Button
+				<FocusableButton
 					variant="primary"
 					isBusy={ busy }
 					disabled={ busy || ( ask && choice === '' ) }
-					accessibleWhenDisabled
 					onClick={ () =>
 						onConfirm( choice === '' ? undefined : choice )
 					}
 				>
 					{ __( 'Confirm', 'webhook-craft' ) }
-				</Button>
+				</FocusableButton>
 			</div>
 		</Modal>
 	);
@@ -545,15 +545,14 @@ export function DataControls( { client }: { client: Client } ) {
 							onChange={ setRemove }
 						/>
 						<div className="webhook-craft-data-actions">
-							<Button
+							<FocusableButton
 								variant="primary"
 								isBusy={ busy }
-								accessibleWhenDisabled
 								disabled={ busy || ! valid || ! changed }
 								onClick={ save }
 							>
 								{ __( 'Save data settings', 'webhook-craft' ) }
-							</Button>
+							</FocusableButton>
 						</div>
 					</>
 				) }

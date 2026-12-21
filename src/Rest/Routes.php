@@ -428,6 +428,23 @@ final class Routes {
 				},
 			)
 		);
+
+		// The same facts with the software versions, as a file to save and share (§14.4).
+		register_rest_route(
+			$this->prefix,
+			'/diagnostics',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'permission_callback' => $settings,
+				'callback'            => function (): WP_REST_Response|WP_Error {
+					try {
+						return ( new HealthController( ( $this->factory )() ) )->diagnostics( defined( 'WEBHOOK_CRAFT_VERSION' ) ? (string) constant( 'WEBHOOK_CRAFT_VERSION' ) : '' );
+					} catch ( Throwable $e ) {
+						return RestResponse::from( $e );
+					}
+				},
+			)
+		);
 	}
 
 	/**

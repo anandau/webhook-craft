@@ -39,12 +39,14 @@ final class Watchdog {
 	 * @param SchedulerInterface $scheduler Scheduler.
 	 * @param DispatchHealth     $health    Records failures.
 	 * @param SendGateInterface  $gate      Whether the site may send; open when omitted.
+	 * @param int                $batch     Rows repaired per step, 1–500 (`wp webhook-craft reconcile --limit`).
 	 */
 	public function __construct(
 		private readonly DeliveryQueue $queue,
 		private readonly SchedulerInterface $scheduler,
 		private readonly DispatchHealth $health,
-		private readonly ?SendGateInterface $gate = null
+		private readonly ?SendGateInterface $gate = null,
+		private readonly int $batch = self::BATCH
 	) {
 	}
 
@@ -58,7 +60,7 @@ final class Watchdog {
 		$scheduled = 0;
 
 		try {
-			$expired = $this->queue->expire_leases( self::BATCH );
+			$expired = $this->queue->expire_leases( $this->size() );
 		} catch ( Throwable $e ) {
 			$this->health->record( self::code( $e ) );
 		}
@@ -71,7 +73,7 @@ final class Watchdog {
 		}
 
 		try {
-			foreach ( $this->queue->due( self::BATCH ) as $delivery_id ) {
+			foreach ( $this->queue->due( $this->size() ) as $delivery_id ) {
 				if ( $this->scheduler->schedule_delivery( $delivery_id, time() ) ) {
 					++$scheduled;
 				} else {
@@ -86,6 +88,13 @@ final class Watchdog {
 			'expired'   => $expired,
 			'scheduled' => $scheduled,
 		);
+	}
+
+	/**
+	 * The batch size, kept within 1–500.
+	 */
+	private function size(): int {
+		return max( 1, min( 500, $this->batch ) );
 	}
 
 	/**

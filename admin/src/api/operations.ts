@@ -298,3 +298,13 @@ export function parseHealth( raw: unknown ): Health {
 export async function getHealth( client: Client ): Promise< Health > {
 	return parseHealth( ( await client.get( 'health' ) ).data );
 }
+
+/**
+ * The diagnostics file (§14.4): the health facts and the software versions, as the server
+ * wrote them. It holds no URL, payload, secret or personal data, so it is saved unchanged.
+ *
+ * @param client REST client.
+ */
+export async function getDiagnostics( client: Client ): Promise< unknown > {
+	return ( await client.get( 'diagnostics' ) ).data;
+}

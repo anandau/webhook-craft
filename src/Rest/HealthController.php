@@ -49,6 +49,47 @@ final class HealthController {
 	 * `GET /health`.
 	 */
 	public function get(): WP_REST_Response {
+		return new WP_REST_Response( $this->report() );
+	}
+
+	/**
+	 * `GET /diagnostics` (§14.4): the health facts with the software versions, as a file an
+	 * administrator can save and share. Like health, it holds no URL, payload, secret or
+	 * personal data; the site's own address is left out too.
+	 *
+	 * @param string $version Plugin version.
+	 */
+	public function diagnostics( string $version ): WP_REST_Response {
+		global $wpdb;
+
+		$clock    = $this->clock ?? new SystemClock();
+		$response = new WP_REST_Response(
+			array(
+				'format'       => 'webhook-craft-diagnostics-v1',
+				'generated_at' => $clock->now()->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d\TH:i:s\Z' ),
+				'versions'     => array(
+					'plugin'      => $version,
+					'wordpress'   => (string) get_bloginfo( 'version' ),
+					'php'         => PHP_VERSION,
+					'database'    => self::attempt( static fn (): string => (string) $wpdb->db_server_info() ),
+					'multisite'   => is_multisite(),
+					'locale'      => get_locale(),
+					'environment' => wp_get_environment_type(),
+				),
+				'health'       => $this->report(),
+			)
+		);
+		$response->header( 'Cache-Control', 'no-store, private' );
+
+		return $response;
+	}
+
+	/**
+	 * The health facts.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function report(): array {
 		global $wpdb;
 
 		$services = $this->services;
@@ -56,42 +97,40 @@ final class HealthController {
 		$clock    = $this->clock ?? new SystemClock();
 		$expired  = null === $services ? null : self::attempt( static fn (): array => ( new DeliveryRetention( $wpdb, $clock ) )->expired( DataSettings::retention_days() ) );
 
-		return new WP_REST_Response(
-			array(
-				'schema'       => $schema,
-				'master_key'   => array(
-					'current'  => MasterKeyReadiness::evaluate( MasterKeyReadiness::configured_value() ),
-					'previous' => MasterKeyring::from_environment()->previous_status(),
+		return array(
+			'schema'       => $schema,
+			'master_key'   => array(
+				'current'  => MasterKeyReadiness::evaluate( MasterKeyReadiness::configured_value() ),
+				'previous' => MasterKeyring::from_environment()->previous_status(),
+			),
+			'reencryption' => null === $services ? null : self::attempt( static fn (): ?int => self::pending( $services->rotation->pending() ) ),
+			'send_gate'    => null === $services ? 'webhook_craft_schema_not_current' : SiteSendGate::from_wordpress()->reason(),
+			'queue'        => array(
+				'waiting'           => null === $services ? null : self::attempt( static fn (): int => $services->queue->waiting() ),
+				'oldest_waiting_at' => null === $services ? null : self::attempt( static fn (): ?string => RestResponse::time( $services->queue->oldest_waiting() ) ),
+			),
+			'scheduler'    => array(
+				'available'          => function_exists( 'as_next_scheduled_action' ),
+				'watchdog_scheduled' => function_exists( 'as_next_scheduled_action' ) ? self::attempt( static fn (): bool => false !== as_next_scheduled_action( Watchdog::HOOK, array(), SchedulerInterface::GROUP ) ) : null,
+				'wp_cron_disabled'   => defined( 'DISABLE_WP_CRON' ) && true === constant( 'DISABLE_WP_CRON' ),
+			),
+			'dispatch'     => DispatchHealth::read(),
+			'retention'    => RetentionJob::health() + array(
+				'days'            => DataSettings::retention_days(),
+				// Counted from the outbox, whichever step cancelled them; null when unreadable.
+				'waiting_expired' => null === $expired ? null : $expired['count'],
+				'last_expired_at' => null === $expired ? null : RestResponse::time( $expired['last_at'] ),
+			),
+			'converters'   => array(
+				'phone' => PhoneNormalize::host_supports(),
+			),
+			'integrations' => array(
+				'woocommerce' => array(
+					'version'     => WooCommerceSupport::version(),
+					'unavailable' => WooCommerceSupport::unavailable_reason(),
 				),
-				'reencryption' => null === $services ? null : self::attempt( static fn (): ?int => self::pending( $services->rotation->pending() ) ),
-				'send_gate'    => null === $services ? 'webhook_craft_schema_not_current' : SiteSendGate::from_wordpress()->reason(),
-				'queue'        => array(
-					'waiting'           => null === $services ? null : self::attempt( static fn (): int => $services->queue->waiting() ),
-					'oldest_waiting_at' => null === $services ? null : self::attempt( static fn (): ?string => RestResponse::time( $services->queue->oldest_waiting() ) ),
-				),
-				'scheduler'    => array(
-					'available'          => function_exists( 'as_next_scheduled_action' ),
-					'watchdog_scheduled' => function_exists( 'as_next_scheduled_action' ) ? self::attempt( static fn (): bool => false !== as_next_scheduled_action( Watchdog::HOOK, array(), SchedulerInterface::GROUP ) ) : null,
-					'wp_cron_disabled'   => defined( 'DISABLE_WP_CRON' ) && true === constant( 'DISABLE_WP_CRON' ),
-				),
-				'dispatch'     => DispatchHealth::read(),
-				'retention'    => RetentionJob::health() + array(
-					'days'            => DataSettings::retention_days(),
-					// Counted from the outbox, whichever step cancelled them; null when unreadable.
-					'waiting_expired' => null === $expired ? null : $expired['count'],
-					'last_expired_at' => null === $expired ? null : RestResponse::time( $expired['last_at'] ),
-				),
-				'converters'   => array(
-					'phone' => PhoneNormalize::host_supports(),
-				),
-				'integrations' => array(
-					'woocommerce' => array(
-						'version'     => WooCommerceSupport::version(),
-						'unavailable' => WooCommerceSupport::unavailable_reason(),
-					),
-				),
-				'environment'  => wp_get_environment_type(),
-			)
+			),
+			'environment'  => wp_get_environment_type(),
 		);
 	}
 

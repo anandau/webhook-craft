@@ -15,6 +15,7 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import { FocusableButton } from '../components/FocusableButton';
 import type { Client } from '../api/client';
 import {
 	WAITING_STATES,
@@ -868,14 +869,13 @@ function ReplayDialog( {
 				<Button variant="secondary" onClick={ onClose }>
 					{ __( 'Cancel', 'webhook-craft' ) }
 				</Button>
-				<Button
+				<FocusableButton
 					variant="primary"
 					disabled={ ! accepted }
-					accessibleWhenDisabled
 					onClick={ () => onConfirm( canPreserve ? mode : 'new' ) }
 				>
 					{ __( 'Queue replay', 'webhook-craft' ) }
-				</Button>
+				</FocusableButton>
 			</div>
 		</Modal>
 	);

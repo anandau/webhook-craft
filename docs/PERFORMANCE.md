@@ -33,3 +33,37 @@ Nothing is sent: HTTP is refused in the suite.
 - **One flow:** the target is met in every cell, with p95 between 9 and 16 ms.
 - **Ten flows on a 100-line order:** this profile has no target. Time grows with flows times lines, at about 10 to 19 ms per flow. A store with many flows on very large orders should expect that cost in the request that changes the order.
 - **Variance:** these are single CI runs on shared runners, so expect variance between runs. The numbers are a baseline for later checkpoints, not a benchmark of a production host.
+
+## Bounded queries (checkpoint 5C, §17.4)
+
+**What is checked:** that the screens and background jobs read a bounded number of rows, in a bounded number of queries, whatever the size of the outbox. Query counts and row limits are asserted; timings are not.
+
+**Source:** `tests/Integration/BoundedQueriesTest.php` (10,000 finished and 1,000 due deliveries) and `RetentionTest::test_one_call_is_bounded_on_a_large_outbox` (10,000 rows), in the CI integration jobs.
+
+| Reader | Rows read | Queries | Reads a frozen request |
+|---|---|---|---|
+| Delivery history, any page (offset paging) | 50 per page | 2 (page and total) | Never |
+| Flows list activity | grouped counts per flow | 2 | Never |
+| Watchdog / `wp webhook-craft reconcile` | 50 per pass (`--limit` 1–500) | 2 | Never |
+| Health, diagnostics, `wp webhook-craft health` | aggregates only | at most 7 (`COUNT`, `MIN`) | Never |
+| Retention pass / `wp webhook-craft prune` | 200 deliveries per pass, families whole | bounded by the batch | Never |
+
+## DataViews loading (checkpoint 5C, ADR-0022)
+
+**Question:** should DataViews, which makes up most of the admin script, load only when a screen with a list needs it?
+
+**Measurement**, 21 December 2026, `@wordpress/scripts` production build, `@wordpress/dataviews` 22.3.1, sizes in bytes (gzip -9):
+
+| Build | Script loaded first | Loaded later |
+|---|---|---|
+| Today: DataViews bundled in `index.js` | 1,243,295 (343,970) | none |
+| Experiment: DataViews as a lazy chunk (`import()` from the flows list and the delivery history) | 158,186 (39,152) | `dataviews.js` 1,084,959 (305,086) |
+
+The experiment was built in a scratch copy and is not part of the plugin.
+
+**Reading the results:**
+- Lazy loading would cut the first script by about 88% on screens without a list: the flow editor, a delivery, credentials and status.
+- The admin opens on the flows list, which needs DataViews at once. There the same bytes load, in two requests instead of one.
+- The script loads only on the plugin's own screens and is cached per version (ADR-0022).
+
+**Recommendation:** keep DataViews bundled for now. Revisit lazy loading if the plugin gains a landing screen without a list, or if the script grows. Changing it would follow ADR-0022: a decision, then the fallback list and the 6.6 checks run again.

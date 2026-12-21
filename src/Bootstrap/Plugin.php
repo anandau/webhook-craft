@@ -25,6 +25,8 @@ use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
 use WPVibes\WebhookCraft\Application\Maintenance\VaultResealJob;
 use WPVibes\WebhookCraft\Application\Preview\PreviewFlow;
 use WPVibes\WebhookCraft\Application\Settings\SendControl;
+use WPVibes\WebhookCraft\Cli\Command;
+use WPVibes\WebhookCraft\Cli\Operations;
 use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\EventSinkInterface;
 use WPVibes\WebhookCraft\Domain\Event\SampleReference;
@@ -182,6 +184,11 @@ final class Plugin {
 
 		// The REST API answers 503 until the schema is current (ADR-0019).
 		( new Routes( static fn (): ?RestServices => Migrator::CURRENT === self::migrator()->status() ? self::rest_services() : null ) )->register();
+
+		// `wp webhook-craft` under WP-CLI only (D69); like the REST API, it needs a current schema
+		// for everything but health.
+		global $wpdb;
+		Command::register( new Operations( static fn (): ?RestServices => Migrator::CURRENT === self::migrator()->status() ? self::rest_services() : null, $wpdb, new SystemClock() ) );
 
 		if ( is_admin() ) {
 			$outbound = Migrator::CURRENT === $migrator->status() ? ( SiteSendGate::from_wordpress()->reason() ?? 'allowed' ) : 'webhook_craft_schema_not_current';
