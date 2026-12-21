@@ -16,6 +16,7 @@ use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Cli\Operations;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliverySource;
@@ -639,7 +640,12 @@ final class RestOperationsTest extends IntegrationTestCase {
 	public function test_cli_reconcile_is_bounded_by_its_limit_and_never_resends(): void {
 		self::queue( 3 );
 		$table = self::wpdb()->prefix . Schema::DELIVERIES;
-		self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET status = %s, lease_token = %s, lease_until = %s', $table, DeliveryRecord::SENDING, 'lease', gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) ) );
+		// Three sends claimed by a worker that then died: their leases ran out an hour ago.
+		$queue = new DeliveryQueue( self::wpdb(), new SystemClock() );
+		foreach ( self::wpdb()->get_col( (string) self::wpdb()->prepare( 'SELECT id FROM %i', $table ) ) as $id ) {
+			self::assertNotNull( $queue->claim( (int) $id, 60 ) );
+		}
+		self::wpdb()->query( (string) self::wpdb()->prepare( 'UPDATE %i SET lease_until = %s', $table, gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) ) );
 		$cli = self::operations();
 
 		foreach ( array( 0, 501 ) as $limit ) {
