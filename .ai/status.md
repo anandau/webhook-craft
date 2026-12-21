@@ -1,21 +1,23 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-21 by Claude (5B round 1 handed over)_
+_Last updated: 2026-12-21 by Claude (5C round 0 handed over)_
 
 ## Now
 - **Milestone:** Phase 5 (issue #6, operational hardening and release readiness); Phase 4 complete on 2026-12-21.
-- **Active task:** checkpoint 5B, privacy export and erasure and request reveal (D68, D38), branch `feature/phase-5b-privacy`, draft PR #40, round 1 (F1–F3 of the round-0 review fixed); CI 20/20.
+- **Active task:** checkpoint 5C, operations and scale (D69, D75), branch `feature/phase-5c-operations`, draft PR #41, round 0; CI 20/20.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
-- **Follow-ups:** WP 6.6 components do not know the Button prop `accessibleWhenDisabled` (console warning; decide whether to keep it). Before the repository goes private again: fix the GitHub payment method and set a budget.
+- **Follow-ups:** Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews PR #40 (round 1); then the product owner decides on the merge.
+- Codex reviews PR #41 (round 0); then the product owner decides on the merge.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-21 5C handed over (round 0, PR #41): WP-CLI, diagnostics download, bounded-query tests, PERFORMANCE.md (capture overhead again, DataViews measurement), 6.6 button warning fixed; D75: A (WP-CLI stubs, dev only); CI 20/20.
+- 2026-12-21 Checkpoint 5B merged (PR #40, `50d974e`) after the round-1 Codex review approved `2650fc2`.
 - 2026-12-21 PR #40 round 1: eraser done only when nothing is left (F1); unreadable subject keeps nothing personal and sends nothing (F2); reveal audit cannot outlive its delivery (F3); ADR-0028 accepted; CI 20/20.
 - 2026-12-21 D74: B (product owner): ADR-0028 with F1–F3 corrected; extremely rare cases logged and accepted.
 - 2026-12-21 5B handed over (round 0, PR #40): data subjects (HMAC + encrypted identity, schema v5), WordPress exporter and eraser, erased requests never replayed/revealed/sent, audited reveal, privacy policy text; ADR-0028 proposed (D74); CI 20/20.
