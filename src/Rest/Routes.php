@@ -487,6 +487,18 @@ final class Routes {
 
 		register_rest_route(
 			$this->prefix,
+			'/deliveries/(?P<id>[\d]+)/reveal',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				// Both: seeing the delivery, and seeing its sensitive values (§13).
+				'permission_callback' => static fn (): bool => current_user_can( Capabilities::VIEW_LOGS ) && current_user_can( Capabilities::VIEW_SENSITIVE ),
+				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new DeliveriesController( $services ) )->reveal( $request ) ),
+				'args'                => array_merge( $id, $confirm ),
+			)
+		);
+
+		register_rest_route(
+			$this->prefix,
 			'/deliveries/(?P<id>[\d]+)/cancel',
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,

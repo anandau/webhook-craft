@@ -14,6 +14,7 @@ use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\EventDispatcher;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
 use WPVibes\WebhookCraft\Application\Flow\FlowPublishException;
+use WPVibes\WebhookCraft\Application\Privacy\SubjectResolverInterface;
 use WPVibes\WebhookCraft\Bootstrap\BuiltinCatalog;
 use WPVibes\WebhookCraft\Bootstrap\TriggerSet;
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
@@ -24,6 +25,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
+use WPVibes\WebhookCraft\Infrastructure\Privacy\SiteSubjects;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
@@ -135,10 +137,11 @@ final class EventDispatcherTest extends IntegrationTestCase {
 	/**
 	 * The dispatcher under test.
 	 *
-	 * @param \wpdb|null $wpdb      Connection for the flow reads.
-	 * @param int        $page_size Flows read per page.
+	 * @param \wpdb|null                    $wpdb      Connection for the flow reads.
+	 * @param int                           $page_size Flows read per page.
+	 * @param SubjectResolverInterface|null $subjects  Finds data subjects; none by default.
 	 */
-	private function dispatcher( ?\wpdb $wpdb = null, int $page_size = FlowRepository::FLOW_PAGE_SIZE ): EventDispatcher {
+	private function dispatcher( ?\wpdb $wpdb = null, int $page_size = FlowRepository::FLOW_PAGE_SIZE, ?SubjectResolverInterface $subjects = null ): EventDispatcher {
 		return new EventDispatcher(
 			null === $wpdb ? $this->flows : new FlowRepository( $wpdb, $this->vault, new FixedClock() ),
 			$this->credentials,
@@ -150,7 +153,9 @@ final class EventDispatcherTest extends IntegrationTestCase {
 			'1',
 			'en_US',
 			new \DateTimeZone( 'UTC' ),
-			$page_size
+			$page_size,
+			null,
+			$subjects
 		);
 	}
 
@@ -219,6 +224,58 @@ final class EventDispatcherTest extends IntegrationTestCase {
 		}
 
 		return $records;
+	}
+
+	public function test_each_delivery_records_its_data_subject_hashed_and_encrypted_only(): void {
+		$author = wp_insert_user(
+			array(
+				'user_login' => 'wc_author_' . wp_generate_password( 6, false ),
+				'user_pass'  => wp_generate_password( 24 ),
+				'user_email' => 'author-subject@example.test',
+			)
+		);
+		self::assertIsInt( $author );
+		$id = wp_insert_post(
+			array(
+				'post_title'  => 'Authored',
+				'post_status' => 'publish',
+				'post_author' => $author,
+			),
+			true
+		);
+		self::assertIsInt( $id );
+		$event = $this->trigger->event( 'publish', 'draft', get_post( $id ) );
+		self::assertNotNull( $event );
+		$this->enabled( self::flow() );
+
+		$this->dispatcher( null, FlowRepository::FLOW_PAGE_SIZE, new SiteSubjects() )->emit( $event );
+
+		$row = self::wpdb()->get_row( (string) self::wpdb()->prepare( 'SELECT * FROM %i', self::wpdb()->prefix . Schema::DELIVERIES ), ARRAY_A );
+		self::assertIsArray( $row );
+		self::assertSame( $this->vault->subject_ref( 'user:' . $author ), $row['data_subject_ref'] );
+		self::assertSame( 'user:' . $author, $this->vault->decrypt( (string) $row['data_subject_cipher'], DeliveryRepository::subject_context( (string) $row['uuid'] ) ) );
+		self::assertSame( array( 'post', (string) $id ), array( $row['source_type'], $row['source_id'] ) );
+		foreach ( $row as $column => $value ) {
+			self::assertStringNotContainsString( 'user:' . $author, (string) $value, $column . ' holds no clear identity.' );
+		}
+	}
+
+	public function test_a_subject_that_cannot_be_found_records_neither_subject_nor_source(): void {
+		list( , $event ) = $this->published();
+		$this->enabled( self::flow() );
+		$failing = new class() implements SubjectResolverInterface {
+			public function subject( \WPVibes\WebhookCraft\Domain\Event\EntityReference $entity ): ?string {
+				throw new \RuntimeException( 'unreadable' );
+			}
+		};
+
+		$this->dispatcher( null, FlowRepository::FLOW_PAGE_SIZE, $failing )->emit( $event );
+
+		$deliveries = $this->all();
+		self::assertCount( 1, $deliveries, 'The delivery is still written.' );
+		self::assertSame( array( null, null ), array( $deliveries[0]->source_type, $deliveries[0]->source_id ) );
+		self::assertSame( array( '' ), self::column( Schema::DELIVERIES, 'data_subject_ref' ) );
+		self::assertSame( 'webhook_craft_subject_unresolved', DispatchHealth::read()['last_code'] );
 	}
 
 	public function test_a_published_post_queues_the_exact_frozen_request(): void {

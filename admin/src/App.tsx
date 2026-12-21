@@ -155,6 +155,7 @@ export function App( { boot, client }: Props ) {
 				id={ route.id }
 				canReplay={ can.replay }
 				canReadFlows={ can.manageFlows }
+				canReveal={ can.viewSensitive }
 			/>
 		);
 	} else if ( route.view === 'credentials' ) {

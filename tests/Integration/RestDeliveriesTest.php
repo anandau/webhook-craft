@@ -20,6 +20,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliverySource;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\SubjectDeliveries;
 use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
 use WPVibes\WebhookCraft\Rest\RestServices;
@@ -40,7 +41,7 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 	/**
 	 * The replay's lock on the delivery replayed, its count of replays, and its insert.
 	 */
-	private const LOCK = '/^SELECT id FROM \S*webhook_craft_deliveries\S* WHERE id = \d+ FOR UPDATE/';
+	private const LOCK = '/^SELECT id, request_cipher IS NOT NULL AS has_request, data_subject_cipher FROM \S*webhook_craft_deliveries\S* WHERE id = \d+ FOR UPDATE/';
 
 	private const COUNT = '/^SELECT id FROM \S*webhook_craft_deliveries\S* WHERE dedupe_hash = /';
 
@@ -224,7 +225,7 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 			$json = (string) wp_json_encode( $change( $members ) );
 		}
 
-		list( $live ) = $outbox->enqueue( new DeliverySource( $services->flows->active_revision( $flow ), wp_generate_uuid4(), 'wp.post.published', 'post', 7, hash( 'sha256', wp_generate_uuid4() ) ), $json, null, 'safe_only', 5 );
+		list( $live ) = $outbox->enqueue( new DeliverySource( $services->flows->active_revision( $flow ), wp_generate_uuid4(), 'wp.post.published', 'post', 7, hash( 'sha256', wp_generate_uuid4() ), 'user:7' ), $json, null, 'safe_only', 5 );
 		self::wpdb()->update( self::wpdb()->prefix . Schema::DELIVERIES, array( 'status' => $status ), array( 'id' => $live->id ) );
 
 		$read = $outbox->find( $live->id );
@@ -239,6 +240,7 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 			array( 'GET', '/deliveries/1', array( Capabilities::VIEW_LOGS ) ),
 			array( 'POST', '/deliveries/1/cancel', array( Capabilities::REPLAY ) ),
 			array( 'POST', '/deliveries/1/replay', array( Capabilities::REPLAY ) ),
+			array( 'POST', '/deliveries/1/reveal', array( Capabilities::VIEW_LOGS, Capabilities::VIEW_SENSITIVE ) ),
 			array( 'POST', '/test-deliveries', array( Capabilities::SEND_TESTS, Capabilities::MANAGE_FLOWS ) ),
 		);
 		$params = array(
@@ -267,6 +269,90 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		}
 
 		self::assertSame( 0, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::DELIVERIES ) ) );
+		self::assertSame( 0, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::REVEALS ) ), 'A refused reveal is not audited and reveals nothing.' );
+	}
+
+	public function test_the_request_is_revealed_with_its_values_audited_and_never_cached(): void {
+		$delivery = self::live( self::flow( true ), DeliveryRecord::DELIVERED );
+		$user     = get_current_user_id();
+
+		self::assertSame( array( 400, 'webhook_craft_confirmation_required' ), self::failure( self::call( 'POST', '/deliveries/' . $delivery->id . '/reveal' ) ) );
+		self::assertSame( array( 404, 'webhook_craft_delivery_not_found' ), self::failure( self::call( 'POST', '/deliveries/999999/reveal', array( 'confirm' => true ) ) ) );
+		self::assertSame( 0, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::REVEALS ) ) );
+
+		$response = self::call( 'POST', '/deliveries/' . $delivery->id . '/reveal', array( 'confirm' => true ) );
+		self::assertSame( 200, $response->get_status() );
+		self::assertSame( 'no-store, private', $response->get_headers()['Cache-Control'] ?? null );
+		$data   = self::data( $response );
+		$stored = FrozenRequest::decode( ( new DeliveryRepository( self::wpdb(), self::$test_vault ?? self::vault(), new SystemClock() ) )->request( $delivery ) );
+		self::assertSame( array( $stored->method, $stored->url, $stored->body, $stored->authentication ), array( $data['method'], $data['url'], $data['body'], $data['authentication'] ) );
+		self::assertSame( array( 'id', 'method', 'url', 'headers', 'content_type', 'body', 'body_bytes', 'authentication' ), array_keys( $data ), 'No credential or other value.' );
+
+		$audit = self::wpdb()->get_results( (string) self::wpdb()->prepare( 'SELECT * FROM %i', self::wpdb()->prefix . Schema::REVEALS ), ARRAY_A );
+		self::assertCount( 1, $audit );
+		self::assertSame( array( 'id', 'delivery_id', 'user_id', 'revealed_at' ), array_keys( $audit[0] ), 'Who and when, never the content.' );
+		self::assertSame( array( (string) $delivery->id, (string) $user ), array( $audit[0]['delivery_id'], $audit[0]['user_id'] ) );
+	}
+
+	public function test_an_erased_request_cannot_be_revealed_or_replayed(): void {
+		$delivery = self::live( self::flow( true ), DeliveryRecord::FAILED );
+		self::erase( 'user:7' );
+
+		self::assertSame( array( 409, 'webhook_craft_delivery_request_erased' ), self::failure( self::call( 'POST', '/deliveries/' . $delivery->id . '/reveal', array( 'confirm' => true ) ) ) );
+		self::assertSame( 0, (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::REVEALS ) ), 'Nothing was revealed, so nothing is audited.' );
+		self::assertSame(
+			array( 409, 'webhook_craft_delivery_request_erased' ),
+			self::failure(
+				self::call(
+					'POST',
+					'/deliveries/' . $delivery->id . '/replay',
+					array(
+						'confirm'          => true,
+						'expected_replays' => 0,
+					)
+				)
+			)
+		);
+		self::assertSame( 0, self::replays_of( $delivery->id ) );
+	}
+
+	public function test_an_erasure_before_the_lock_refuses_the_replay_and_one_after_erases_it_too(): void {
+		$parent = self::live( self::flow( true ), DeliveryRecord::FAILED );
+
+		list( $response, $failure ) = $this->interleaved( $parent, 0, self::LOCK, static fn () => self::erase( 'user:7' ) );
+
+		self::assertNull( $failure );
+		self::assertSame( array( 409, 'webhook_craft_delivery_request_erased' ), self::failure( $response ), 'The request read before the lock is never written.' );
+		self::assertSame( 0, self::replays_of( $parent->id ) );
+
+		// A replay made first carries the subject, so the erasure finds it too.
+		$other    = self::live( self::flow( true ), DeliveryRecord::FAILED );
+		$response = self::call(
+			'POST',
+			'/deliveries/' . $other->id . '/replay',
+			array(
+				'confirm'          => true,
+				'expected_replays' => 0,
+			)
+		);
+		self::assertSame( 202, $response->get_status() );
+		$replay = (int) self::data( $response )['id'];
+		self::assertSame( self::value( Schema::DELIVERIES, 'data_subject_ref', $other->id ), self::value( Schema::DELIVERIES, 'data_subject_ref', $replay ) );
+		self::assertSame( 2, self::erase( 'user:7' ) );
+		foreach ( array( $other->id, $replay ) as $id ) {
+			self::assertNull( self::value( Schema::DELIVERIES, 'request_cipher', $id ) );
+			self::assertNull( self::value( Schema::DELIVERIES, 'data_subject_ref', $id ) );
+		}
+		self::assertSame( DeliveryRecord::CANCELLED, self::value( Schema::DELIVERIES, 'status', $replay ), 'The waiting replay is cancelled.' );
+	}
+
+	/**
+	 * Erases a subject's deliveries, on the site's connection; returns how many.
+	 *
+	 * @param string $identity Identity.
+	 */
+	private static function erase( string $identity ): int {
+		return ( new SubjectDeliveries( self::wpdb(), new SystemClock() ) )->erase( ( self::$test_vault ?? self::vault() )->subject_refs( $identity ), 100 )['erased'];
 	}
 
 	public function test_a_test_send_refuses_a_revision_other_than_the_one_confirmed(): void {

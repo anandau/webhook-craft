@@ -21,8 +21,12 @@ import {
 	cancelDelivery,
 	getDelivery,
 	replayDelivery,
+	revealDelivery,
 } from '../api/deliveries';
-import type { DeliveryDetail as Detail } from '../api/deliveries';
+import type {
+	DeliveryDetail as Detail,
+	RevealedRequest,
+} from '../api/deliveries';
 import {
 	attemptOutcomeLabel,
 	deliveryStateLabel,
@@ -39,6 +43,8 @@ interface Props {
 	canReplay: boolean;
 	/** Whether the user may open flows. */
 	canReadFlows: boolean;
+	/** Whether the user may reveal a request's values (`webhook_craft_view_sensitive`). */
+	canReveal?: boolean;
 }
 
 /**
@@ -71,25 +77,32 @@ function blockerLabel( blocker: string ): string {
 }
 
 /**
- * One delivery: what was sent (masked), each attempt, and cancel or replay (ADR-0021).
+ * One delivery: what was sent (masked), each attempt, cancel or replay (ADR-0021), and an
+ * audited reveal of the request (ADR-0028).
  *
  * @param props              Props.
  * @param props.client
  * @param props.id
  * @param props.canReplay
  * @param props.canReadFlows
+ * @param props.canReveal
  */
 export function DeliveryDetail( {
 	client,
 	id,
 	canReplay,
 	canReadFlows,
+	canReveal = false,
 }: Props ) {
 	const [ detail, setDetail ] = useState< Detail | null >( null );
 	const [ error, setError ] = useState< string | null >( null );
 	const [ notice, setNotice ] = useState< string | null >( null );
 	const [ replayed, setReplayed ] = useState< number | null >( null );
-	const [ dialog, setDialog ] = useState< 'cancel' | 'replay' | null >(
+	const [ dialog, setDialog ] = useState<
+		'cancel' | 'replay' | 'reveal' | null
+	>( null );
+	// Kept only while this screen shows it; never stored.
+	const [ revealed, setRevealed ] = useState< RevealedRequest | null >(
 		null
 	);
 	const [ reload, setReload ] = useState( 0 );
@@ -443,6 +456,23 @@ export function DeliveryDetail( {
 				</table>
 			) }
 
+			{ request !== null && canReveal && revealed === null && (
+				<p>
+					<Button
+						variant="secondary"
+						onClick={ () => setDialog( 'reveal' ) }
+					>
+						{ __( 'Reveal request…', 'webhook-craft' ) }
+					</Button>
+				</p>
+			) }
+			{ revealed !== null && (
+				<RevealedPanel
+					revealed={ revealed }
+					onHide={ () => setRevealed( null ) }
+				/>
+			) }
+
 			<h2>{ __( 'Attempts', 'webhook-craft' ) }</h2>
 			{ detail.attempts.length === 0 ? (
 				<p>{ __( 'No attempt yet.', 'webhook-craft' ) }</p>
@@ -532,6 +562,21 @@ export function DeliveryDetail( {
 					} }
 				/>
 			) }
+			{ dialog === 'reveal' && (
+				<RevealDialog
+					onClose={ () => setDialog( null ) }
+					onConfirm={ async () => {
+						setDialog( null );
+						try {
+							setRevealed(
+								await revealDelivery( client, detail.id )
+							);
+						} catch ( failure ) {
+							setError( failureMessage( failure ) );
+						}
+					} }
+				/>
+			) }
 			{ dialog === 'replay' && (
 				<ReplayDialog
 					detail={ detail }
@@ -561,6 +606,140 @@ export function DeliveryDetail( {
 				/>
 			) }
 		</div>
+	);
+}
+
+/**
+ * Revealing asks the user to accept that the request may hold personal data, and says that
+ * the reveal is recorded.
+ *
+ * @param props           Props.
+ * @param props.onClose   Closes without revealing.
+ * @param props.onConfirm Reveals.
+ */
+function RevealDialog( {
+	onClose,
+	onConfirm,
+}: {
+	onClose: () => void;
+	onConfirm: () => void;
+} ) {
+	return (
+		<Modal
+			title={ __( 'Reveal this request?', 'webhook-craft' ) }
+			onRequestClose={ onClose }
+		>
+			<p>
+				{ __(
+					'The full address, header values and body are shown. They may contain personal data or secrets in the address. Your user name and the time are recorded; the content is not.',
+					'webhook-craft'
+				) }
+			</p>
+			<div className="webhook-craft-modal-actions">
+				<Button variant="secondary" onClick={ onClose }>
+					{ __( 'Cancel', 'webhook-craft' ) }
+				</Button>
+				<Button variant="primary" onClick={ onConfirm }>
+					{ __( 'Reveal request', 'webhook-craft' ) }
+				</Button>
+			</div>
+		</Modal>
+	);
+}
+
+/**
+ * A revealed request. Credentials are never part of it: only the authentication type.
+ *
+ * @param props          Props.
+ * @param props.revealed The request.
+ * @param props.onHide   Hides it.
+ */
+function RevealedPanel( {
+	revealed,
+	onHide,
+}: {
+	revealed: RevealedRequest;
+	onHide: () => void;
+} ) {
+	return (
+		<section
+			className="webhook-craft-revealed"
+			aria-label={ __( 'Revealed request', 'webhook-craft' ) }
+		>
+			<h3>{ __( 'Revealed request', 'webhook-craft' ) }</h3>
+			<table className="widefat striped webhook-craft-facts">
+				<tbody>
+					<tr>
+						<th scope="row">
+							{ __( 'Method and address', 'webhook-craft' ) }
+						</th>
+						<td>
+							<code>
+								{ revealed.method } { revealed.url }
+							</code>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row">
+							{ __( 'Headers', 'webhook-craft' ) }
+						</th>
+						<td>
+							{ revealed.headers.length === 0 ? (
+								'—'
+							) : (
+								<ul>
+									{ revealed.headers.map(
+										( header, index ) => (
+											<li key={ index }>
+												<code>
+													{ header.name }:{ ' ' }
+													{ header.value }
+												</code>
+											</li>
+										)
+									) }
+								</ul>
+							) }
+						</td>
+					</tr>
+					<tr>
+						<th scope="row">
+							{ __( 'Authentication', 'webhook-craft' ) }
+						</th>
+						<td>
+							{ sprintf(
+								/* translators: %s: authentication type. */
+								__(
+									'%s (added when sending; never shown)',
+									'webhook-craft'
+								),
+								revealed.authentication
+							) }
+						</td>
+					</tr>
+				</tbody>
+			</table>
+			<h4>{ __( 'Body', 'webhook-craft' ) }</h4>
+			{ revealed.bodyBytes === null && (
+				<p>{ __( 'No body', 'webhook-craft' ) }</p>
+			) }
+			{ revealed.bodyBytes !== null && revealed.body === null && (
+				<p>
+					{ __(
+						'The body is not text and cannot be shown.',
+						'webhook-craft'
+					) }
+				</p>
+			) }
+			{ revealed.body !== null && (
+				<pre className="webhook-craft-revealed-body" tabIndex={ 0 }>
+					{ revealed.body }
+				</pre>
+			) }
+			<Button variant="secondary" onClick={ onHide }>
+				{ __( 'Hide request', 'webhook-craft' ) }
+			</Button>
+		</section>
 	);
 }
 

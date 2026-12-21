@@ -17,9 +17,10 @@ namespace WPVibes\WebhookCraft\Infrastructure\Security;
  * - Both come from a PHP constant or, when the constant is not defined, an environment
  *   variable: `WEBHOOK_CRAFT_MASTER_KEY` and `WEBHOOK_CRAFT_MASTER_KEY_PREVIOUS`. Each is 32
  *   random bytes, base64 encoded. There is no database or salt fallback.
- * - Records never use a master key directly. Each key yields a derived encryption key and a
- *   public key ID (both keyed BLAKE2b with fixed, distinct labels), so the ID stored next to a
- *   ciphertext reveals nothing about the key.
+ * - Records never use a master key directly. Each key yields a derived encryption key, a
+ *   derived data-subject hashing key (ADR-0028) and a public key ID (all keyed BLAKE2b with
+ *   fixed, distinct labels), so the ID stored next to a ciphertext reveals nothing about the
+ *   key, and a subject hash cannot be computed without the master key.
  * - Nothing here is ever printed, logged or returned to a browser; status reports only
  *   `ready`, `missing` or `malformed`.
  */
@@ -30,6 +31,15 @@ final class MasterKeyring {
 
 	private const ID_LABEL  = 'webhook_craft:key-id:v1';
 	private const KEY_LABEL = 'webhook_craft:vault-key:v1';
+
+	private const SUBJECT_LABEL = 'webhook_craft:subject-key:v1';
+
+	/**
+	 * Derived data-subject hashing keys by key ID.
+	 *
+	 * @var array<string, string>
+	 */
+	private array $subject_keys = array();
 
 	/**
 	 * Derived encryption keys by key ID, current first.
@@ -137,6 +147,15 @@ final class MasterKeyring {
 	}
 
 	/**
+	 * The derived data-subject hashing key for an ID, or null when no configured key has that ID.
+	 *
+	 * @param string $id Key ID.
+	 */
+	public function subject_key( string $id ): ?string {
+		return $this->subject_keys[ $id ] ?? null;
+	}
+
+	/**
 	 * Adds a key and returns its ID. A previous key equal to the current one is the same entry.
 	 *
 	 * @param string $configured Base64 key, already checked as ready.
@@ -146,11 +165,13 @@ final class MasterKeyring {
 
 		$id      = bin2hex( sodium_crypto_generichash( self::ID_LABEL, $master, SODIUM_CRYPTO_GENERICHASH_BYTES_MIN ) );
 		$derived = sodium_crypto_generichash( self::KEY_LABEL, $master, SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES );
+		$subject = sodium_crypto_generichash( self::SUBJECT_LABEL, $master, SODIUM_CRYPTO_GENERICHASH_BYTES );
 
 		MasterKeyReadiness::wipe( $master );
 
 		if ( ! isset( $this->keys[ $id ] ) ) {
-			$this->keys[ $id ] = $derived;
+			$this->keys[ $id ]         = $derived;
+			$this->subject_keys[ $id ] = $subject;
 		}
 
 		return $id;

@@ -11,6 +11,7 @@ namespace WPVibes\WebhookCraft\Application\Execution;
 
 use InvalidArgumentException;
 use Throwable;
+use WPVibes\WebhookCraft\Application\Privacy\SubjectResolverInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\EventFilterInterface;
 use WPVibes\WebhookCraft\Domain\Contracts\EventSinkInterface;
@@ -46,6 +47,10 @@ use WPVibes\WebhookCraft\Infrastructure\Security\VaultException;
  * 5. A typed preparation error is written as a terminal `preparation_failed` delivery with
  *    its stable code; no request is stored.
  *
+ * Each delivery also records the data subject of the event's source record, found once per
+ * event (D68, ADR-0028). When it cannot be found, the deliveries record neither a subject nor
+ * a source, so nothing identifying is kept that erasure could not find.
+ *
  * Nothing is sent and nothing is scheduled here (checkpoint 2C). One flow's failure never
  * affects another, and no error reaches the WordPress action that fired the event: what
  * cannot be written at all is counted in DispatchHealth.
@@ -69,6 +74,8 @@ final class EventDispatcher implements EventSinkInterface {
 	 * @param SchedulerInterface|null             $scheduler   Schedules each new delivery's first
 	 *                                                         attempt; none until the transport
 	 *                                                         is wired (checkpoint 2D).
+	 * @param SubjectResolverInterface|null       $subjects    Finds the source's data subject;
+	 *                                                         none records no subject.
 	 */
 	public function __construct(
 		private readonly FlowRepository $flows,
@@ -82,7 +89,8 @@ final class EventDispatcher implements EventSinkInterface {
 		private readonly string $locale,
 		private readonly \DateTimeZone $timezone,
 		private readonly int $page_size = FlowRepository::FLOW_PAGE_SIZE,
-		private readonly ?SchedulerInterface $scheduler = null
+		private readonly ?SchedulerInterface $scheduler = null,
+		private readonly ?SubjectResolverInterface $subjects = null
 	) {
 	}
 
@@ -99,6 +107,7 @@ final class EventDispatcher implements EventSinkInterface {
 		// Every enabled flow is read, a bounded page at a time, so none is ever left out. A
 		// failed read stops the event and is recorded; the flows not yet reached get nothing.
 		$resolution = new ResolutionContext( $event );
+		$subject    = $this->subject( $event );
 		$after      = 0;
 		$size       = max( 1, $this->page_size );
 		do {
@@ -113,7 +122,7 @@ final class EventDispatcher implements EventSinkInterface {
 			foreach ( $revisions as $revision ) {
 				$after = $revision->flow_id;
 				try {
-					$this->dispatch( $event, $resolution, $revision );
+					$this->dispatch( $event, $resolution, $revision, $subject );
 				} catch ( Throwable $e ) {
 					$this->health->record( self::code( $e ) );
 				}
@@ -135,22 +144,46 @@ final class EventDispatcher implements EventSinkInterface {
 	}
 
 	/**
+	 * The data subject of the event's source record, and whether the source may be recorded.
+	 *
+	 * @param EventEnvelope $event Event.
+	 * @return array{0: string|null, 1: bool}
+	 */
+	private function subject( EventEnvelope $event ): array {
+		$entity = $event->entities[0] ?? null;
+		if ( null === $entity || null === $this->subjects ) {
+			return array( null, true );
+		}
+
+		try {
+			return array( $this->subjects->subject( $entity ), true );
+		} catch ( Throwable ) {
+			$this->health->record( 'webhook_craft_subject_unresolved' );
+
+			return array( null, false );
+		}
+	}
+
+	/**
 	 * Prepares and writes one flow's delivery.
 	 *
 	 * @param EventEnvelope     $event      Event.
 	 * @param ResolutionContext $resolution Shared resolution context.
 	 * @param RevisionRecord    $revision   The flow's active revision.
+	 * @param array             $subject    From subject().
+	 * @phpstan-param array{0: string|null, 1: bool} $subject
 	 * @throws Throwable When the outbox cannot be written.
 	 */
-	private function dispatch( EventEnvelope $event, ResolutionContext $resolution, RevisionRecord $revision ): void {
-		$entity = $event->entities[0] ?? null;
+	private function dispatch( EventEnvelope $event, ResolutionContext $resolution, RevisionRecord $revision, array $subject ): void {
+		$entity = $subject[1] ? $event->entities[0] ?? null : null;
 		$source = new DeliverySource(
 			$revision,
 			$event->event_id,
 			$event->trigger_id,
 			null === $entity ? null : $entity->type,
 			null === $entity ? null : $entity->id,
-			self::dedupe_hash( $this->site, $revision->flow_uuid, $event )
+			self::dedupe_hash( $this->site, $revision->flow_uuid, $event ),
+			$subject[0]
 		);
 
 		try {

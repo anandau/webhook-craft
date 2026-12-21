@@ -28,6 +28,8 @@ namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
  *   dbDelta adds only the missing index to an existing table, and a new site gets the index
  *   from version 2 already. expected() is therefore checked for every table from the version
  *   that creates it.
+ * - Version 5 (checkpoint 5B, ADR-0028) adds the delivery table's `data_subject_cipher`, the
+ *   vault-encrypted data subject identity, the same way, and the reveal audit table.
  */
 final class Schema {
 
@@ -36,11 +38,12 @@ final class Schema {
 	public const DELIVERIES  = 'webhook_craft_deliveries';
 	public const ATTEMPTS    = 'webhook_craft_attempts';
 	public const CREDENTIALS = 'webhook_craft_credentials';
+	public const REVEALS     = 'webhook_craft_reveals';
 
 	/**
 	 * The schema version this code needs.
 	 */
-	public const VERSION = 4;
+	public const VERSION = 5;
 
 	/**
 	 * Tables that must exist once each version is applied.
@@ -53,6 +56,7 @@ final class Schema {
 			2 => array( self::DELIVERIES ),
 			3 => array( self::ATTEMPTS ),
 			4 => array(),
+			5 => array( self::REVEALS ),
 		);
 	}
 
@@ -135,37 +139,38 @@ final class Schema {
 			),
 			self::DELIVERIES  => array(
 				'columns' => array(
-					'id'                 => $id,
-					'uuid'               => $uuid,
-					'flow_id'            => $bigint,
-					'revision_id'        => $bigint,
-					'event_uuid'         => $uuid,
-					'trigger_id'         => self::column( 'varchar', 100 ),
-					'source_type'        => self::column( 'varchar', 32, 'null' ),
-					'source_id'          => self::column( 'bigint', null, 'unsigned', 'null' ),
-					'data_subject_ref'   => self::column( 'char', 64, 'null' ),
-					'is_test'            => self::column( 'tinyint', null, 'unsigned' ),
-					'dedupe_hash'        => self::column( 'char', 64 ),
-					'parent_delivery_id' => self::column( 'bigint', null, 'unsigned', 'null' ),
-					'replay_mode'        => self::column( 'varchar', 16, 'null' ),
-					'status'             => self::column( 'varchar', 32 ),
-					'request_cipher'     => self::column( 'longtext', null, 'null' ),
-					'credential_id'      => self::column( 'bigint', null, 'unsigned', 'null' ),
-					'idempotency_key'    => self::column( 'char', 64 ),
-					'retry_mode'         => self::column( 'varchar', 16 ),
-					'attempt_count'      => self::column( 'smallint', null, 'unsigned' ),
-					'max_attempts'       => self::column( 'tinyint', null, 'unsigned' ),
-					'next_attempt_at'    => self::column( 'datetime', null, 'null' ),
-					'lease_token'        => self::column( 'char', 64, 'null' ),
-					'lease_until'        => self::column( 'datetime', null, 'null' ),
-					'last_http_status'   => self::column( 'smallint', null, 'unsigned', 'null' ),
-					'last_error_code'    => self::column( 'varchar', 100, 'null' ),
-					'created_at'         => $datetime,
-					'updated_at'         => $datetime,
-					'terminal_at'        => self::column( 'datetime', null, 'null' ),
-					'expires_at'         => self::column( 'datetime', null, 'null' ),
+					'id'                  => $id,
+					'uuid'                => $uuid,
+					'flow_id'             => $bigint,
+					'revision_id'         => $bigint,
+					'event_uuid'          => $uuid,
+					'trigger_id'          => self::column( 'varchar', 100 ),
+					'source_type'         => self::column( 'varchar', 32, 'null' ),
+					'source_id'           => self::column( 'bigint', null, 'unsigned', 'null' ),
+					'data_subject_ref'    => self::column( 'char', 64, 'null' ),
+					'data_subject_cipher' => self::column( 'longtext', null, 'null' ),
+					'is_test'             => self::column( 'tinyint', null, 'unsigned' ),
+					'dedupe_hash'         => self::column( 'char', 64 ),
+					'parent_delivery_id'  => self::column( 'bigint', null, 'unsigned', 'null' ),
+					'replay_mode'         => self::column( 'varchar', 16, 'null' ),
+					'status'              => self::column( 'varchar', 32 ),
+					'request_cipher'      => self::column( 'longtext', null, 'null' ),
+					'credential_id'       => self::column( 'bigint', null, 'unsigned', 'null' ),
+					'idempotency_key'     => self::column( 'char', 64 ),
+					'retry_mode'          => self::column( 'varchar', 16 ),
+					'attempt_count'       => self::column( 'smallint', null, 'unsigned' ),
+					'max_attempts'        => self::column( 'tinyint', null, 'unsigned' ),
+					'next_attempt_at'     => self::column( 'datetime', null, 'null' ),
+					'lease_token'         => self::column( 'char', 64, 'null' ),
+					'lease_until'         => self::column( 'datetime', null, 'null' ),
+					'last_http_status'    => self::column( 'smallint', null, 'unsigned', 'null' ),
+					'last_error_code'     => self::column( 'varchar', 100, 'null' ),
+					'created_at'          => $datetime,
+					'updated_at'          => $datetime,
+					'terminal_at'         => self::column( 'datetime', null, 'null' ),
+					'expires_at'          => self::column( 'datetime', null, 'null' ),
 				),
-				'binary'  => array( 'request_cipher' ),
+				'binary'  => array( 'request_cipher', 'data_subject_cipher' ),
 				'indexes' => array(
 					'PRIMARY'      => self::index( true, 'id' ),
 					'uuid'         => self::index( true, 'uuid' ),
@@ -177,6 +182,19 @@ final class Schema {
 					'source'       => self::index( false, 'source_type', 'source_id' ),
 					'data_subject' => self::index( false, 'data_subject_ref' ),
 					'parent'       => self::index( false, 'parent_delivery_id' ),
+				),
+			),
+			self::REVEALS     => array(
+				'columns' => array(
+					'id'          => $id,
+					'delivery_id' => $bigint,
+					'user_id'     => $bigint,
+					'revealed_at' => $datetime,
+				),
+				'binary'  => array(),
+				'indexes' => array(
+					'PRIMARY'  => self::index( true, 'id' ),
+					'delivery' => self::index( false, 'delivery_id' ),
 				),
 			),
 			self::ATTEMPTS    => array(
@@ -267,11 +285,24 @@ final class Schema {
 			);
 		}
 
-		if ( 2 === $version || 4 === $version ) {
+		if ( 2 === $version || 4 === $version || 5 === $version ) {
 			$deliveries = $prefix . self::DELIVERIES;
+			$reveals    = $prefix . self::REVEALS;
+			$statements = 5 === $version ? array(
+				"CREATE TABLE {$reveals} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  delivery_id bigint(20) unsigned NOT NULL,
+  user_id bigint(20) unsigned NOT NULL,
+  revealed_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY delivery (delivery_id)
+) ENGINE=InnoDB {$charset_collate};",
+			) : array();
 
-			return array(
-				"CREATE TABLE {$deliveries} (
+			return array_merge(
+				$statements,
+				array(
+					"CREATE TABLE {$deliveries} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   uuid char(36) NOT NULL,
   flow_id bigint(20) unsigned NOT NULL,
@@ -281,6 +312,7 @@ final class Schema {
   source_type varchar(32) DEFAULT NULL,
   source_id bigint(20) unsigned DEFAULT NULL,
   data_subject_ref char(64) DEFAULT NULL,
+  data_subject_cipher longtext CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
   is_test tinyint(1) unsigned NOT NULL DEFAULT 0,
   dedupe_hash char(64) NOT NULL,
   parent_delivery_id bigint(20) unsigned DEFAULT NULL,
@@ -312,6 +344,7 @@ final class Schema {
   KEY data_subject (data_subject_ref),
   KEY parent (parent_delivery_id)
 ) ENGINE=InnoDB {$charset_collate};",
+				)
 			);
 		}
 

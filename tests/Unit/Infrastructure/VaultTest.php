@@ -121,6 +121,26 @@ final class VaultTest extends TestCase {
 		self::assertSame( VaultException::KEY_UNKNOWN, self::failure( static fn () => $after->decrypt( $sealed, 'credential:x:secret' ) ) );
 	}
 
+	public function test_subject_hashes_are_keyed_and_tried_under_both_keys_during_a_rotation(): void {
+		$old_key = self::key();
+		$new_key = self::key();
+		$old     = new Vault( new MasterKeyring( $old_key ) );
+		$new     = new Vault( new MasterKeyring( $new_key ) );
+		$both    = new Vault( new MasterKeyring( $new_key, $old_key ) );
+
+		self::assertMatchesRegularExpression( '/^[0-9a-f]{64}$/', $old->subject_ref( 'user:7' ) );
+		self::assertSame( $old->subject_ref( 'user:7' ), $old->subject_ref( 'user:7' ), 'Equal identities, equal hashes.' );
+		self::assertNotSame( $old->subject_ref( 'user:7' ), $old->subject_ref( 'user:8' ) );
+		self::assertNotSame( $old->subject_ref( 'user:7' ), $new->subject_ref( 'user:7' ), 'The hash depends on the master key.' );
+		self::assertNotSame( hash( 'sha256', 'user:7' ), $old->subject_ref( 'user:7' ), 'It is not a plain hash anyone could compute.' );
+		self::assertSame( array( $new->subject_ref( 'user:7' ), $old->subject_ref( 'user:7' ) ), $both->subject_refs( 'user:7' ) );
+		self::assertSame( array( $new->subject_ref( 'user:7' ) ), $new->subject_refs( 'user:7' ) );
+
+		$none = new Vault( new MasterKeyring( null ) );
+		self::assertSame( array(), $none->subject_refs( 'user:7' ) );
+		self::assertSame( VaultException::UNAVAILABLE, self::failure( static fn () => $none->subject_ref( 'user:7' ) ) );
+	}
+
 	public function test_keyring_reports_status_without_exposing_keys(): void {
 		$key     = self::key();
 		$keyring = new MasterKeyring( $key, 'short' );

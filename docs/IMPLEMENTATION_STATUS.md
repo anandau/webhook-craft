@@ -26,7 +26,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 4C Checkout browser tests and pilot payload (D56, D63; PR #35, `5dfd0c4`)
   - [x] 4D WordPress triggers: post updated, user registered, comment approved (D53, D64; ADR-0026 accepted; PR #36, `08e7846`)
 - [ ] Phase 5: Hardening (plan: `docs/PHASE_5_PLAN.md`; D66–D70; PR #38, `6266c83`)
-  - [ ] 5A Retention, uninstall and settings (D67)
+  - [x] 5A Retention, uninstall and settings (D67, D71–D73; ADR-0027 accepted with corrections; PR #39, `af1c896`)
   - [ ] 5B Privacy exporter and eraser, and delivery reveal (D68, D38)
   - [ ] 5C Operations and scale: WP-CLI, diagnostic export, bounded queries (D69)
   - [ ] 5D Release readiness: zip, LICENSE, readme.txt, Plugin Check (D70)
@@ -34,7 +34,15 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 5, checkpoint 5A: what exists (in review)
+## Phase 5, checkpoint 5B: what exists (in review)
+
+- Each delivery records whose personal data it holds (ADR-0028, proposed, D74): the order's customer or guest billing email, the user, the comment's registered or guest author, or the post's author; none for synthetic samples or records without a person. Only an HMAC under a key derived from the master key (`data_subject_ref`) and a vault-encrypted identity (`data_subject_cipher`, schema version 5) are stored; key rotation re-encrypts and re-hashes it. Replays and real-record test sends carry it too.
+- WordPress personal data exporter (time in the site's time zone, event, status, kind) and eraser (cancels waiting sends; clears the request, subject, source and dedupe hash on originals, replays and test sends; keeps non-identifying history). A request by email also finds the registered user with that address. Without a master key both answer with an error.
+- An erased request is never replayed (checked under the replay lock), revealed or sent (a send in progress is blocked if retried); a concurrent key rotation cannot restore it.
+- `POST /deliveries/{id}/reveal` for view-logs plus view-sensitive users: the full frozen request (never credentials), `no-store`, after an audit row (delivery, user, time; table `webhook_craft_reveals`, purged with the delivery). Delivery screen: "Reveal request…" with a confirmation, and "Hide request".
+- Suggested privacy policy text. ADR-0026 amended: the guest comment email identifies the subject only, never a field.
+
+## Phase 5, checkpoint 5A: what exists
 
 - Settings `retention_days` (1–90, default 30) and `delete_data_on_uninstall` (off) in `GET`/`PATCH /settings`, checked before any change of the request is applied (ADR-0027, accepted with corrections, D71: B).
 - No waiting delivery older than 7 days is ever sent: the claim cancels it with `webhook_craft_waiting_expired` and no attempt, and so does a retention pass at the end of each watchdog run, whether or not sending is allowed.
@@ -363,4 +371,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phases 2, 3 and 4 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) finished on 2026-12-21 with checkpoints 4A (converter catalog), 4B (WooCommerce adapter), 4C (checkout browser tests and pilot payload) and 4D (WordPress triggers). Phase 5 (hardening, `docs/PHASE_5_PLAN.md`) is in progress: checkpoint 5A (retention, uninstall and settings) has started; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phases 2, 3 and 4 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) finished on 2026-12-21 with checkpoints 4A (converter catalog), 4B (WooCommerce adapter), 4C (checkout browser tests and pilot payload) and 4D (WordPress triggers). Phase 5 (hardening, `docs/PHASE_5_PLAN.md`) is in progress: checkpoint 5A (retention, uninstall and settings) is merged and 5B (privacy and reveal) is in review; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).

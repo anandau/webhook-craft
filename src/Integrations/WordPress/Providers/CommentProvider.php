@@ -23,7 +23,8 @@ use WPVibes\WebhookCraft\Domain\Registry\ProviderDefinition;
  * `comment.*` (ARCHITECTURE.md §6.2; ADR-0026), read from the comment the event names.
  *
  * The content is the stored text, not filtered output. The author's name and the content are
- * personal data; the author's email, IP address and browser are never read. The date is the
+ * personal data; the author's IP address and browser are never read, and the email is never a
+ * field (it identifies a guest author as a delivery's data subject only; ADR-0028). The date is the
  * GMT time the comment was posted, and the status is WordPress's: approved, unapproved, spam
  * or trash.
  */

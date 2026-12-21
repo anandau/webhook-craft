@@ -104,6 +104,53 @@ final class DeliveriesController {
 	}
 
 	/**
+	 * `POST /deliveries/{id}/reveal`: the frozen request with its values, for a user who may
+	 * view logs and sensitive data (D38, ADR-0028). Each reveal is audited first. Credentials
+	 * are never part of a frozen request: only the authentication type is shown. The response
+	 * must not be cached.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function reveal( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		if ( true !== $request->get_param( 'confirm' ) ) {
+			return RestResponse::error( 'webhook_craft_confirmation_required', 400 );
+		}
+
+		$delivery = $this->services->deliveries->find( (int) $request->get_param( 'id' ) );
+		if ( null === $delivery ) {
+			return RestResponse::error( 'webhook_craft_delivery_not_found', 404 );
+		}
+
+		$stored = FrozenRequest::decode( $this->services->deliveries->reveal( $delivery, get_current_user_id() ) );
+		$body   = $stored->body;
+		$text   = null === $body || 1 === preg_match( '//u', $body );
+
+		$response = new WP_REST_Response(
+			array(
+				'id'             => $delivery->id,
+				'method'         => $stored->method,
+				'url'            => $stored->url,
+				'headers'        => array_map(
+					static fn ( array $header ): array => array(
+						'name'  => $header[0],
+						'value' => $header[1],
+					),
+					$stored->headers
+				),
+				'content_type'   => $stored->content_type,
+				'body'           => $text ? $body : null,
+				'body_bytes'     => null === $body ? null : strlen( $body ),
+				'authentication' => $stored->authentication,
+			)
+		);
+		$response->header( 'Cache-Control', 'no-store, private' );
+		$response->header( 'Pragma', 'no-cache' );
+
+		return $response;
+	}
+
+	/**
 	 * `POST /deliveries/{id}/cancel`.
 	 *
 	 * @param WP_REST_Request $request Request.

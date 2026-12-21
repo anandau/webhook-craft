@@ -125,6 +125,43 @@ final class Vault {
 	}
 
 	/**
+	 * The keyed hash of a data subject's identity under the current key (ADR-0028):
+	 * HMAC-SHA-256 with the key's derived subject key, 64 hex characters. Equal identities
+	 * give equal hashes under one key; nothing can be learned from it without the master key.
+	 *
+	 * @param string $identity Normalized identity, from DataSubject.
+	 * @throws VaultException When no current key is ready.
+	 */
+	public function subject_ref( string $identity ): string {
+		$id  = $this->keyring->current_id();
+		$key = null === $id ? null : $this->keyring->subject_key( $id );
+		if ( null === $key ) {
+			throw new VaultException( VaultException::UNAVAILABLE );
+		}
+
+		return hash_hmac( 'sha256', $identity, $key );
+	}
+
+	/**
+	 * The keyed hashes of an identity under every configured key, current first: during a
+	 * rotation, a record not yet re-hashed carries the previous key's hash.
+	 *
+	 * @param string $identity Normalized identity.
+	 * @return list<string>
+	 */
+	public function subject_refs( string $identity ): array {
+		$refs = array();
+		foreach ( array( $this->keyring->current_id(), $this->keyring->previous_id() ) as $id ) {
+			$key = null === $id ? null : $this->keyring->subject_key( $id );
+			if ( null !== $key ) {
+				$refs[] = hash_hmac( 'sha256', $identity, $key );
+			}
+		}
+
+		return array_values( array_unique( $refs ) );
+	}
+
+	/**
 	 * The prefix every value encrypted with a key starts with.
 	 *
 	 * @param string $id Key ID.
