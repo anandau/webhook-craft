@@ -356,13 +356,13 @@ final class RetentionTest extends IntegrationTestCase {
 
 		self::assertSame( array( 0, 1 ), array( $result['purged'], $result['too_large'] ) );
 		self::assertSame( 631, self::rows( Schema::DELIVERIES ), 'Nothing of it is deleted.' );
-		self::assertNotSame( array(), $connection->queries );
-		foreach ( $connection->queries as $query ) {
+		self::assertNotSame( array(), $connection->sent );
+		foreach ( $connection->sent as $query ) {
 			if ( 1 === preg_match( '/WHERE parent_delivery_id IN .* LIMIT (\d+) FOR UPDATE/', $query, $limit ) ) {
 				self::assertLessThanOrEqual( DeliveryRetention::MAX_FAMILY + 1, (int) $limit[1], 'No read returns more than the family may have.' );
 			}
 		}
-		self::assertSame( 1, preg_match_all( '/LIMIT 470 FOR UPDATE/', implode( "\n", $connection->queries ) ), 'The grandchildren are read with the 469 places left, plus one.' );
+		self::assertSame( 1, preg_match_all( '/LIMIT 470 FOR UPDATE/', implode( "\n", $connection->sent ) ), 'The grandchildren are read with the 469 places left, plus one.' );
 
 		$job = new RetentionJob( self::retention(), new FixedClock() );
 		$job->run();

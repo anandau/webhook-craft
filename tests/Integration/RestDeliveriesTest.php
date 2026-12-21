@@ -662,7 +662,7 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 	 * The retention purge, on the site's connection, at the real time.
 	 */
 	private static function purge(): int {
-		return ( new DeliveryRetention( self::wpdb(), new SystemClock() ) )->purge( 30, 200 );
+		return ( new DeliveryRetention( self::wpdb(), new SystemClock() ) )->purge( 30, 200 )['purged'];
 	}
 
 	public function test_a_replay_written_before_the_lock_is_taken_wins(): void {
