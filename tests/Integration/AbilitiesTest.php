@@ -259,7 +259,7 @@ final class AbilitiesTest extends IntegrationTestCase {
 		self::assertInstanceOf( WP_Error::class, $fraction, 'Configuration numbers are whole; decimals are strings.' );
 		self::assertSame( 'webhook_craft_definition_unreadable', $fraction->get_error_code() );
 
-		foreach ( array( '"12.50"', '9007199254740993', '{}', '[]', 'null', 'false', '0' ) as $value ) {
+		foreach ( array( '"12.50"', '9007199254740991', '-9007199254740991', '{}', '[]', 'null', 'false', '0' ) as $value ) {
 			$exact = self::tool(
 				'transform-data',
 				array(
