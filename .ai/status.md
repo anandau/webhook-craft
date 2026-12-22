@@ -1,21 +1,22 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-22 by Claude (5D round 0 handed over)_
+_Last updated: 2026-12-22 by Claude (5D round 1 handed over)_
 
 ## Now
 - **Milestone:** Phase 5 (issue #6, operational hardening and release readiness); Phase 4 complete on 2026-12-21.
-- **Active task:** checkpoint 5D, release readiness (D70, D76), branch `feature/phase-5d-release`, draft PR #42, round 0; CI 24/24.
+- **Active task:** checkpoint 5D, release readiness (D70, D76), branch `feature/phase-5d-release`, draft PR #42, round 1 (F1, F2 of the round-0 review fixed); CI 24/24.
 - **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
 - **Follow-ups:** Before the repository goes private again: fix the GitHub payment method and set a budget.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews PR #42 (round 0); then the product owner decides on the merge. Phase 5 is complete once 5D merges.
+- Codex reviews PR #42 (round 1); then the product owner decides on the merge. Phase 5 is complete once 5D merges.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-22 PR #42 round 1: release job activates once with no fallback (cause: wp-env-mounted WooCommerce 11.4.1; now installed by WP-CLI); readme delivery semantics per §11.3 and ADR-0004.
 - 2026-12-22 5D handed over (round 0, PR #42): release zip script, install-from-zip CI with smoke test and Plugin Check 2.2.0 (0 errors after D76: A), LICENSE, readme.txt, OPERATIONS, COMPATIBILITY, PLUGIN_CHECK docs.
 - 2026-12-21 Checkpoint 5C merged (PR #41, `4842834`) after the round-1 Codex review approved `f13fef6`.
 - 2026-12-21 PR #41 round 1: reconcile failures fail the command with partial counts (F1); all 8 health queries observed and bounded (F2); CI 20/20.
