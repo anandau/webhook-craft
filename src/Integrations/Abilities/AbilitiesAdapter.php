@@ -80,6 +80,11 @@ final class AbilitiesAdapter {
 	 * Registers the category, while any group is on.
 	 */
 	public function register_category(): void {
+		// WordPress 6.9 added these functions; the plugin supports 6.6 (D82).
+		if ( ! function_exists( 'wp_has_ability_category' ) || ! function_exists( 'wp_register_ability_category' ) ) {
+			return;
+		}
+
 		if ( ! AgentSettings::any_enabled() || wp_has_ability_category( self::CATEGORY ) ) {
 			return;
 		}
@@ -97,6 +102,11 @@ final class AbilitiesAdapter {
 	 * Registers the tools whose group is on.
 	 */
 	public function register_abilities(): void {
+		// WordPress 6.9 added these functions; the plugin supports 6.6 (D82).
+		if ( ! function_exists( 'wp_has_ability' ) || ! function_exists( 'wp_register_ability' ) ) {
+			return;
+		}
+
 		foreach ( self::abilities() as $ability ) {
 			$name = AbilityRunner::full_name( $ability );
 			if ( ! AgentSettings::enabled( $ability->group() ) || wp_has_ability( $name ) ) {
