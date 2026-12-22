@@ -28,13 +28,29 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 5: Hardening (plan: `docs/PHASE_5_PLAN.md`; D66–D70; PR #38, `6266c83`)
   - [x] 5A Retention, uninstall and settings (D67, D71–D73; ADR-0027 accepted with corrections; PR #39, `af1c896`)
   - [x] 5B Privacy exporter and eraser, and delivery reveal (D68, D38, D74; ADR-0028 accepted with corrections; PR #40, `50d974e`)
-  - [ ] 5C Operations and scale: WP-CLI, diagnostic export, bounded queries (D69)
-  - [ ] 5D Release readiness: zip, LICENSE, readme.txt, Plugin Check (D70)
+  - [x] 5C Operations and scale: WP-CLI, diagnostic export, bounded queries (D69, D75; PR #41, `4842834`)
+  - [ ] 5D Release readiness: zip, LICENSE, readme.txt, Plugin Check (D70, D76; PR #42, in review)
 - [ ] Phase 6: Agent-ready core beta
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 5, checkpoint 5C: what exists (in review)
+## Phase 5, checkpoint 5D: what exists (in review)
+
+- `tools/build-zip.sh` builds `dist/webhook-craft-<version>.zip` from `HEAD` in a temporary copy (ADR-0006, D70). It checks:
+  - the versions agree;
+  - only release files are left;
+  - every class-map entry has its file;
+  - the phone library loads only under its prefix.
+- CI `Release zip on WP …`:
+  - installs the zip on a clean WordPress 6.6 and the latest, with and without WooCommerce, from the zip alone (no Node or Composer);
+  - runs the smoke test in `tests/Release`: one post-published delivery through the plugin's worker and WordPress transport, with fixed DNS and a short-circuited HTTP layer;
+  - runs the WP-CLI commands under real WP-CLI;
+  - runs Plugin Check 2.2.0 on the latest, failing on errors.
+- Plugin Check: no errors, after D76 (a `phpcs:ignore` at each of the 38 exception throw sites that `phpcs.xml.dist` already exempts). Warnings with reasons are in `docs/PLUGIN_CHECK.md`.
+- `LICENSE` (the GPL-2.0 text) and `readme.txt`, marked pre-release and not for submission.
+- Docs: `docs/OPERATIONS.md` (install, master key, sending, cron, monitoring, pause and resume, site moves, retention, uninstall) and `docs/COMPATIBILITY.md`.
+
+## Phase 5, checkpoint 5C: what exists
 
 - `wp webhook-craft` (D69): `health` (the health facts as JSON), `reconcile --limit=<1–500>` (one watchdog pass: stuck sends become unknown, due deliveries are scheduled only while sending is allowed; a failed step prints the counts so far and fails the command with its code), `prune [--dry-run] [--yes]` (one retention pass, or its counts), `pause`, and `resume --confirm [--waiting=send|cancel] [--record-origin]` with the settings screen's checks. No command prints a secret, URL or payload, or sends a request. The commands are a thin WP-CLI layer over `Cli\Operations`, which the integration tests drive; WP-CLI stubs are a development-only dependency for static analysis (D75).
 - `GET /diagnostics` and "Download diagnostics" on the Status screen: the health facts with the plugin, WordPress, PHP and database versions, as a JSON file, `no-store`. A test checks it, and the CLI health, for URLs, the site address, emails, secrets and bodies.
@@ -375,8 +391,8 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 1. Local PHP tooling is optional: contributors without PHP 8.1+, Composer and Docker rely on CI for the PHP and activation checks.
 2. The draft (incomplete definition) check is a separate, looser validator in Phase 3. The schema covers publishable definitions only.
 3. Carried over from `docs/DECISIONS.md`: slug and trademark clearance; DataViews compatibility on the WordPress 6.6 floor (to verify in Phase 3); hosting checks for the queue and crypto.
-4. Missing before any release: the GPL `LICENSE` text and `readme.txt` (Phase 5).
+4. Before submission to WordPress.org (not authorized): slug and name clearance, the `Contributors` username in `readme.txt`, and whether to ship `composer.json` (a Plugin Check warning, `docs/PLUGIN_CHECK.md`).
 
 ## Next phase
 
-Phases 2, 3 and 4 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) finished on 2026-12-21 with checkpoints 4A (converter catalog), 4B (WooCommerce adapter), 4C (checkout browser tests and pilot payload) and 4D (WordPress triggers). Phase 5 (hardening, `docs/PHASE_5_PLAN.md`) is in progress: checkpoints 5A (retention, uninstall and settings) and 5B (privacy and reveal) are merged and 5C (operations and scale) is in review; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phases 2, 3 and 4 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) finished on 2026-12-21 with checkpoints 4A (converter catalog), 4B (WooCommerce adapter), 4C (checkout browser tests and pilot payload) and 4D (WordPress triggers). Phase 5 (hardening, `docs/PHASE_5_PLAN.md`) is in progress: checkpoints 5A (retention, uninstall and settings), 5B (privacy and reveal) and 5C (operations and scale) are merged and 5D (release readiness) is in review; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).

@@ -157,15 +157,18 @@ final class StrictJsonDecoder {
 	 */
 	private function parse_value( int $depth ): DataValue {
 		if ( $depth > $this->max_depth ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_too_deep', $this->position );
 		}
 
 		++$this->values;
 		if ( $this->values > $this->max_values ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_too_many_values', $this->position );
 		}
 
 		if ( $this->position >= $this->length ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_unexpected_end', $this->position );
 		}
 
@@ -199,6 +202,7 @@ final class StrictJsonDecoder {
 			}
 		}
 
+		// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 		throw new JsonDecodeException( 'webhook_craft_json_unexpected_character', $this->position );
 	}
 
@@ -224,6 +228,7 @@ final class StrictJsonDecoder {
 		while ( true ) {
 			$this->skip_whitespace();
 			if ( '"' !== $this->peek() ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 				throw new JsonDecodeException( 'webhook_craft_json_expected_key', $this->position );
 			}
 
@@ -233,12 +238,14 @@ final class StrictJsonDecoder {
 			// Numeric-string keys share a PHP array slot with their integer form, which is
 			// exactly the identity needed to detect a repeated key.
 			if ( isset( $seen[ $key ] ) ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 				throw new JsonDecodeException( 'webhook_craft_json_duplicate_key', $key_offset );
 			}
 			$seen[ $key ] = true;
 
 			$this->skip_whitespace();
 			if ( ':' !== $this->peek() ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 				throw new JsonDecodeException( 'webhook_craft_json_expected_colon', $this->position );
 			}
 			++$this->position;
@@ -258,6 +265,7 @@ final class StrictJsonDecoder {
 				break;
 			}
 
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_expected_comma_or_end', $this->position );
 		}
 
@@ -298,6 +306,7 @@ final class StrictJsonDecoder {
 				break;
 			}
 
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_expected_comma_or_end', $this->position );
 		}
 
@@ -319,6 +328,7 @@ final class StrictJsonDecoder {
 			$this->position += $span;
 
 			if ( $this->position >= $this->length ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 				throw new JsonDecodeException( 'webhook_craft_json_unterminated_string', $this->position );
 			}
 
@@ -335,6 +345,7 @@ final class StrictJsonDecoder {
 				continue;
 			}
 
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_control_character', $this->position );
 		}
 	}
@@ -349,6 +360,7 @@ final class StrictJsonDecoder {
 		++$this->position;
 
 		if ( $this->position >= $this->length ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_unterminated_string', $this->position );
 		}
 
@@ -360,23 +372,27 @@ final class StrictJsonDecoder {
 		}
 
 		if ( 'u' !== $character ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_invalid_escape', $start );
 		}
 
 		$code_point = $this->read_hex4( $start );
 
 		if ( $code_point >= 0xDC00 && $code_point <= 0xDFFF ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_invalid_surrogate', $start );
 		}
 
 		if ( $code_point >= 0xD800 && $code_point <= 0xDBFF ) {
 			if ( '\\u' !== substr( $this->text, $this->position, 2 ) ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 				throw new JsonDecodeException( 'webhook_craft_json_invalid_surrogate', $start );
 			}
 
 			$this->position += 2;
 			$low             = $this->read_hex4( $start );
 			if ( $low < 0xDC00 || $low > 0xDFFF ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 				throw new JsonDecodeException( 'webhook_craft_json_invalid_surrogate', $start );
 			}
 
@@ -395,6 +411,7 @@ final class StrictJsonDecoder {
 	private function read_hex4( int $escape_offset ): int {
 		$hex = substr( $this->text, $this->position, 4 );
 		if ( 1 !== preg_match( '/^[0-9a-fA-F]{4}\z/', $hex ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_invalid_escape', $escape_offset );
 		}
 
@@ -412,6 +429,7 @@ final class StrictJsonDecoder {
 		$start = $this->position;
 
 		if ( 1 !== preg_match( self::NUMBER_PATTERN, $this->text, $match, PREG_UNMATCHED_AS_NULL, $start ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_invalid_number', $start );
 		}
 
@@ -419,25 +437,30 @@ final class StrictJsonDecoder {
 
 		// "01" stops after "0"; a digit right after a number is malformed, not two tokens.
 		if ( $this->position < $this->length && self::is_digit( $this->text[ $this->position ] ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_invalid_number', $start );
 		}
 
 		if ( null !== $match[1] || null !== $match[2] ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_number_not_integer', $start );
 		}
 
 		if ( '-0' === $match[0] ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_negative_zero', $start );
 		}
 
 		try {
 			$value = DataValue::integer_from_string( $match[0] );
 		} catch ( InvalidArgumentException $e ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_number_out_of_range', $start );
 		}
 
 		$integer = $value->raw();
 		if ( ! is_int( $integer ) || $integer < $this->min_integer || $integer > $this->max_integer ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonDecodeException( 'webhook_craft_json_number_out_of_range', $start );
 		}
 
