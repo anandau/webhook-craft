@@ -65,7 +65,7 @@ The abilities call these services, so no new engine is written (§21):
 
 ## Product-owner decisions for Phase 6
 
-Decided 2026-12-22 on PR #43: A for D77–D82, with review findings F1 and F2 corrected in this plan (round 1), and F1–F3 of the round-1 review corrected (round 2; for F3 the product owner chose B, which narrows the audit coverage in D81). The option text below is what was decided.
+Decided 2026-12-22 on PR #43: A for D77–D82, with review findings F1 and F2 corrected in this plan (round 1), and F1–F3 of the round-1 review corrected (round 2; for F3 the product owner chose B, which narrows the audit coverage in D81), and F1 of the round-2 review corrected (round 3: refusals are never merged). The option text below is what was decided.
 
 | ID | Decision | Choice |
 |---|---|---|
@@ -107,6 +107,7 @@ Decided 2026-12-22 on PR #43: A for D77–D82, with review findings F1 and F2 co
    - input that passes the schema but not the engine: unknown trigger, field or transformer IDs, too deep or too large input. The plugin refuses it with its existing stable codes.
 8. **Audit (round 2):**
    - Each call that reaches plugin code writes exactly one audit row, with no input or output: allowed calls, permission refusals and rate-limited calls. Tests check this through the REST route, where the permission callback runs twice, and directly.
+   - **Refusals are never merged (round-3 F1):** two identical refused direct calls in one PHP request write two rows, and refusals for different targets write separate rows. Each refused call through REST and directly (MCP in 6C) writes its own row and uses no quota.
    - A call refused for invalid input before plugin code runs writes no row and uses no quota; a test shows this on 6.9 and latest.
 9. **The rate limit (F1, round-2 F1):**
    - 60 valid calls by one user within a calendar minute succeed, and the 61st is refused with `webhook_craft_agent_rate_limited`; the next minute allows calls again. Tests run this through the REST route and directly (MCP in 6C), including several identical calls within one PHP request.
@@ -168,7 +169,7 @@ Decided 2026-12-22 on PR #43: A for D77–D82, with review findings F1 and F2 co
   4. the user has the capability;
   5. object access, where an object is involved.
 
-  It returns `true` or `false`, changes nothing and charges no quota, because REST and MCP run it twice for one call. A refusal is written to the audit table once per request for the same ability, user and reason; two refusals of the same ability in one request are recorded once, which is documented.
+  It returns `true` or `false` and charges no quota, because REST and MCP run it twice for one allowed call. Each refusal writes its own audit row, with no deduplication (round-3 F1). A refusal ends the call: the REST route and the MCP Adapter stop at a refused preliminary check, and `execute()` stops at a refused check. So one call never writes two refusal rows, and two refused calls always write two rows.
 - **Work happens once, in the execute callback:** it charges the quota, then runs the shared service, then writes the audit row with the outcome. Over the limit, it returns `webhook_craft_agent_rate_limited` without doing the work.
 - **Error table (round 2, F2):** the exact codes and statuses are pinned by tests and recorded in the ADR.
 
@@ -181,4 +182,4 @@ Decided 2026-12-22 on PR #43: A for D77–D82, with review findings F1 and F2 co
   | Engine refusal (unknown ID, too large) | the engine's stable code | the same code | a tool error with the plugin's message |
 - **Output DTOs built for agents:** they are separate from the REST responses, so a later REST field can never leak into an ability.
 - **The rate limit (F1):** a `{prefix}webhook_craft_agent_quota` table (schema v6) with one row per user and calendar minute. One statement in the execute callback counts the call: `INSERT … ON DUPLICATE KEY UPDATE calls = LAST_INSERT_ID(calls + 1)`, then `LAST_INSERT_ID()` returns this call's number. That is atomic in the database, needs no cache, and survives a cache flush. Rows older than ten minutes are purged by the retention job. A failed write refuses the call.
-- **The audit table:** `{prefix}webhook_craft_agent_audit` (schema v6). The permission callback writes the row for refused calls, once per request as above; the execute callback writes it for every call that runs, with the outcome. Calls refused for invalid input before plugin code runs are not recorded (D81, round-2 F3: B). It is purged by the retention job.
+- **The audit table:** `{prefix}webhook_craft_agent_audit` (schema v6). The permission callback writes one row for each refused call; the execute callback writes it for every call that runs, with the outcome. Calls refused for invalid input before plugin code runs are not recorded (D81, round-2 F3: B). It is purged by the retention job.
