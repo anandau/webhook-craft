@@ -15,7 +15,7 @@
 		"WP_DEBUG_DISPLAY": false,
 		"WP_ENVIRONMENT_TYPE": "local",
 		"WP_HTTP_BLOCK_EXTERNAL": true,
-		"WP_ACCESSIBLE_HOSTS": "api.wordpress.org",
+		"WP_ACCESSIBLE_HOSTS": "api.wordpress.org,downloads.wordpress.org",
 		"WEBHOOK_CRAFT_RELEASE_SITE": true
 	}
 }

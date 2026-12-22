@@ -637,7 +637,6 @@ jobs:
           key=$(openssl rand -base64 32)
           echo "::add-mask::${key}"
           plugins='[]'
-          if [ -n '${{ matrix.woocommerce }}' ]; then plugins='["${{ matrix.woocommerce }}"]'; fi
           if [ '${{ matrix.plugin_check }}' = 'true' ]; then plugins='["https://downloads.wordpress.org/plugin/plugin-check.2.2.0.zip"]'; fi
           printf '{"core": %s, "phpVersion": "%s", "plugins": %s, "config": {"WEBHOOK_CRAFT_MASTER_KEY": "%s"}}' \
             '${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}' '${{ matrix.php }}' "$plugins" "$key" > .wp-env.release.override.json
@@ -656,20 +655,12 @@ jobs:
           }
           zip=$(cd dist && ls webhook-craft-*.zip)
           if [ -n '${{ matrix.woocommerce }}' ]; then
-            # wp-env activates WooCommerce without running its installer. The first WP-CLI call that
-            # loads it runs the install and then ends without running its command (seen with 11.4.1:
-            # the activation probe showed the command never started, and WooCommerce's tables were
-            # missing). Finish WooCommerce's install first, then check it, before the zip is touched.
-            wpcli eval 'echo "WooCommerce warm-up\n";' || true
-            ready=''
-            for attempt in 1 2 3; do
-              ready=$(wpcli eval 'echo get_option( "woocommerce_version" ) === WC_VERSION ? "ready" : "pending";' | tail -1)
-              [ "$ready" = 'ready' ] && break
-              sleep 5
-            done
-            [ "$ready" = 'ready' ] || { echo '::error::WooCommerce did not finish installing'; exit 1; }
-            wpcli eval 'global $wpdb; echo $wpdb->get_var( $wpdb->prepare( "SHOW TABLES LIKE %s", $wpdb->prefix . "woocommerce_attribute_taxonomies" ) ) ? "tables ok\n" : "tables missing\n";' | tee wc-tables.log
-            grep -q 'tables ok' wc-tables.log
+            # WooCommerce is installed and activated by WP-CLI, as on a real site and as in the
+            # activation job. Mounted by wp-env instead, WooCommerce 11.4.1 was never installed
+            # properly, and `wp plugin activate` for this plugin ended before it started (the
+            # activation probe saw no activation at all).
+            wpcli plugin install '${{ matrix.woocommerce }}' --activate
+            wpcli transient delete _wc_activation_redirect || true
           fi
           # Unpack without loading other plugins: with the latest WooCommerce active, the install
           # printed nothing and installed nothing. Then activate, with every plugin loaded.
