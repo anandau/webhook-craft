@@ -658,7 +658,7 @@ jobs:
           # Unpack without loading other plugins: with the latest WooCommerce active, the install
           # printed nothing and installed nothing. Then activate, with every plugin loaded.
           npx wp-env --config=.wp-env.release.json run cli wp plugin install "/var/www/html/wp-content/webhook-craft-dist/${zip}" --skip-plugins
-          wpcli plugin activate webhook-craft
+          wpcli plugin activate webhook-craft --debug 2>&1 | grep -viE 'Debug \((bootstrap|hooks|commands)\)' || true
           wpcli plugin list --fields=name,status,version
           wpcli plugin is-active webhook-craft
           wpcli transient delete _wc_activation_redirect || true
@@ -715,6 +715,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
       - name: No PHP notices, warnings or fatals from the plugin
+        if: always()
         run: |
           npx wp-env --config=.wp-env.release.json run cli bash -c 'if [ -f wp-content/debug.log ]; then cat wp-content/debug.log; ! grep -qiE "webhook.?craft|PHP Fatal" wp-content/debug.log; fi'
       - if: always()
