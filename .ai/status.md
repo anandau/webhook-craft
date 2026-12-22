@@ -1,21 +1,23 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-22 by Claude (5D round 1 handed over)_
+_Last updated: 2026-12-22 by Claude (Phase 6 plan handed over)_
 
 ## Now
-- **Milestone:** Phase 5 (issue #6, operational hardening and release readiness); Phase 4 complete on 2026-12-21.
-- **Active task:** checkpoint 5D, release readiness (D70, D76), branch `feature/phase-5d-release`, draft PR #42, round 1 (F1, F2 of the round-0 review fixed); CI 24/24.
-- **CI:** GitHub Actions works again (repository made public on 2026-12-19); D45 ended after full CI passed on main (`d7b8fc1`, 8/8). GitHub CI on the exact head is required again.
-- **Follow-ups:** Before the repository goes private again: fix the GitHub payment method and set a budget.
+- **Milestone:** Phase 6 (issue #7, agent-ready core beta); Phase 5 complete on 2026-12-22 (PR #42).
+- **Active task:** Phase 6 plan (`docs/PHASE_6_PLAN.md`), branch `feature/phase-6-plan`, draft PR #43, round 0.
+- **CI:** GitHub Actions on the exact head is required (the repository is public).
+- **Follow-ups:** Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews PR #42 (round 1); then the product owner decides on the merge. Phase 5 is complete once 5D merges.
+- Codex reviews PR #43 (round 0); the product owner answers D77–D82. Checkpoint 6A starts after the plan merges.
 
 ## Open decisions
-- None.
+- D77–D82 (Phase 6 plan, PR #43): checkpoints, draft and log tools, exposure switches, permissions, audit and limits, versions and the MCP CI job.
 
 ## Recently done
+- 2026-12-22 Phase 6 plan drafted (PR #43): 6A abilities adapter (discovery, validation, transform, synthetic preview), 6B read/draft/log tools, 6C MCP opt-in and the core beta review; D77–D82 requested.
+- 2026-12-22 Checkpoint 5D merged (PR #42, `d3d892b`) after the round-1 Codex review approved `5e6ebb6`; CI 24/24. Phase 5 complete.
 - 2026-12-22 PR #42 round 1: release job activates once with no fallback (cause: wp-env-mounted WooCommerce 11.4.1; now installed by WP-CLI); readme delivery semantics per §11.3 and ADR-0004.
 - 2026-12-22 5D handed over (round 0, PR #42): release zip script, install-from-zip CI with smoke test and Plugin Check 2.2.0 (0 errors after D76: A), LICENSE, readme.txt, OPERATIONS, COMPATIBILITY, PLUGIN_CHECK docs.
 - 2026-12-21 Checkpoint 5C merged (PR #41, `4842834`) after the round-1 Codex review approved `f13fef6`.
