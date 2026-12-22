@@ -655,6 +655,22 @@ jobs:
             fi
           }
           zip=$(cd dist && ls webhook-craft-*.zip)
+          if [ -n '${{ matrix.woocommerce }}' ]; then
+            # wp-env activates WooCommerce without running its installer. The first WP-CLI call that
+            # loads it runs the install and then ends without running its command (seen with 11.4.1:
+            # the activation probe showed the command never started, and WooCommerce's tables were
+            # missing). Finish WooCommerce's install first, then check it, before the zip is touched.
+            wpcli eval 'echo "WooCommerce warm-up\n";' || true
+            ready=''
+            for attempt in 1 2 3; do
+              ready=$(wpcli eval 'echo get_option( "woocommerce_version" ) === WC_VERSION ? "ready" : "pending";' | tail -1)
+              [ "$ready" = 'ready' ] && break
+              sleep 5
+            done
+            [ "$ready" = 'ready' ] || { echo '::error::WooCommerce did not finish installing'; exit 1; }
+            wpcli eval 'global $wpdb; echo $wpdb->get_var( $wpdb->prepare( "SHOW TABLES LIKE %s", $wpdb->prefix . "woocommerce_attribute_taxonomies" ) ) ? "tables ok\n" : "tables missing\n";' | tee wc-tables.log
+            grep -q 'tables ok' wc-tables.log
+          fi
           # Unpack without loading other plugins: with the latest WooCommerce active, the install
           # printed nothing and installed nothing. Then activate, with every plugin loaded.
           npx wp-env --config=.wp-env.release.json run cli wp plugin install "/var/www/html/wp-content/webhook-craft-dist/${zip}" --skip-plugins
