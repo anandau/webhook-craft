@@ -30,6 +30,10 @@ These were checked on 2026-12-22 against the official pages listed in §21.3. Ea
 - **REST:** an ability is listed and runnable under `wp-abilities/v1` only with `meta.show_in_rest` set to true; the default is false.
   - `meta.public` (WordPress 7.1) turns on every channel at once.
   - Exposure flags never grant permission.
+- **How core reports refusals:** on every version from 6.9 to 7.2, checked in `class-wp-ability.php`:
+  - Input that fails the ability's input schema is refused by core with `ability_invalid_input`, before the plugin's permission callback runs.
+  - Any refusal by the permission callback reaches the caller as core's `ability_invalid_permissions`. Core deliberately hides the plugin's own reason, and a `WP_Error` from the callback also raises a `_doing_it_wrong` notice.
+  - From 7.1, the `wp_ability_invoked` action fires for every call, before any check. On 6.9 and 7.0 no plugin code runs for a call that core refuses for invalid input.
 - **The MCP Adapter** is a separate plugin in the WordPress.org directory (0.7.4, 2026-12-16; needs WordPress 6.9).
   - Its default server exposes an ability only when `meta.mcp.public` (or `meta.public`) is true.
   - Its execute tool calls the ability's own permission callback.
@@ -61,14 +65,16 @@ The abilities call these services, so no new engine is written (§21):
 
 ## Product-owner decisions for Phase 6
 
-| ID | Decision | Options (recommendation first) |
+Decided 2026-12-22 on PR #43: A for D77–D82, with review findings F1 and F2 corrected in this plan. The option text below is what was decided.
+
+| ID | Decision | Choice |
 |---|---|---|
-| D77 | Checkpoints | **A:** the three checkpoints 6A–6C below. B: one pull request |
-| D78 | Draft and log tools | **A:** include them in Phase 6 (6B). Each group has its own switch, off by default. Phase 7's assistant then reuses the same draft service. B: defer them to Phase 7; Phase 6 ships discovery, validation, transform and synthetic preview only |
-| D79 | Exposure | **A:** a new *Agent access* card in Settings, all off by default, with four switches:<br>1. discovery and synthetic tools;<br>2. read flows;<br>3. write drafts;<br>4. delivery logs.<br>A fifth switch, *Also offer to MCP clients*, sets `meta.mcp.public` on the abilities of groups 1, 2 and 4 only. Draft writing stays REST-only. Abilities whose switch is off are not registered at all. Those that are on use `meta.show_in_rest`, never `meta.public`.<br>B: one switch for everything |
-| D80 | Permissions | **A:** the existing capabilities: `manage_flows` for groups 1–3, `view_logs` for group 4. Each call is checked again inside the ability: the user, the switch and the object. A draft write can never touch the destination, credentials, the published revision or the enabled state.<br>B: a new `webhook_craft_use_agent_tools` capability as well, which administrators get by default |
-| D81 | Audit and limits | **A:** an audit table (schema v6) recording each call. A row holds the user ID, ability ID, time, outcome code and target ID, and never the input or output. It is purged by the retention setting (D67), and a health line shows the count for the last 24 hours. Limits:<br>• 60 calls per user per minute, refused with `webhook_craft_agent_rate_limited`;<br>• inputs bounded by the engine's existing size and depth limits.<br>B: no audit table; count calls in an option only |
-| D82 | Versions and CI | **A:** the abilities need WordPress 6.9 or later. The plugin floor stays 6.6.<br>• The integration jobs run the ability tests on WordPress latest and check, on 6.6, that the abilities are absent and nothing breaks.<br>• 6C adds one CI job that installs the MCP Adapter 0.7.4 from WordPress.org on the local test site, test-only and never shipped, and calls the abilities through its endpoint.<br>B: no MCP CI job; test the adapter manually |
+| D77 | Checkpoints | **A:** the three checkpoints 6A–6C below |
+| D78 | Draft and log tools | **A:** include them in Phase 6 (6B). Each group has its own switch, off by default. Phase 7's assistant then reuses the same draft service |
+| D79 | Exposure | **A:** a new *Agent access* card in Settings, all off by default, with four switches:<br>1. discovery and synthetic tools;<br>2. read flows;<br>3. write drafts;<br>4. delivery logs.<br>A fifth switch, *Also offer to MCP clients*, sets `meta.mcp.public` on the abilities of groups 1, 2 and 4 only. Draft writing stays REST-only. Abilities whose switch is off are not registered at all. Those that are on use `meta.show_in_rest`, never `meta.public` |
+| D80 | Permissions | **A:** the existing capabilities: `manage_flows` for groups 1–3, `view_logs` for group 4. Each call is checked again inside the ability: the user, the switch and the object. A draft write can never touch the destination, credentials, the published revision or the enabled state |
+| D81 | Audit and limits | **A, with F1 and F2:** an audit table (schema v6). A row holds the user ID, ability ID, time, outcome code and target ID, and never the input or output. It is purged by the retention setting (D67), and a health line shows the count for the last 24 hours.<br>**What is audited (F2):** every call that reaches the plugin's permission callback, allowed or refused, on every version. A call that core refuses for invalid input runs no plugin code and does no work; it is audited from 7.1 (through `wp_ability_invoked`) and not on 6.9 or 7.0, which is documented.<br>**Limits (F1):**<br>• 60 calls per user per calendar minute, counted in a database table by one atomic statement, so concurrent calls cannot both pass and an emptied cache cannot reset the count;<br>• if the counter cannot be written, the call is refused (fails closed);<br>• inputs bounded by the engine's existing size and depth limits |
+| D82 | Versions and CI | **A, with F2:** the abilities need WordPress 6.9 or later. The plugin floor stays 6.6.<br>• The integration jobs run the ability tests on WordPress latest and check, on 6.6, that the abilities are absent and nothing breaks.<br>• 6A adds an integration job pinned to WordPress 6.9, the ability floor, which runs the ability tests there too.<br>• 6C adds one CI job that installs the MCP Adapter 0.7.4 from WordPress.org on the local test site, test-only and never shipped, and calls the abilities through its endpoint |
 
 ## Checkpoints
 
@@ -84,9 +90,10 @@ The abilities call these services, so no new engine is written (§21):
 2. **Default exposure:** on WordPress latest with the default settings, no `webhook-craft/*` ability is registered. A test lists the registry to check.
 3. **Group 1 on:** the eight abilities are registered with input and output schemas and the right annotations. None has `meta.public` or `meta.mcp.public`.
 4. **Permissions:**
-   - A user without `manage_flows`, a logged-out request, and a call after the switch is turned off are each refused with a stable code.
+   - A user without `manage_flows`, a logged-out request, and a call after the switch is turned off are each refused.
    - Calls made directly through `WP_Ability::execute()` are refused too, not only REST calls.
    - The capability combinations are tested.
+   - **Error codes (F2):** on WordPress 6.9 and latest alike, the caller sees core's `ability_invalid_permissions`, and the audit row records the plugin's own reason, such as `webhook_craft_agent_disabled` or `webhook_craft_agent_rate_limited`. The permission callback returns `false`, never a `WP_Error`, so core raises no notice.
 5. **No network, no send:**
    - A test fails if any ability call reaches the HTTP layer, queues a delivery, or writes a flow.
    - `preview-payload` refuses a real-record sample with a stable code.
@@ -95,14 +102,19 @@ The abilities call these services, so no new engine is written (§21):
    - emails;
    - credential values;
    - the synthetic personal values from fixtures, which must be redacted as in the admin preview.
-7. **Bad input:** each case is refused with a stable code before any work runs:
-   - unknown trigger, field or transformer IDs;
-   - wrong types;
-   - too deep or too large input;
-   - missing values.
-8. **Audit:** each call writes one audit row with no input or output, including refused calls. The 61st call in a minute is refused.
-9. **Unchanged behavior:** the admin UI, REST and delivery behave the same with the feature on or off.
-10. **CI:** all jobs are green on the final head.
+7. **Bad input:** each case is refused before any work runs:
+   - input that breaks the ability's input schema: wrong types, missing required values, unknown properties. Core refuses it with `ability_invalid_input` on 6.9 and latest.
+   - input that passes the schema but not the engine: unknown trigger, field or transformer IDs, too deep or too large input. The plugin refuses it with its existing stable codes.
+8. **Audit (F2):**
+   - Each call that reaches the permission callback writes one audit row with no input or output: allowed calls, refused calls and rate-limited calls.
+   - On WordPress 7.1 and later, a call refused by core for invalid input is audited too. On 6.9, a test shows that such a call writes nothing and runs no plugin code.
+9. **The rate limit (F1):**
+   - The 61st call by one user within a calendar minute is refused; the next minute allows calls again.
+   - Concurrent calls are counted exactly: a test makes several calls through separate database connections and none is lost.
+   - Emptying the object cache mid-minute does not reset the count.
+   - If the counter's table cannot be written, the call is refused.
+10. **Unchanged behavior:** the admin UI, REST and delivery behave the same with the feature on or off.
+11. **CI:** all jobs are green on the final head, including the new WordPress 6.9 integration job.
 
 ## 6B acceptance criteria
 
@@ -156,7 +168,7 @@ The abilities call these services, so no new engine is written (§21):
   5. the rate limit allows the call;
   6. object access, where an object is involved.
 
-  It returns a `WP_Error` with a stable code, so REST, MCP and direct calls see the same answer.
+  It returns `true` or `false`, so REST, MCP and direct calls get the same answer: core's `ability_invalid_permissions` when refused. The plugin's reason goes into the audit row only.
 - **Output DTOs built for agents:** they are separate from the REST responses, so a later REST field can never leak into an ability.
-- **The rate limit:** a per-user counter in a transient with a one-minute expiry. It needs no new table.
-- **The audit table:** `{prefix}webhook_craft_agent_audit` (schema v6), written after the permission check and the call. It is purged by the retention job.
+- **The rate limit (F1):** a `{prefix}webhook_craft_agent_quota` table (schema v6) with one row per user and calendar minute. One statement counts the call: `INSERT … ON DUPLICATE KEY UPDATE calls = LAST_INSERT_ID(calls + 1)`, then `LAST_INSERT_ID()` returns this call's number. That is atomic in the database, needs no cache, and survives a cache flush. Rows older than ten minutes are purged by the retention job. A failed write refuses the call.
+- **The audit table:** `{prefix}webhook_craft_agent_audit` (schema v6). The permission callback writes the row for refused calls; the execute callback writes it for allowed calls, with the outcome. From 7.1, a `wp_ability_invoked` listener notes each `webhook-craft/*` call, and a call that never reaches the permission callback is recorded as `ability_invalid_input` at the end of the request. It is purged by the retention job.

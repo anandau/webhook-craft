@@ -1,21 +1,22 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-22 by Claude (Phase 6 plan handed over)_
+_Last updated: 2026-12-22 by Claude (Phase 6 plan round 1 handed over)_
 
 ## Now
 - **Milestone:** Phase 6 (issue #7, agent-ready core beta); Phase 5 complete on 2026-12-22 (PR #42).
-- **Active task:** Phase 6 plan (`docs/PHASE_6_PLAN.md`), branch `feature/phase-6-plan`, draft PR #43, round 0.
+- **Active task:** Phase 6 plan (`docs/PHASE_6_PLAN.md`), branch `feature/phase-6-plan`, draft PR #43, round 1 (F1, F2 of the round-0 review fixed; D77–D82: A).
 - **CI:** GitHub Actions on the exact head is required (the repository is public).
 - **Follow-ups:** Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews PR #43 (round 0); the product owner answers D77–D82. Checkpoint 6A starts after the plan merges.
+- Codex reviews PR #43 (round 1); then the product owner decides on the merge. Checkpoint 6A starts after the plan merges.
 
 ## Open decisions
-- D77–D82 (Phase 6 plan, PR #43): checkpoints, draft and log tools, exposure switches, permissions, audit and limits, versions and the MCP CI job.
+- None.
 
 ## Recently done
+- 2026-12-22 PR #43 round 1: D77–D82: A (product owner); F1 (rate limit counted atomically in a database table, fails closed) and F2 (audit coverage and error codes as core reports them on 6.9–7.2; a pinned WordPress 6.9 integration job) fixed in the plan.
 - 2026-12-22 Phase 6 plan drafted (PR #43): 6A abilities adapter (discovery, validation, transform, synthetic preview), 6B read/draft/log tools, 6C MCP opt-in and the core beta review; D77–D82 requested.
 - 2026-12-22 Checkpoint 5D merged (PR #42, `d3d892b`) after the round-1 Codex review approved `5e6ebb6`; CI 24/24. Phase 5 complete.
 - 2026-12-22 PR #42 round 1: release job activates once with no fallback (cause: wp-env-mounted WooCommerce 11.4.1; now installed by WP-CLI); readme delivery semantics per §11.3 and ADR-0004.
