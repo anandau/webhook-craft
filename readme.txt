@@ -18,7 +18,7 @@ Webhook Craft sends an HTTP request to an address you choose when something happ
 
 * **Flows.** Each flow has one trigger, optional conditions, a payload built field by field or written as JSON, and a destination: an HTTPS address, a method, headers and authentication.
 * **Preview before publishing.** The preview builds the exact request from a sample, without sending it. Saving, previewing and importing never send a request.
-* **Reliable delivery.** Each event is saved first and sent in the background by Action Scheduler, with retries, a stable delivery ID for deduplication on the receiving side, and a history of every attempt. Delivery is at least once: a receiver may see the same delivery more than once.
+* **Careful delivery.** Each event is saved first and sent in the background by Action Scheduler, with a stable delivery ID for deduplication on the receiving side and a history of every attempt. Successful delivery cannot be guaranteed, and a receiver may see the same delivery more than once. By default (`safe_only`), a send is retried only when it provably did not reach the receiver; a timeout or other unclear result is marked *unknown* for you to review, and is not resent automatically. A flow can opt in to `at_least_once`, which also retries timeouts and server errors, at the risk of repeating the receiver's action.
 * **Safe by default.** Secrets are encrypted with a master key you provide outside the database. Requests go only to public HTTPS addresses. Sending is held on staging copies, on clones and after a site move until an administrator confirms it.
 * **WooCommerce optional.** The plugin works without WooCommerce. With it, order triggers are added; HPOS and the block checkout are supported.
 * **Operations.** Pause and resume, replay, a status screen, a diagnostics download, retention of 1 to 90 days, the WordPress privacy exporter and eraser, and WP-CLI commands (`wp webhook-craft`).
@@ -57,7 +57,11 @@ The **Status** screen shows why sending is held: the site is not a production si
 
 = Can a delivery be sent twice? =
 
-Yes, rarely: when a send times out, the receiver may have processed it. Each request carries the header `X-Webhook-Craft-Delivery-Id`, which stays the same for every attempt of a delivery; the receiver can use it to ignore duplicates.
+It can happen: under the optional `at_least_once` policy a send that timed out is retried, although the receiver may have processed it, and an administrator may replay a delivery by hand. Each request carries the header `X-Webhook-Craft-Delivery-Id`, which stays the same for every attempt of a delivery; the receiver can use it to ignore duplicates.
+
+= What does *unknown* mean? =
+
+The plugin cannot tell whether the receiver got the request, for example after a timeout. Under the default policy it is not resent automatically: check with the receiver, then replay it from its delivery screen if needed.
 
 = What happens to my data when I delete the plugin? =
 

@@ -658,13 +658,9 @@ jobs:
           # Unpack without loading other plugins: with the latest WooCommerce active, the install
           # printed nothing and installed nothing. Then activate, with every plugin loaded.
           npx wp-env --config=.wp-env.release.json run cli wp plugin install "/var/www/html/wp-content/webhook-craft-dist/${zip}" --skip-plugins
-          status=0
-          wpcli plugin activate webhook-craft || status=$?
-          echo "plugin activate exit status: ${status}"
-          if ! wpcli plugin is-active webhook-craft; then
-            # Diagnostics: activate in PHP, with the last error and the buffered output written to stderr.
-            wpcli eval 'register_shutdown_function( static function (): void { fwrite( STDERR, "shutdown, last error: " . wp_json_encode( error_get_last() ) . "\n" ); while ( ob_get_level() > 0 ) { fwrite( STDERR, "buffered: " . substr( (string) ob_get_clean(), 0, 2000 ) . "\n" ); } } ); $r = activate_plugin( "webhook-craft/webhook-craft.php" ); fwrite( STDERR, "activate_plugin: " . ( is_wp_error( $r ) ? $r->get_error_code() . " " . $r->get_error_message() : wp_json_encode( $r ) ) . "\n" );' || echo "eval exit status: $?"
-          fi
+          # One normal activation, with a probe that only reports each step to stderr (no fallback,
+          # no second attempt): the job fails unless this activation leaves the plugin active.
+          wpcli --require=wp-content/webhook-craft-tests/Release/activation-probe.php plugin activate webhook-craft
           wpcli plugin list --fields=name,status,version
           wpcli plugin is-active webhook-craft
           wpcli transient delete _wc_activation_redirect || true
