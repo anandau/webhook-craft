@@ -96,7 +96,7 @@ final class UninstallTest extends IntegrationTestCase {
 	public function test_without_the_opt_in_everything_is_kept(): void {
 		self::assertFalse( Uninstaller::site() );
 
-		self::assertCount( 6, self::tables(), 'All six tables, the reveal audit included.' );
+		self::assertCount( 8, self::tables(), 'All eight tables, the reveal and agent audits included.' );
 		self::assertSame( 1, (int) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::FLOWS ) ) );
 		self::assertSame( '1', get_option( GlobalPause::OPTION ) );
 		self::assertSame( (string) Schema::VERSION, (string) get_option( Migrator::VERSION_OPTION ) );

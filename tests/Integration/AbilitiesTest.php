@@ -249,15 +249,28 @@ final class AbilitiesTest extends IntegrationTestCase {
 		self::assertInstanceOf( WP_Error::class, $injected, 'Text that is not one JSON value never reaches the flow.' );
 		self::assertSame( 'webhook_craft_definition_unreadable', $injected->get_error_code() );
 
-		$exact = self::tool(
+		$fraction = self::tool(
 			'transform-data',
 			array(
 				'value_json'      => '12.50',
 				'transforms_json' => '[]',
 			)
 		);
-		self::assertIsArray( $exact );
-		self::assertSame( '12.50', $exact['output_json'], 'A number literal stays exact.' );
+		self::assertInstanceOf( WP_Error::class, $fraction, 'Configuration numbers are whole; decimals are strings.' );
+		self::assertSame( 'webhook_craft_definition_unreadable', $fraction->get_error_code() );
+
+		foreach ( array( '"12.50"', '9007199254740993', '{}', '[]', 'null', 'false', '0' ) as $value ) {
+			$exact = self::tool(
+				'transform-data',
+				array(
+					'value_json'      => $value,
+					'transforms_json' => '[]',
+				)
+			);
+			self::assertIsArray( $exact, $value );
+			self::assertSame( $value, $exact['output_json'], $value . ' is returned exactly, type included.' );
+			self::assertFalse( $exact['output_missing'], $value );
+		}
 	}
 
 	public function test_refusals_return_each_channels_code_write_one_row_each_and_use_no_quota(): void {

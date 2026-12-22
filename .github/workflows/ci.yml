@@ -160,7 +160,7 @@ jobs:
           cat .wp-env.integration.override.json
       - run: npx wp-env --config=.wp-env.integration.json start
       - name: Run the integration suite in the disposable environment
-        run: npx wp-env --config=.wp-env.integration.json run cli --env-cwd=wp-content/plugins/webhook-craft composer test:integration -- --exclude-group ${{ matrix.exclude_group }}
+        run: npx wp-env --config=.wp-env.integration.json run cli --env-cwd=wp-content/plugins/webhook-craft vendor/bin/phpunit --configuration=phpunit.integration.xml.dist --exclude-group=${{ matrix.exclude_group }}
       - name: The suite refuses the development site and leaves its data alone
         run: |
           npx wp-env start
