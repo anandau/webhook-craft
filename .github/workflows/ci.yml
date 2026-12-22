@@ -125,13 +125,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The agent tools need the Abilities API (WordPress 6.9 and later; D82, ADR-0029): 6.6 runs
+        # the group that checks they are absent, 6.9 (the tools' floor) and latest run the tools.
         include:
           - label: '6.6 / PHP 8.1'
             core: 'https://wordpress.org/wordpress-6.6.2.zip'
             php: '8.1'
+            exclude_group: 'abilities'
+          - label: '6.9 / PHP 8.1'
+            core: 'https://wordpress.org/wordpress-6.9.zip'
+            php: '8.1'
+            exclude_group: 'abilities-absent'
           - label: 'latest / PHP 8.3'
             core: null
             php: '8.3'
+            exclude_group: 'abilities-absent'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -152,7 +160,7 @@ jobs:
           cat .wp-env.integration.override.json
       - run: npx wp-env --config=.wp-env.integration.json start
       - name: Run the integration suite in the disposable environment
-        run: npx wp-env --config=.wp-env.integration.json run cli --env-cwd=wp-content/plugins/webhook-craft composer test:integration
+        run: npx wp-env --config=.wp-env.integration.json run cli --env-cwd=wp-content/plugins/webhook-craft composer test:integration -- --exclude-group ${{ matrix.exclude_group }}
       - name: The suite refuses the development site and leaves its data alone
         run: |
           npx wp-env start

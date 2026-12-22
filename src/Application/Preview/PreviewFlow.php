@@ -40,6 +40,8 @@ use WPVibes\WebhookCraft\Engine\Validation\FlowValidator;
  * - The URL is masked to its scheme, host and port; header values are not shown.
  * - A payload from a real record that holds personal fields is withheld unless the caller may
  *   reveal sensitive values. The trace never holds raw values (ADR-0014).
+ * - The agent tools withhold a payload that holds personal fields from a synthetic sample too
+ *   (ADR-0029), so no personal-looking value reaches an agent.
  */
 final class PreviewFlow {
 
@@ -69,9 +71,11 @@ final class PreviewFlow {
 	 * @param DataValue       $definition Definition, possibly an unfinished draft.
 	 * @param SampleReference $sample     Sample.
 	 * @param bool            $reveal     Whether personal values from a real record may be shown.
+	 * @param bool            $withhold   Whether a payload with personal fields is withheld
+	 *                                    even from a synthetic sample (the agent tools).
 	 * @return array<string, mixed>
 	 */
-	public function run( DataValue $definition, SampleReference $sample, bool $reveal ): array {
+	public function run( DataValue $definition, SampleReference $sample, bool $reveal, bool $withhold = false ): array {
 		$catalog = ( $this->catalog_for )( $sample );
 		$result  = ( new FlowValidator( $catalog ) )->validate( $definition );
 		if ( ! $result->is_valid() ) {
@@ -107,7 +111,7 @@ final class PreviewFlow {
 			return self::outcome( true, false, $trace );
 		}
 
-		$redacted = ! $sample->is_synthetic() && ! $reveal && Sensitivity::PERSONAL === $compiled->sensitivity;
+		$redacted = ( $withhold || ! $sample->is_synthetic() ) && ! $reveal && Sensitivity::PERSONAL === $compiled->sensitivity;
 
 		try {
 			$plan = RequestPlanner::plan( $definition, $compiled );

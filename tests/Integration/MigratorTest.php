@@ -260,6 +260,31 @@ final class MigratorTest extends IntegrationTestCase {
 		self::assertSame( '1', (string) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', $deliveries ) ), 'Deliveries are kept.' );
 	}
 
+	public function test_a_version_5_site_gains_the_agent_tables_keeping_its_data(): void {
+		foreach ( array( Schema::AGENT_AUDIT, Schema::AGENT_QUOTA ) as $table ) {
+			self::wpdb()->query( (string) self::wpdb()->prepare( 'DROP TABLE IF EXISTS %i', self::wpdb()->prefix . $table ) );
+		}
+		update_option( Migrator::VERSION_OPTION, '5', true );
+		self::wpdb()->insert(
+			self::wpdb()->prefix . Schema::REVEALS,
+			array(
+				'delivery_id' => 7,
+				'user_id'     => 1,
+				'revealed_at' => '2026-12-01 00:00:00',
+			)
+		);
+
+		$migrator = new Migrator( self::wpdb() );
+		self::assertSame( Migrator::PENDING, $migrator->status() );
+		self::assertSame( Migrator::MIGRATED, $migrator->migrate() );
+		self::assertSame( 6, $migrator->installed_version() );
+		self::assertTrue( self::table_exists( Schema::AGENT_AUDIT ) );
+		self::assertTrue( self::table_exists( Schema::AGENT_QUOTA ) );
+		$unique = self::unique_indexes( Schema::AGENT_QUOTA );
+		self::assertSame( array( 'PRIMARY' ), $unique, 'One row per user and minute.' );
+		self::assertSame( '1', (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::REVEALS ) ), 'Existing data is kept.' );
+	}
+
 	public function test_a_version_4_site_gains_the_subject_column_and_the_reveal_table_keeping_its_deliveries(): void {
 		self::wpdb()->query( (string) self::wpdb()->prepare( 'ALTER TABLE %i DROP COLUMN data_subject_cipher', self::wpdb()->prefix . Schema::DELIVERIES ) );
 		self::wpdb()->query( (string) self::wpdb()->prepare( 'DROP TABLE IF EXISTS %i', self::wpdb()->prefix . Schema::REVEALS ) );
@@ -282,7 +307,7 @@ final class MigratorTest extends IntegrationTestCase {
 		$migrator = new Migrator( self::wpdb() );
 		self::assertSame( Migrator::PENDING, $migrator->status() );
 		self::assertSame( Migrator::MIGRATED, $migrator->migrate() );
-		self::assertSame( 5, $migrator->installed_version() );
+		self::assertSame( Schema::VERSION, $migrator->installed_version() );
 		self::assertSame( '1', (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::DELIVERIES ) ), 'The delivery was kept.' );
 		self::assertSame( 'ascii_bin', (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s', self::wpdb()->prefix . Schema::DELIVERIES, 'data_subject_cipher' ) ) );
 		self::assertTrue( self::table_exists( Schema::REVEALS ) );

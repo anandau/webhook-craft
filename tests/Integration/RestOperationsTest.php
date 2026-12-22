@@ -13,6 +13,7 @@ use WP_REST_Request;
 use WP_REST_Response;
 use WPVibes\WebhookCraft\Admin\Capabilities;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
+use WPVibes\WebhookCraft\Application\Settings\AgentSettings;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Cli\Command;
@@ -467,6 +468,47 @@ final class RestOperationsTest extends IntegrationTestCase {
 		} finally {
 			delete_option( DataSettings::RETENTION_OPTION );
 			delete_option( DataSettings::UNINSTALL_OPTION );
+		}
+	}
+
+	public function test_the_agent_switches_are_off_by_default_and_saved_alone(): void {
+		delete_option( AgentSettings::OPTION );
+		try {
+			$state = self::data( self::call( 'GET', '/settings' ) );
+			self::assertSame(
+				array(
+					'available' => AgentSettings::api_available(),
+					'discovery' => false,
+				),
+				$state['agent_access']
+			);
+
+			foreach ( array( array( 'drafts' => true ), array( 'discovery' => 'yes' ) ) as $invalid ) {
+				$response = self::call(
+					'PATCH',
+					'/settings',
+					array(
+						'paused'       => true,
+						'agent_access' => $invalid,
+					)
+				);
+				self::assertSame( array( 400, 'rest_invalid_param' ), array( $response->get_status(), self::code( $response ) ) );
+			}
+			self::assertFalse( GlobalPause::is_paused(), 'An invalid switch changes nothing else.' );
+			self::assertFalse( AgentSettings::enabled( AgentSettings::DISCOVERY ) );
+
+			$saved = self::data( self::call( 'PATCH', '/settings', array( 'agent_access' => array( 'discovery' => true ) ) ) );
+			self::assertTrue( $saved['agent_access']['discovery'] );
+			self::assertSame( 30, $saved['retention_days'], 'Other settings are kept.' );
+
+			$kept = self::data( self::call( 'PATCH', '/settings', array( 'retention_days' => 30 ) ) );
+			self::assertTrue( $kept['agent_access']['discovery'], 'A switch left out is kept.' );
+
+			wp_set_current_user( self::user( 'editor' ) );
+			self::assertContains( self::call( 'PATCH', '/settings', array( 'agent_access' => array( 'discovery' => false ) ) )->get_status(), array( 401, 403 ) );
+			self::assertTrue( AgentSettings::enabled( AgentSettings::DISCOVERY ), 'Only a settings manager changes it.' );
+		} finally {
+			delete_option( AgentSettings::OPTION );
 		}
 	}
 

@@ -30,6 +30,8 @@ namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
  *   that creates it.
  * - Version 5 (checkpoint 5B, ADR-0028) adds the delivery table's `data_subject_cipher`, the
  *   vault-encrypted data subject identity, the same way, and the reveal audit table.
+ * - Version 6 (checkpoint 6A, ADR-0029) adds the agent audit table and the agent quota table,
+ *   whose primary key is the user and the calendar minute, so one statement counts a call.
  */
 final class Schema {
 
@@ -39,11 +41,13 @@ final class Schema {
 	public const ATTEMPTS    = 'webhook_craft_attempts';
 	public const CREDENTIALS = 'webhook_craft_credentials';
 	public const REVEALS     = 'webhook_craft_reveals';
+	public const AGENT_AUDIT = 'webhook_craft_agent_audit';
+	public const AGENT_QUOTA = 'webhook_craft_agent_quota';
 
 	/**
 	 * The schema version this code needs.
 	 */
-	public const VERSION = 5;
+	public const VERSION = 6;
 
 	/**
 	 * Tables that must exist once each version is applied.
@@ -57,6 +61,7 @@ final class Schema {
 			3 => array( self::ATTEMPTS ),
 			4 => array(),
 			5 => array( self::REVEALS ),
+			6 => array( self::AGENT_AUDIT, self::AGENT_QUOTA ),
 		);
 	}
 
@@ -197,6 +202,33 @@ final class Schema {
 					'delivery' => self::index( false, 'delivery_id' ),
 				),
 			),
+			self::AGENT_AUDIT => array(
+				'columns' => array(
+					'id'         => $id,
+					'user_id'    => $bigint,
+					'ability'    => self::column( 'varchar', 100 ),
+					'outcome'    => self::column( 'varchar', 100 ),
+					'target_id'  => self::column( 'bigint', null, 'unsigned', 'null' ),
+					'created_at' => $datetime,
+				),
+				'binary'  => array(),
+				'indexes' => array(
+					'PRIMARY' => self::index( true, 'id' ),
+					'created' => self::index( false, 'created_at' ),
+				),
+			),
+			self::AGENT_QUOTA => array(
+				'columns' => array(
+					'user_id'      => $bigint,
+					'window_start' => $datetime,
+					'calls'        => self::column( 'int', null, 'unsigned' ),
+				),
+				'binary'  => array(),
+				'indexes' => array(
+					'PRIMARY'      => self::index( true, 'user_id', 'window_start' ),
+					'window_start' => self::index( false, 'window_start' ),
+				),
+			),
 			self::ATTEMPTS    => array(
 				'columns' => array(
 					'id'                      => $id,
@@ -262,6 +294,31 @@ final class Schema {
 	 * @return list<string>
 	 */
 	public static function migration( int $version, string $prefix, string $charset_collate ): array {
+		if ( 6 === $version ) {
+			$audit = $prefix . self::AGENT_AUDIT;
+			$quota = $prefix . self::AGENT_QUOTA;
+
+			return array(
+				"CREATE TABLE {$audit} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  user_id bigint(20) unsigned NOT NULL,
+  ability varchar(100) NOT NULL,
+  outcome varchar(100) NOT NULL,
+  target_id bigint(20) unsigned DEFAULT NULL,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY created (created_at)
+) ENGINE=InnoDB {$charset_collate};",
+				"CREATE TABLE {$quota} (
+  user_id bigint(20) unsigned NOT NULL,
+  window_start datetime NOT NULL,
+  calls int(10) unsigned NOT NULL,
+  PRIMARY KEY  (user_id,window_start),
+  KEY window_start (window_start)
+) ENGINE=InnoDB {$charset_collate};",
+			);
+		}
+
 		if ( 3 === $version ) {
 			$attempts = $prefix . self::ATTEMPTS;
 

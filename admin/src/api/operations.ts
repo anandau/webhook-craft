@@ -144,6 +144,8 @@ export interface Settings {
 	retentionDays: number;
 	/** Whether uninstalling deletes the plugin's data. */
 	deleteDataOnUninstall: boolean;
+	/** Agent tools (ADR-0029): whether WordPress offers them, and the switches. */
+	agentAccess: { available: boolean; discovery: boolean };
 }
 
 /** The retention period's bounds and default, as the server checks them. */
@@ -164,6 +166,10 @@ export function parseSettings( raw: unknown ): Settings {
 		waiting: nint( data.waiting ),
 		retentionDays: int( data.retention_days, RETENTION_DAYS.default ),
 		deleteDataOnUninstall: bool( data.delete_data_on_uninstall ),
+		agentAccess: {
+			available: bool( obj( data.agent_access ).available ),
+			discovery: bool( obj( data.agent_access ).discovery ),
+		},
 	};
 }
 
@@ -179,6 +185,8 @@ export interface SettingsChange {
 	waiting?: 'send' | 'cancel';
 	retentionDays?: number;
 	deleteDataOnUninstall?: boolean;
+	/** Agent tool switches to change; the others are kept. */
+	agentAccess?: { discovery?: boolean };
 }
 
 export async function updateSettings(
@@ -203,6 +211,9 @@ export async function updateSettings(
 	}
 	if ( change.deleteDataOnUninstall !== undefined ) {
 		body.delete_data_on_uninstall = change.deleteDataOnUninstall;
+	}
+	if ( change.agentAccess !== undefined ) {
+		body.agent_access = { ...change.agentAccess };
 	}
 
 	return parseSettings(
@@ -242,6 +253,11 @@ export interface Health {
 	phoneFormatting: boolean | null;
 	/** WooCommerce: its version when active, and why the order triggers are unavailable. */
 	woocommerce: { version: string | null; unavailable: string | null };
+	/** Agent tools (ADR-0029): calls in the last 24 hours; null when unknown. */
+	agents: {
+		available: boolean;
+		lastDay: { calls: number; refused: number } | null;
+	};
 	environment: string;
 }
 
@@ -255,6 +271,8 @@ export function parseHealth( raw: unknown ): Health {
 	const watchdog = scheduler.watchdog_scheduled;
 	const phone = obj( data.converters ).phone;
 	const woocommerce = obj( obj( data.integrations ).woocommerce );
+	const agents = obj( data.agents );
+	const lastDay = agents.last_day;
 
 	return {
 		schema: nstr( data.schema ),
@@ -290,6 +308,16 @@ export function parseHealth( raw: unknown ): Health {
 		woocommerce: {
 			version: nstr( woocommerce.version ),
 			unavailable: nstr( woocommerce.unavailable ),
+		},
+		agents: {
+			available: bool( agents.available ),
+			lastDay:
+				lastDay !== null && typeof lastDay === 'object'
+					? {
+							calls: int( obj( lastDay ).calls ),
+							refused: int( obj( lastDay ).refused ),
+						}
+					: null,
 		},
 		environment: str( data.environment, 'unknown' ),
 	};
