@@ -62,6 +62,7 @@ final class Vault {
 		$id  = $this->keyring->current_id();
 		$key = null === $id ? null : $this->keyring->key( $id );
 		if ( null === $id || null === $key ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code only; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new VaultException( VaultException::UNAVAILABLE );
 		}
 
@@ -83,6 +84,7 @@ final class Vault {
 
 		$key = $this->keyring->key( $id );
 		if ( null === $key ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code only; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new VaultException( VaultException::KEY_UNKNOWN );
 		}
 
@@ -96,6 +98,7 @@ final class Vault {
 		}
 
 		if ( ! is_string( $plaintext ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code only; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new VaultException( VaultException::DECRYPT_FAILED );
 		}
 
@@ -136,6 +139,7 @@ final class Vault {
 		$id  = $this->keyring->current_id();
 		$key = null === $id ? null : $this->keyring->subject_key( $id );
 		if ( null === $key ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code only; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new VaultException( VaultException::UNAVAILABLE );
 		}
 
@@ -180,16 +184,19 @@ final class Vault {
 	private static function parse( string $sealed ): array {
 		$parts = explode( '.', $sealed );
 		if ( 3 !== count( $parts ) || self::PREFIX !== $parts[0] || 1 !== preg_match( '/^[0-9a-f]{32}$/D', $parts[1] ) || 1 !== preg_match( '/^[A-Za-z0-9_-]+$/D', $parts[2] ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code only; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new VaultException( VaultException::MALFORMED );
 		}
 
 		try {
 			$payload = sodium_base642bin( $parts[2], SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING );
 		} catch ( SodiumException ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code only; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new VaultException( VaultException::MALFORMED );
 		}
 
 		if ( strlen( $payload ) < SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES + SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_ABYTES ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code only; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new VaultException( VaultException::MALFORMED );
 		}
 

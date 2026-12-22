@@ -638,7 +638,7 @@ jobs:
           echo "::add-mask::${key}"
           plugins='[]'
           if [ -n '${{ matrix.woocommerce }}' ]; then plugins='["${{ matrix.woocommerce }}"]'; fi
-          if [ '${{ matrix.plugin_check }}' = 'true' ]; then plugins='["https://downloads.wordpress.org/plugin/plugin-check.zip"]'; fi
+          if [ '${{ matrix.plugin_check }}' = 'true' ]; then plugins='["https://downloads.wordpress.org/plugin/plugin-check.2.2.0.zip"]'; fi
           printf '{"core": %s, "phpVersion": "%s", "plugins": %s, "config": {"WEBHOOK_CRAFT_MASTER_KEY": "%s"}}' \
             '${{ matrix.core && format('"{0}"', matrix.core) || 'null' }}' '${{ matrix.php }}' "$plugins" "$key" > .wp-env.release.override.json
       - name: Install the test tooling (wp-env) on the runner; the zip was built in its own copy
@@ -655,7 +655,10 @@ jobs:
             fi
           }
           zip=$(cd dist && ls webhook-craft-*.zip)
-          wpcli plugin install "/var/www/html/wp-content/webhook-craft-dist/${zip}" --activate
+          # Unpack without loading other plugins: with the latest WooCommerce active, the install
+          # printed nothing and installed nothing. Then activate, with every plugin loaded.
+          npx wp-env --config=.wp-env.release.json run cli wp plugin install "/var/www/html/wp-content/webhook-craft-dist/${zip}" --skip-plugins
+          wpcli plugin activate webhook-craft
           wpcli plugin list --fields=name,status,version
           wpcli plugin is-active webhook-craft
           wpcli transient delete _wc_activation_redirect || true
@@ -687,7 +690,8 @@ jobs:
           wpcli() {
             npx wp-env --config=.wp-env.release.json run cli wp "$@"
           }
-          wpcli plugin get plugin-check --field=version
+          # Pinned, so a new Plugin Check release cannot change the result unseen; bump it on purpose.
+          test "$(wpcli plugin get plugin-check --field=version | tail -1)" = '2.2.0'
           # Static and runtime checks; the CSV is printed whole, and any ERROR row fails the job.
           status=0
           wpcli plugin check webhook-craft --format=csv --fields=line,column,type,code,message --require=./wp-content/plugins/plugin-check/cli.php > plugin-check.csv 2> plugin-check.err || status=$?

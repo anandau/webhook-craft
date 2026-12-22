@@ -83,11 +83,13 @@ final class JsonSerializer {
 	 */
 	private function write( DataValue $value, Path $path, int $depth, string &$output ): void {
 		if ( $value->is_missing() ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonEncodeException( 'webhook_craft_json_missing_value', $path->to_pointer() );
 		}
 
 		// Every value, scalar or container, has the depth of its nesting level (root = 1).
 		if ( $depth > $this->max_depth ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonEncodeException( 'webhook_craft_json_too_deep', $path->to_pointer() );
 		}
 
@@ -130,6 +132,7 @@ final class JsonSerializer {
 			// Canonical decimal text is already a valid JSON number token (no exponent, no
 			// leading zeros, no negative zero), so it is written as it is.
 			if ( ! $this->allow_json_numbers || ! is_string( $raw ) ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 				throw new JsonEncodeException( 'webhook_craft_json_number_not_allowed', $path->to_pointer() );
 			}
 			$this->append( $raw, $path, $output );
@@ -164,6 +167,7 @@ final class JsonSerializer {
 			return;
 		}
 
+		// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 		throw new JsonEncodeException( 'webhook_craft_json_unsupported_value', $path->to_pointer() );
 	}
 
@@ -177,6 +181,7 @@ final class JsonSerializer {
 	 */
 	private function append( string $text, Path $path, string &$output ): void {
 		if ( strlen( $output ) + strlen( $text ) > $this->max_bytes ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonEncodeException( 'webhook_craft_json_too_large', $path->to_pointer() );
 		}
 
@@ -193,6 +198,7 @@ final class JsonSerializer {
 	 */
 	private function reserve( int $bytes, Path $path, string $output ): void {
 		if ( strlen( $output ) + $bytes > $this->max_bytes ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonEncodeException( 'webhook_craft_json_too_large', $path->to_pointer() );
 		}
 	}
@@ -222,6 +228,7 @@ final class JsonSerializer {
 	 */
 	private static function assert_utf8( string $text, Path $path ): void {
 		if ( 1 !== preg_match( '//u', $text ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 			throw new JsonEncodeException( 'webhook_craft_json_invalid_utf8', $path->to_pointer() );
 		}
 	}

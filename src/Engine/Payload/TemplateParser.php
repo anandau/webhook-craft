@@ -69,6 +69,7 @@ final class TemplateParser {
 			try {
 				FieldReference::parse( $reference );
 			} catch ( InvalidArgumentException $e ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable code and location; never output, the REST layer maps it to an escaped error (ADR-0001, D76).
 				throw new InvalidArgumentException( 'webhook_craft_template_invalid_reference', 0, $e );
 			}
 

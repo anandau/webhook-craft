@@ -30,6 +30,7 @@ Required checks (exact names, all from the `github-actions` app, `.github/workfl
 - `Activate on WP 6.6 / PHP 8.1, WooCommerce 9.0`
 - `Activate on WP latest / PHP 8.3, WooCommerce latest`
 - `Integration on WP 6.6 / PHP 8.1` and `Integration on WP latest / PHP 8.3` (added in checkpoint 2A by decision D14; required once they first pass on `main`)
+- `Release zip on WP …` (four entries, added in checkpoint 5D by decision D70): the zip from `tools/build-zip.sh`, installed on a clean WordPress, with the release smoke test and, on the latest, Plugin Check
 
 Default branch is `main`, and the merge method is squash. `main` currently has no branch protection, so the review checklist in the PR template is the enforcement.
 
