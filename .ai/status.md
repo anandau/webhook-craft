@@ -4,7 +4,7 @@ _Last updated: 2026-12-24 by Claude (usability fixes, round 0)_
 
 ## Now
 - **Milestone:** Phase 6 (issue #7, agent-ready core beta); 6A merged 2026-12-23 (PR #44, `a96f054`).
-- **Active task:** usability fixes from the 2026-12-23 dummy-site test (31 findings), branch `fix/usability-findings`, draft PR, round 0. The product owner allowed this PR alongside parked 6B (D87).
+- **Active task:** usability fixes from the 2026-12-23 dummy-site test (31 findings), branch `fix/usability-findings`, draft PR #46, round 0. The product owner allowed this PR alongside parked 6B (D87).
 - **Parked:** checkpoint 6B (PR #45, read/draft/log tools; ADR-0030 accepted, D85: A, D86: A); handover and Codex review not started. After the fixes merge, main is merged into 6B and it continues.
 - **CI:** GitHub Actions on the exact head is required (the repository is public); 25 checks.
 - **Follow-ups:** Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`. 6C agent docs: application passwords need HTTPS (UX-30).
@@ -17,7 +17,7 @@ _Last updated: 2026-12-24 by Claude (usability fixes, round 0)_
 - None.
 
 ## Recently done
-- 2026-12-24 Usability fixes PR opened: D87 (separate PR now), D88 (access stays admin-only; role-editor docs), D89 (new `order.billing.phone_e164` field), D90 (video narration with edge-tts Emma).
+- 2026-12-24 Usability fixes PR #46 opened: D87 (separate PR now), D88 (access stays admin-only; role-editor docs), D89 (new `order.billing.phone_e164` field), D90 (video narration with edge-tts Emma).
 - 2026-12-23 Usability test on a local dummy site: 31 findings (report artifact); 6B draft PR #45 opened, ADR-0030 accepted (D85: A, D86: A).
 - 2026-12-23 Checkpoint 6A merged (PR #44, `a96f054`) after the round-2 Codex review approved `6e76546`; CI 25/25.
 - 2026-12-23 PR #44 round 2: transform-data withholds outputs that hold a URL or email, even the agent's own (F3, product owner: option A); CI 25/25.
