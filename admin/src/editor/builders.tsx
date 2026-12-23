@@ -1226,8 +1226,8 @@ function ObjectEntries( {
 								variant="tertiary"
 								aria-expanded
 								label={ sprintf(
-									/* translators: %s: entry name. */
-									__( 'Fold %s', 'webhook-craft' ),
+									/* translators: %s: entry name. The name must begin with the visible "Done" (WCAG 2.5.3). */
+									__( 'Done with %s', 'webhook-craft' ),
 									name
 								) }
 								onClick={ () => fold( index, true ) }
