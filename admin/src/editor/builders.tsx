@@ -19,7 +19,7 @@ import {
 	TextControl,
 } from '@wordpress/components';
 import { useState } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -27,8 +27,8 @@ import { __, sprintf } from '@wordpress/i18n';
 import { FocusableButton } from '../components/FocusableButton';
 import type { Catalog, OperatorInfo, TransformerInfo } from '../api/flows';
 import { JsonTextField } from '../components/JsonTextField';
+import { LiteralInput } from '../components/LiteralInput';
 import { OptionsForm } from '../components/OptionsForm';
-import { WholeNumberField } from '../components/WholeNumberField';
 import { JsonObject } from '../json/strict';
 import type { JsonValue } from '../json/strict';
 import { useDrafts } from './drafts';
@@ -400,147 +400,6 @@ function FieldPicker( {
 	);
 }
 
-type LiteralMode = 'text' | 'number' | 'boolean' | 'null' | 'json';
-
-function literalMode( value: JsonValue ): LiteralMode {
-	if ( typeof value === 'string' ) {
-		return 'text';
-	}
-	if ( typeof value === 'number' ) {
-		return 'number';
-	}
-	if ( typeof value === 'boolean' ) {
-		return 'boolean';
-	}
-	return value === null ? 'null' : 'json';
-}
-
-/**
- * The value a fixed value starts with when its type is chosen. Null stays null.
- *
- * @param mode Chosen type.
- */
-function starterLiteral( mode: string ): JsonValue {
-	switch ( mode ) {
-		case 'number':
-			return 0;
-		case 'boolean':
-			return false;
-		case 'null':
-			return null;
-		case 'json':
-			return new JsonObject();
-		default:
-			return '';
-	}
-}
-
-interface LiteralInputProps {
-	label: string;
-	path: string;
-	value: JsonValue;
-	onChange: ( value: JsonValue ) => void;
-}
-
-/**
- * A typed fixed value: text, whole number, true or false, null, or JSON for an object or a
- * list. A decimal, such as an amount, is written as text so it keeps its exact digits.
- *
- * @param props          Props.
- * @param props.label
- * @param props.path
- * @param props.value
- * @param props.onChange
- */
-function LiteralInput( { label, path, value, onChange }: LiteralInputProps ) {
-	const drafts = useDrafts();
-	const mode = literalMode( value );
-
-	return (
-		<div className="webhook-craft-literal">
-			<SelectControl
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-				label={ sprintf(
-					/* translators: %s: value label. */
-					__( '%s: type', 'webhook-craft' ),
-					label
-				) }
-				value={ mode }
-				options={ [
-					{ value: 'text', label: __( 'Text', 'webhook-craft' ) },
-					{
-						value: 'number',
-						label: __( 'Whole number', 'webhook-craft' ),
-					},
-					{
-						value: 'boolean',
-						label: __( 'True or false', 'webhook-craft' ),
-					},
-					{
-						value: 'null',
-						label: __( 'Null (no value)', 'webhook-craft' ),
-					},
-					{
-						value: 'json',
-						label: __( 'Object or list (JSON)', 'webhook-craft' ),
-					},
-				] }
-				onChange={ ( next: string ) => {
-					drafts?.clear( path );
-					onChange( starterLiteral( next ) );
-				} }
-			/>
-			{ mode === 'text' && (
-				<TextareaControl
-					__nextHasNoMarginBottom
-					rows={ 2 }
-					label={ label }
-					help={ __(
-						'Line breaks are kept. Write amounts as text, such as 12.50, to keep their exact digits.',
-						'webhook-craft'
-					) }
-					value={ typeof value === 'string' ? value : '' }
-					onChange={ ( next: string ) => onChange( next ) }
-				/>
-			) }
-			{ mode === 'number' && (
-				<WholeNumberField
-					draftKey={ path }
-					label={ label }
-					value={ typeof value === 'number' ? value : 0 }
-					onChange={ ( next ) => onChange( next ?? 0 ) }
-				/>
-			) }
-			{ mode === 'boolean' && (
-				<SelectControl
-					__next40pxDefaultSize
-					__nextHasNoMarginBottom
-					label={ label }
-					value={ value === true ? 'true' : 'false' }
-					options={ [
-						{ value: 'true', label: __( 'True', 'webhook-craft' ) },
-						{
-							value: 'false',
-							label: __( 'False', 'webhook-craft' ),
-						},
-					] }
-					onChange={ ( next: string ) => onChange( next === 'true' ) }
-				/>
-			) }
-			{ mode === 'json' && (
-				<JsonTextField
-					draftKey={ path }
-					label={ label }
-					value={ value }
-					rows={ 4 }
-					onChange={ onChange }
-				/>
-			) }
-		</div>
-	);
-}
-
 function hasOptions( info: TransformerInfo ): boolean {
 	const properties = info.optionsSchema.properties;
 	return (
@@ -902,8 +761,10 @@ export function NodeEditor( {
 					{ transforms > 0
 						? sprintf(
 								/* translators: 1: output type, 2: number of transformers. */
-								__(
+								_n(
+									'Produces %1$s (%2$d transformer)',
 									'Produces %1$s (%2$d transformers)',
+									transforms,
 									'webhook-craft'
 								),
 								typeLabel( type ),
@@ -932,18 +793,20 @@ export function NodeEditor( {
 				onChange={ onChange }
 				{ ...context }
 			/>
-			<TransformChain
-				node={ node }
-				path={ path }
-				onChange={ onChange }
-				{ ...context }
-			/>
-			<MissingPolicy
-				node={ node }
-				path={ path }
-				allowOmit={ allowOmit }
-				onChange={ onChange }
-			/>
+			<div className="webhook-craft-node-extras">
+				<TransformChain
+					node={ node }
+					path={ path }
+					onChange={ onChange }
+					{ ...context }
+				/>
+				<MissingPolicy
+					node={ node }
+					path={ path }
+					allowOmit={ allowOmit }
+					onChange={ onChange }
+				/>
+			</div>
 		</fieldset>
 	);
 }
@@ -1119,6 +982,85 @@ function NodeBody( {
 	return null;
 }
 
+/**
+ * One line that says what a node sends, for a folded entry.
+ *
+ * @param value   Node.
+ * @param scope   Fields in scope.
+ * @param catalog Catalog.
+ */
+function nodeSummary(
+	value: JsonValue,
+	scope: Scope,
+	catalog: Catalog
+): string {
+	const node = asObject( value );
+	const kind = node?.get( 'kind' );
+	if ( node === null || ! isKind( kind ) ) {
+		return __( 'Edited as JSON', 'webhook-craft' );
+	}
+	let what: string;
+	switch ( kind ) {
+		case 'field': {
+			const ref = node.get( 'ref' );
+			const field = scopeFields( scope, '' ).find(
+				( entry ) => entry.ref === ref
+			);
+			what =
+				field === undefined
+					? String( ref )
+					: `${ field.label } (${ field.ref })`;
+			break;
+		}
+		case 'literal':
+			what = sprintf(
+				/* translators: %s: fixed value. */
+				__( 'Fixed value %s', 'webhook-craft' ),
+				JSON.stringify( node.get( 'value' ) ?? null ) ?? ''
+			);
+			break;
+		case 'template': {
+			const template = node.get( 'template' );
+			what = typeof template === 'string' ? `“${ template }”` : '';
+			break;
+		}
+		case 'object':
+			what = sprintf(
+				/* translators: %d: number of entries. */
+				_n(
+					'Object with %d entry',
+					'Object with %d entries',
+					asList( node.get( 'entries' ) ).length,
+					'webhook-craft'
+				),
+				asList( node.get( 'entries' ) ).length
+			);
+			break;
+		default:
+			what = kindLabel( kind );
+	}
+	const steps = asList( node.get( 'transforms' ) ).length;
+
+	return [
+		what,
+		steps > 0
+			? sprintf(
+					/* translators: %d: number of transformers. */
+					_n(
+						'%d transformer',
+						'%d transformers',
+						steps,
+						'webhook-craft'
+					),
+					steps
+				)
+			: '',
+		typeLabel( nodeType( node, scope, catalog ) ),
+	]
+		.filter( ( part ) => part !== '' )
+		.join( ' · ' );
+}
+
 function ObjectEntries( {
 	node,
 	path,
@@ -1128,10 +1070,36 @@ function ObjectEntries( {
 }: Omit< NodeBodyProps, 'kind' | 'label' > ) {
 	const prefix = `${ path }/entries`;
 	const rows = useRows( prefix );
+	const drafts = useDrafts();
 	const entries = asList( node.get( 'entries' ) );
 	const set = ( next: JsonValue[] ) =>
 		onChange( node.with( 'entries', next ) );
 	const keys = entries.map( ( entry ) => asObject( entry )?.get( 'key' ) );
+	// A long object opens folded: one line per entry. New entries open unfolded.
+	const [ folded, setFolded ] = useState< ReadonlySet< number > >( () =>
+		entries.length > 3
+			? new Set( entries.map( ( _, index ) => index ) )
+			: new Set()
+	);
+	const fold = ( index: number, value: boolean ) =>
+		setFolded( ( previous ) => {
+			const next = new Set( previous );
+			if ( value ) {
+				next.add( index );
+			} else {
+				next.delete( index );
+			}
+			return next;
+		} );
+	const moveFold = ( map: ( index: number ) => number | null ) =>
+		setFolded(
+			( previous ) =>
+				new Set(
+					Array.from( previous )
+						.map( map )
+						.filter( ( index ): index is number => index !== null )
+				)
+		);
 
 	return (
 		<div className="webhook-craft-entries">
@@ -1155,6 +1123,45 @@ function ObjectEntries( {
 				const duplicate =
 					keyText !== '' &&
 					keys.findIndex( ( other ) => other === keyText ) !== index;
+				const isFolded =
+					folded.has( index ) &&
+					! (
+						drafts?.invalidUnder( `${ prefix }/${ index }` ) ??
+						false
+					);
+				const value = entry?.get( 'value' );
+				if ( isFolded ) {
+					return (
+						<div
+							className="webhook-craft-entry is-folded"
+							key={ index }
+						>
+							<div className="webhook-craft-entry-summary">
+								<strong>{ name }</strong>
+								<span>
+									{ nodeSummary(
+										value ?? null,
+										scope,
+										catalog
+									) }
+								</span>
+							</div>
+							<FocusableButton
+								size="small"
+								variant="secondary"
+								aria-expanded={ false }
+								label={ sprintf(
+									/* translators: %s: entry name. */
+									__( 'Edit %s', 'webhook-craft' ),
+									name
+								) }
+								onClick={ () => fold( index, false ) }
+							>
+								{ __( 'Edit', 'webhook-craft' ) }
+							</FocusableButton>
+						</div>
+					);
+				}
 				return (
 					<div className="webhook-craft-entry" key={ index }>
 						<div className="webhook-craft-entry-head">
@@ -1191,10 +1198,22 @@ function ObjectEntries( {
 								count={ entries.length }
 								onMove={ ( to ) => {
 									rows.moved( index, to );
+									moveFold( ( at ) => {
+										if ( at === index ) {
+											return to;
+										}
+										return at === to ? index : at;
+									} );
 									set( swapped( entries, index, to ) );
 								} }
 								onRemove={ () => {
 									rows.removed( index );
+									moveFold( ( at ) => {
+										if ( at === index ) {
+											return null;
+										}
+										return at > index ? at - 1 : at;
+									} );
 									set(
 										entries.filter(
 											( _, at ) => at !== index
@@ -1202,6 +1221,19 @@ function ObjectEntries( {
 									);
 								} }
 							/>
+							<FocusableButton
+								size="small"
+								variant="tertiary"
+								aria-expanded
+								label={ sprintf(
+									/* translators: %s: entry name. */
+									__( 'Fold %s', 'webhook-craft' ),
+									name
+								) }
+								onClick={ () => fold( index, true ) }
+							>
+								{ __( 'Done', 'webhook-craft' ) }
+							</FocusableButton>
 						</div>
 						{ entry === null ? (
 							<JsonTextField

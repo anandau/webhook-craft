@@ -9,6 +9,20 @@
 import type { Client } from './client';
 import { bool, int, list, nint, nstr, obj, str } from './parse';
 
+/**
+ * The send gate as the screens name it. The server sends null when sending is allowed and the
+ * blocking reason's code otherwise; anything else is unknown.
+ *
+ * @param raw `send_gate` as received.
+ */
+function sendGate( raw: unknown ): string {
+	if ( raw === null ) {
+		return 'allowed';
+	}
+
+	return typeof raw === 'string' && raw !== '' ? raw : 'unknown';
+}
+
 export const CREDENTIAL_TYPES = [
 	'bearer',
 	'basic',
@@ -162,7 +176,7 @@ export function parseSettings( raw: unknown ): Settings {
 			current: str( origin.current ),
 			matches: bool( origin.matches ),
 		},
-		sendGate: str( data.send_gate, 'unknown' ),
+		sendGate: sendGate( data.send_gate ),
 		waiting: nint( data.waiting ),
 		retentionDays: int( data.retention_days, RETENTION_DAYS.default ),
 		deleteDataOnUninstall: bool( data.delete_data_on_uninstall ),
@@ -281,7 +295,7 @@ export function parseHealth( raw: unknown ): Health {
 			previous: str( key.previous, 'unknown' ),
 		},
 		reencryption: nint( data.reencryption ),
-		sendGate: str( data.send_gate, 'unknown' ),
+		sendGate: sendGate( data.send_gate ),
 		queue: {
 			waiting: nint( queue.waiting ),
 			oldestWaitingAt: nstr( queue.oldest_waiting_at ),

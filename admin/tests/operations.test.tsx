@@ -222,7 +222,8 @@ function settings( overrides: Record< string, unknown > = {} ) {
 			current: 'https://shop.example',
 			matches: true,
 		},
-		send_gate: 'allowed',
+		// The server sends null when sending is allowed.
+		send_gate: null,
 		waiting: 0,
 		...overrides,
 	};

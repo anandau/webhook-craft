@@ -64,12 +64,12 @@ describe( 'editor model', () => {
 		expect( grouped.general ).toHaveLength( 1 );
 	} );
 
-	it( 'starts a new flow with the catalog defaults', async () => {
+	it( 'starts a new flow with no trigger chosen and the catalog defaults', async () => {
 		const text = stringifyJson(
 			starterDefinition( await catalogFixture() )
 		);
 		expect( text ).toBe(
-			'{"schema_version":1,"trigger":{"id":"wp.post.published","options":{}},"conditions":null,' +
+			'{"schema_version":1,"trigger":{"id":"","options":{}},"conditions":null,' +
 				'"payload":{"kind":"object","entries":[]},' +
 				'"destination":{"url":"","method":"POST","body_format":"json","headers":[],"query":[],"authentication":{"type":"none"},"timeout_seconds":15},' +
 				'"delivery":{"max_attempts":5,"retry_mode":"safe_only","missing_value_policy":"error"}}'

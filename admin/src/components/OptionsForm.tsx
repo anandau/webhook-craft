@@ -7,7 +7,7 @@ import {
 	SelectControl,
 	TextareaControl,
 } from '@wordpress/components';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -16,6 +16,7 @@ import type { OptionsSchema } from '../api/flows';
 import { JsonObject } from '../json/strict';
 import type { JsonValue } from '../json/strict';
 import { JsonTextField } from './JsonTextField';
+import { LiteralInput } from './LiteralInput';
 import { WholeNumberField } from './WholeNumberField';
 
 type Schema = Record< string, unknown >;
@@ -46,9 +47,42 @@ function supported( property: Schema ): boolean {
 			return true;
 		case 'array':
 			return schema( property.items ).type === 'string';
+		case undefined:
+			// Any JSON value, such as a default value: a typed value input.
+			return true;
 		default:
 			return false;
 	}
+}
+
+/**
+ * The visible form of text that is only spaces, tabs or line breaks, which a text box shows
+ * as empty.
+ *
+ * @param text Text.
+ */
+export function whitespaceHint( text: string ): string | null {
+	if ( text === '' || text.trim() !== '' ) {
+		return null;
+	}
+	const names = Array.from( text ).map( ( character ) => {
+		switch ( character ) {
+			case '\n':
+				return __( 'line break', 'webhook-craft' );
+			case '\t':
+				return __( 'tab', 'webhook-craft' );
+			case '\r':
+				return __( 'carriage return', 'webhook-craft' );
+			default:
+				return __( 'space', 'webhook-craft' );
+		}
+	} );
+
+	return sprintf(
+		/* translators: %s: list of invisible characters, such as "line break". */
+		__( 'Current value: %s.', 'webhook-craft' ),
+		names.join( ', ' )
+	);
 }
 
 interface Props {
@@ -166,6 +200,24 @@ export function OptionsForm( {
 					);
 				}
 
+				if ( property.type === undefined ) {
+					return (
+						<div key={ name }>
+							<LiteralInput
+								label={ label }
+								path={ `${ draftKey }/${ name }` }
+								value={ current ?? '' }
+								onChange={ ( next ) => set( name, next ) }
+							/>
+							{ help !== undefined && (
+								<p className="components-base-control__help">
+									{ help }
+								</p>
+							) }
+						</div>
+					);
+				}
+
 				switch ( property.type ) {
 					case 'boolean':
 						return (
@@ -242,7 +294,16 @@ export function OptionsForm( {
 								rows={ 1 }
 								__nextHasNoMarginBottom
 								label={ label }
-								help={ help }
+								help={
+									[
+										help,
+										typeof current === 'string'
+											? whitespaceHint( current )
+											: null,
+									]
+										.filter( Boolean )
+										.join( ' ' ) || undefined
+								}
 								value={
 									typeof current === 'string' ? current : ''
 								}

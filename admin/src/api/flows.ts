@@ -38,6 +38,8 @@ export interface FlowDetail extends FlowSummary {
 	definition: string | null;
 	definitionSource: 'draft' | 'active' | 'none';
 	issues: ErrorDetail[];
+	/** The saved draft is exactly the published revision: nothing new to publish. */
+	draftPublished: boolean;
 }
 
 export interface FlowPage {
@@ -109,6 +111,7 @@ export function parseFlowDetail( raw: unknown ): FlowDetail {
 		definitionSource:
 			source === 'draft' || source === 'active' ? source : 'none',
 		issues: issues( data.issues ),
+		draftPublished: data.draft_published === true,
 	};
 }
 

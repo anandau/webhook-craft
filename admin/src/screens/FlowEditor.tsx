@@ -42,6 +42,7 @@ import type { Draft, Drafts } from '../editor/drafts';
 import { DeliveryTab, DestinationTab, TriggerTab } from '../editor/tabs';
 import {
 	issuesByTab,
+	tabOf,
 	readDefinition,
 	starterDefinition,
 	text as textAt,
@@ -79,10 +80,8 @@ function load( flow: FlowDetail, catalog: Catalog ): Loaded {
 	return {
 		flow,
 		root,
-		saved:
-			flow.definition === null || root === null
-				? ''
-				: stringifyJson( root ),
+		// A new flow's starting definition counts as saved: nothing the user did is unsaved yet.
+		saved: root === null ? '' : stringifyJson( root ),
 		name: flow.name,
 	};
 }
@@ -103,6 +102,9 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 		[]
 	);
 	const [ generation, setGeneration ] = useState( 0 );
+	// The tab shown first when the tabs are drawn again, such as the one holding the first
+	// problem after publishing was refused.
+	const [ openTab, setOpenTab ] = useState< TabName >( 'trigger' );
 
 	useEffect( () => {
 		let current = true;
@@ -210,7 +212,8 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 	const applySummary = (
 		summary: FlowSummary,
 		issues?: ErrorDetail[],
-		saved?: string
+		saved?: string,
+		draftPublished?: boolean
 	) => {
 		setState( ( previous ) =>
 			previous === null
@@ -221,6 +224,11 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 							...previous.flow,
 							...summary,
 							issues: issues ?? previous.flow.issues,
+							draftPublished:
+								draftPublished ??
+								( saved === undefined
+									? previous.flow.draftPublished
+									: false ),
 							definitionSource:
 								saved === undefined
 									? previous.flow.definitionSource
@@ -255,6 +263,13 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 								},
 							}
 				);
+				const first = failure.details
+					.map( ( detail ) => tabOf( detail.pointer ) )
+					.find( ( tab ) => tab !== null );
+				if ( first !== undefined && first !== null ) {
+					setOpenTab( first );
+					setGeneration( ( value ) => value + 1 );
+				}
 			}
 		}
 		setBusy( null );
@@ -306,7 +321,15 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 	const publish = () =>
 		run( 'publish', async () => {
 			applySummary(
-				await flowAction( client, flow.id, flow.lockVersion, 'publish' )
+				await flowAction(
+					client,
+					flow.id,
+					flow.lockVersion,
+					'publish'
+				),
+				undefined,
+				undefined,
+				true
 			);
 			setNotice(
 				flow.enabled
@@ -344,7 +367,11 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 			);
 		} );
 
-	const canPublish = flow.hasDraft && ! unsaved && flow.issues.length === 0;
+	const canPublish =
+		flow.hasDraft &&
+		! flow.draftPublished &&
+		! unsaved &&
+		flow.issues.length === 0;
 
 	return (
 		<div
@@ -399,11 +426,16 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 									flow.activeRevision.revisionNo
 								) }
 					</li>
-					{ flow.hasDraft && (
-						<li>{ __( 'Draft saved', 'webhook-craft' ) }</li>
-					) }
 					{ unsaved && (
 						<li>{ __( 'Unsaved changes', 'webhook-craft' ) }</li>
+					) }
+					{ ! unsaved && flow.hasDraft && ! flow.draftPublished && (
+						<li>
+							{ __(
+								'Draft saved, not published yet',
+								'webhook-craft'
+							) }
+						</li>
 					) }
 				</ul>
 				<div className="webhook-craft-editor-actions">
@@ -489,6 +521,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 							<PreviewMarksContext.Provider value={ marks }>
 								<TabPanel
 									key={ generation }
+									initialTabName={ openTab }
 									className="webhook-craft-tabs"
 									tabs={ [
 										{

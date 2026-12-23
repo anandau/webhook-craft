@@ -111,7 +111,7 @@ function known( code: string ): string | null {
 			);
 		case 'webhook_craft_credential_unavailable':
 			return __(
-				'The credential this delivery used was revoked or is unreadable.',
+				'The credential is revoked, missing or of another type. Choose an active credential on the Destination tab.',
 				'webhook-craft'
 			);
 		case 'webhook_craft_destination_not_allowed':
@@ -192,6 +192,440 @@ function known( code: string ): string | null {
 		case 'webhook_craft_internal_error':
 			return __(
 				'Something went wrong on the server. Try again.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_unsupported_schema_version':
+			return __(
+				'This flow was made by a newer version of the plugin. Update the plugin to edit it.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_unknown_trigger':
+			return __( 'Choose a trigger.', 'webhook-craft' );
+		case 'webhook_craft_trigger_unavailable':
+			return __(
+				'This trigger is not available on this site, for example because its plugin is inactive.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_required_member':
+			return __( 'A required setting is missing.', 'webhook-craft' );
+		case 'webhook_craft_unknown_member':
+			return __(
+				'This setting is not recognised. Remove it in the JSON view.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_type':
+			return __( 'This value has the wrong type here.', 'webhook-craft' );
+		case 'webhook_craft_invalid_value':
+			return __( 'This value is not allowed here.', 'webhook-craft' );
+		case 'webhook_craft_out_of_range':
+			return __(
+				'This number is outside the allowed range.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_identifier':
+			return __(
+				'This name may only use lowercase letters, digits, dots and underscores.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_key':
+			return __(
+				'Enter a key: 1 to 191 characters, without line breaks.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_duplicate_key':
+			return __(
+				'Two entries use the same key. Give each one its own key.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_reserved_key':
+			return __(
+				'That key name is reserved. Choose another.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_reference':
+			return __( 'Choose a field.', 'webhook-craft' );
+		case 'webhook_craft_unknown_field':
+			return __(
+				'This field does not exist. Choose another field.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_field_not_available_for_trigger':
+			return __(
+				'This field is not available for the chosen trigger. Choose another field or trigger.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_reference_out_of_scope':
+			return __(
+				'This field can only be used inside a list item. Use it inside “List built from each item”.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_unknown_item_field':
+			return __(
+				'This item field does not exist. Choose another.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_item_not_object':
+			return __(
+				'The items of this list are not objects, so they have no fields.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_item_schema_unknown':
+			return __(
+				"The fields of this list's items are not known, so they cannot be chosen.",
+				'webhook-craft'
+			);
+		case 'webhook_craft_item_type_unknown':
+			return __(
+				"The type of this list's items is not known.",
+				'webhook-craft'
+			);
+		case 'webhook_craft_collection_source_not_list':
+			return __(
+				'The source must be a list. Choose a field that holds a list.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_collection_node_in_condition':
+			return __(
+				'Lists built from items cannot be used in conditions.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_template_reference_not_scalar':
+			return __(
+				'Text with fields can only insert text, numbers or true/false, not lists or objects.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_template_too_long':
+			return __( 'This text is too long.', 'webhook-craft' );
+		case 'webhook_craft_invalid_template':
+			return __(
+				'This text has a field marker that is not closed or not valid. Write fields as {{field.id}}.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_template_unclosed_token':
+			return __( 'A {{ is not closed with }}.', 'webhook-craft' );
+		case 'webhook_craft_template_invalid_reference':
+			return __(
+				'A field inside {{ }} does not exist.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_node_too_deep':
+			return __( 'The payload is nested too deeply.', 'webhook-craft' );
+		case 'webhook_craft_too_many_nodes':
+			return __( 'The payload has too many parts.', 'webhook-craft' );
+		case 'webhook_craft_too_many_entries':
+			return __( 'Too many entries.', 'webhook-craft' );
+		case 'webhook_craft_too_many_items':
+			return __( 'Too many items.', 'webhook-craft' );
+		case 'webhook_craft_too_many_transforms':
+			return __( 'Too many transformers on one value.', 'webhook-craft' );
+		case 'webhook_craft_too_many_options':
+			return __( 'Too many options.', 'webhook-craft' );
+		case 'webhook_craft_too_many_headers':
+			return __( 'Too many headers.', 'webhook-craft' );
+		case 'webhook_craft_too_many_query_parameters':
+			return __( 'Too many query parameters.', 'webhook-craft' );
+		case 'webhook_craft_too_many_condition_rules':
+			return __( 'Too many condition rules.', 'webhook-craft' );
+		case 'webhook_craft_too_many_condition_children':
+			return __( 'Too many rules in one group.', 'webhook-craft' );
+		case 'webhook_craft_condition_too_deep':
+			return __(
+				'The condition groups are nested too deeply.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_empty_condition_group':
+			return __(
+				'A condition group has no rules. Add a rule or remove the group.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_empty_group':
+			return __(
+				'A condition group has no rules. Add a rule or remove the group.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_condition_kind':
+			return __( 'This condition is not valid.', 'webhook-craft' );
+		case 'webhook_craft_invalid_condition':
+			return __( 'This condition is not valid.', 'webhook-craft' );
+		case 'webhook_craft_unknown_operator':
+			return __( 'This comparison is not known.', 'webhook-craft' );
+		case 'webhook_craft_operator_requires_right':
+			return __(
+				'This comparison needs a value to compare with.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_operator_takes_no_right':
+			return __(
+				'This comparison does not take a value to compare with. Remove it.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_operand_type_mismatch':
+			return __(
+				'The two sides of this comparison have types that cannot be compared.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_operands_incompatible':
+			return __(
+				'The two sides of this comparison cannot be compared. Convert one side with a transformer.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_unknown_transformer':
+			return __( 'This transformer is not available.', 'webhook-craft' );
+		case 'webhook_craft_invalid_transform_options':
+			return __(
+				'A transformer option is missing or not valid.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_transform_type_mismatch':
+			return __(
+				'This transformer cannot take the value it receives. Check the type it expects.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_option_key':
+			return __( 'This option is not recognised.', 'webhook-craft' );
+		case 'webhook_craft_default_value_without_default_policy':
+			return __(
+				'A default value is set but “When the value is missing” is not “Use a default value”.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_omit_outside_object_entry':
+			return __(
+				'“Leave the key out” only works for a key of an object.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_json_number_not_allowed':
+			return __(
+				'Write this number as a whole number, or as text to keep decimals exact.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_json_too_large':
+			return __( 'This value is too large.', 'webhook-craft' );
+		case 'webhook_craft_config_too_large':
+			return __( 'The flow is too large to save.', 'webhook-craft' );
+		case 'webhook_craft_too_many_errors':
+			return __(
+				'There are more problems than can be listed. Fix these first.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_url':
+			return __(
+				'Enter a full web address that starts with https://.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_url_not_https':
+			return __(
+				'The address must start with https://. Plain http is not allowed.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_url_host_not_public':
+			return __(
+				'This address points to this computer or a private network. Use a public internet address.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_url_port_not_allowed':
+			return __(
+				'Only the standard HTTPS port (443) or 8080 is allowed.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_url_userinfo':
+			return __(
+				'Do not put a username or password in the address. Use a credential instead.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_url_fragment':
+			return __(
+				'Remove the # part from the address; it is never sent.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_url_too_long':
+			return __( 'This address is too long.', 'webhook-craft' );
+		case 'webhook_craft_invalid_header_name':
+			return __(
+				'Header names may only use letters, digits and hyphens.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_header_value':
+			return __(
+				'Header values cannot contain line breaks or control characters.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_header_reserved':
+			return __(
+				'This header is set by the plugin or by HTTP. Remove it, or use another name.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_header_duplicate':
+			return __( 'Two headers have the same name.', 'webhook-craft' );
+		case 'webhook_craft_invalid_query_key':
+			return __( 'Enter a query parameter name.', 'webhook-craft' );
+		case 'webhook_craft_query_key_ambiguous':
+			return __(
+				'Two query parameters have the same name.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_query_value_not_scalar':
+			return __(
+				'A query parameter value must be text, a number or true/false.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_get_with_body':
+			return __(
+				'A GET request cannot have a body. Set the body format to “none”, or use POST.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_body_format':
+			return __( 'Choose a body format.', 'webhook-craft' );
+		case 'webhook_craft_form_body_not_flat':
+			return __(
+				'A form body can only hold simple values, not lists or objects. Use JSON instead.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_text_body_not_string':
+			return __(
+				'A plain-text body must be a single text value.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_body_too_large':
+			return __( 'The request body is too large.', 'webhook-craft' );
+		case 'webhook_craft_body_not_encodable':
+			return __(
+				'The payload could not be turned into a request body.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_content_type_not_allowed':
+			return __( 'That content type is not allowed.', 'webhook-craft' );
+		case 'webhook_craft_invalid_credential_reference':
+			return __( 'Choose a credential.', 'webhook-craft' );
+		case 'webhook_craft_credential_mismatch':
+			return __(
+				"The credential's type does not match the authentication type.",
+				'webhook-craft'
+			);
+		case 'webhook_craft_value_missing':
+			return __(
+				'A field had no value for this event, and the flow is set to stop when a value is missing.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_template_reference_null':
+			return __(
+				'A field inside the text was empty for this event.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_value_not_mapped':
+			return __(
+				'The value is not in the “Map values” list and there is no fallback.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_phone':
+			return __(
+				'This is not a valid phone number for the chosen country.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_region':
+			return __(
+				'Enter a two-letter country code, such as US or IN.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_phone_unavailable':
+			return __(
+				'Phone formatting is not available on this server.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_decimal':
+			return __( 'This value is not a decimal number.', 'webhook-craft' );
+		case 'webhook_craft_invalid_integer':
+			return __( 'This value is not a whole number.', 'webhook-craft' );
+		case 'webhook_craft_invalid_boolean':
+			return __(
+				'This value cannot be read as true or false.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_invalid_timezone':
+			return __( 'This time zone is not known.', 'webhook-craft' );
+		case 'webhook_craft_invalid_datetime':
+			return __( 'This is not a valid date and time.', 'webhook-craft' );
+		case 'webhook_craft_date_out_of_range':
+			return __( 'This date is out of range.', 'webhook-craft' );
+		case 'webhook_craft_division_by_zero':
+			return __( 'The calculation divides by zero.', 'webhook-craft' );
+		case 'webhook_craft_integer_overflow':
+			return __( 'The number is too large.', 'webhook-craft' );
+		case 'webhook_craft_number_overflow':
+			return __( 'The number is too large.', 'webhook-craft' );
+		case 'webhook_craft_inexact_amount':
+			return __(
+				'The amount cannot be shown exactly with that many decimals.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_unknown_currency':
+			return __( 'This currency is not known.', 'webhook-craft' );
+		case 'webhook_craft_duplicate_mapping':
+			return __( 'Two rows map the same value.', 'webhook-craft' );
+		case 'webhook_craft_invalid_utf8':
+			return __(
+				'The text contains characters that are not valid.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_value_too_large':
+			return __( 'The value is too large.', 'webhook-craft' );
+		case 'webhook_craft_list_too_large':
+			return __( 'The list is too large.', 'webhook-craft' );
+		case 'webhook_craft_collection_too_large':
+			return __( 'The list is too large to process.', 'webhook-craft' );
+		case 'webhook_craft_collection_item_not_number':
+			return __(
+				'Every item of the list must be a number.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_collection_item_not_scalar':
+			return __(
+				'Every item of the list must be text, a number or true/false.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_transform_failed':
+			return __(
+				'A transformer could not process the value.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_transform_output_invalid':
+			return __(
+				'A transformer produced a value that is not valid.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_operator_failed':
+			return __( 'A comparison could not be made.', 'webhook-craft' );
+		case 'webhook_craft_provider_unavailable':
+			return __(
+				'The data for this field could not be read on this site.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_provider_failed':
+			return __(
+				'The data for this field could not be read.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_operation_budget_exceeded':
+			return __(
+				'The flow takes too many steps to build. Simplify the payload.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_data_budget_exceeded':
+			return __(
+				'The flow reads too much data. Simplify the payload.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_recursion_limit_exceeded':
+			return __( 'The payload is nested too deeply.', 'webhook-craft' );
+		case 'webhook_craft_evaluation_failed':
+			return __( 'The payload could not be built.', 'webhook-craft' );
+		case 'webhook_craft_trigger_mismatch':
+			return __(
+				'The sample does not belong to the chosen trigger.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_not_matched':
+			return __(
+				'The sample does not pass the conditions.',
 				'webhook-craft'
 			);
 		default:
