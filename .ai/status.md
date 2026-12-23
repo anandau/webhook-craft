@@ -1,21 +1,25 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-22 by Claude (Phase 6 plan round 3 handed over)_
+_Last updated: 2026-12-23 by Claude (checkpoint 6A handed over, round 2)_
 
 ## Now
-- **Milestone:** Phase 6 (issue #7, agent-ready core beta); Phase 5 complete on 2026-12-22 (PR #42).
-- **Active task:** Phase 6 plan (`docs/PHASE_6_PLAN.md`), branch `feature/phase-6-plan`, draft PR #43, round 3, the last allowed (F1 of the round-2 review fixed; D77–D82: A; D81 amended, F3: B).
-- **CI:** GitHub Actions on the exact head is required (the repository is public).
+- **Milestone:** Phase 6 (issue #7, agent-ready core beta); plan merged 2026-12-22 (PR #43).
+- **Active task:** Checkpoint 6A (Abilities adapter: discovery, validation, transform, synthetic preview), branch `feature/phase-6a-abilities`, draft PR #44, round 2, the last allowed (F1 and F2 of the round-0 review and F3 of the round-1 review fixed). ADR-0029 accepted (D83: A).
+- **CI:** GitHub Actions on the exact head is required (the repository is public); 25 checks, including the WordPress 6.9 integration job.
 - **Follow-ups:** Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews PR #43 (round 3, the last allowed; any further finding goes to the product owner); then the product owner decides on the merge. Checkpoint 6A starts after the plan merges.
+- Codex reviews PR #44 (round 2, the last allowed; any further finding goes to the product owner); then the product owner decides on the merge. Checkpoint 6B starts after 6A merges.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-23 PR #44 round 2: transform-data withholds outputs that hold a URL or email, even the agent's own (F3, product owner: option A); CI 25/25.
+- 2026-12-23 PR #44 round 1: agent previews read nothing from the site and answer without URLs or emails (F1); expired agent audit rows drain in continued passes (F2); two CLI reconcile tests fixed (deliveries queued at the fixed 2026-12-16 test date expired at the real-clock claim); CI 25/25.
+- 2026-12-23 6A handed over (round 0, PR #44): eight discovery tools on WordPress 6.9+, off by default, audited, 60-per-minute quota, schema v6; D83: A (ADR-0029 accepted); D84 withdrawn (function_exists guards instead of ignore comments); CI 25/25.
+- 2026-12-22 Phase 6 plan merged (PR #43).
 - 2026-12-22 PR #43 round 3: refusal deduplication removed; each refused call writes its own audit row (round-2 F1).
 - 2026-12-22 PR #43 round 2: quota charged once per call in the execute callback (F1); error table per channel (F2); D81 amended by the product owner (F3: B, calls refused for invalid input before plugin code runs are not audited).
 - 2026-12-22 PR #43 round 1: D77–D82: A (product owner); F1 (rate limit counted atomically in a database table, fails closed) and F2 (audit coverage and error codes as core reports them on 6.9–7.2; a pinned WordPress 6.9 integration job) fixed in the plan.

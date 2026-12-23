@@ -19,7 +19,12 @@ import { getDiagnostics } from '../api/operations';
 import type { OutboundDeliveryStatus, SystemStatus } from '../boot';
 import { databaseSchemaLabel, masterKeyLabel, sendGateLabel } from '../labels';
 import { failureMessage } from '../messages';
-import { DataControls, HealthPanel, SendingControls } from './Settings';
+import {
+	AgentControls,
+	DataControls,
+	HealthPanel,
+	SendingControls,
+} from './Settings';
 
 interface Row {
 	label: string;
@@ -176,6 +181,7 @@ export function StatusScreen( {
 			{ client !== undefined && <SendingControls client={ client } /> }
 			{ client !== undefined && <HealthPanel client={ client } /> }
 			{ client !== undefined && <DataControls client={ client } /> }
+			{ client !== undefined && <AgentControls client={ client } /> }
 			{ client !== undefined && <DiagnosticsCard client={ client } /> }
 			<Card>
 				<CardHeader>

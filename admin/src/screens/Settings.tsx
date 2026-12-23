@@ -593,6 +593,153 @@ function expiredLabel(
 	);
 }
 
+/**
+ * Agent access (docs/PHASE_6_PLAN.md D79; ADR-0029): which groups of agent tools are switched
+ * on. Every switch is off by default, and a tool whose switch is off does not exist for
+ * agents. Saving changes a local setting only and never sends a request.
+ *
+ * @param props        Props.
+ * @param props.client REST client.
+ */
+export function AgentControls( { client }: { client: Client } ) {
+	const [ settings, setSettings ] = useState< Settings | null >( null );
+	const [ discovery, setDiscovery ] = useState( false );
+	const [ error, setError ] = useState< string | null >( null );
+	const [ notice, setNotice ] = useState< string | null >( null );
+	const [ busy, setBusy ] = useState( false );
+
+	const show = useCallback( ( result: Settings ) => {
+		setSettings( result );
+		setDiscovery( result.agentAccess.discovery );
+	}, [] );
+
+	useEffect( () => {
+		let current = true;
+		getSettings( client ).then(
+			( result ) => current && show( result ),
+			( failure ) => current && setError( failureMessage( failure ) )
+		);
+		return () => {
+			current = false;
+		};
+	}, [ client, show ] );
+
+	const changed =
+		settings !== null && discovery !== settings.agentAccess.discovery;
+
+	const save = async () => {
+		if ( settings === null ) {
+			return;
+		}
+		setBusy( true );
+		setError( null );
+		setNotice( null );
+		try {
+			show(
+				await updateSettings( client, {
+					agentAccess: { discovery },
+				} )
+			);
+			setNotice( __( 'Agent access saved.', 'webhook-craft' ) );
+		} catch ( failure ) {
+			setError( failureMessage( failure ) );
+		}
+		setBusy( false );
+	};
+
+	return (
+		<Card className="webhook-craft-agents">
+			<CardHeader>
+				<h2>{ __( 'Agent access', 'webhook-craft' ) }</h2>
+			</CardHeader>
+			<CardBody>
+				{ error !== null && (
+					<Notice status="error" onRemove={ () => setError( null ) }>
+						{ error }
+					</Notice>
+				) }
+				{ notice !== null && (
+					<Notice
+						status="success"
+						onRemove={ () => setNotice( null ) }
+					>
+						{ notice }
+					</Notice>
+				) }
+				{ settings === null && error === null && <Spinner /> }
+				{ settings !== null && (
+					<>
+						<p>
+							{ __(
+								'AI agents and other tools signed in as a user of this site can use Webhook Craft tools through the WordPress Abilities API. Each tool checks the user’s permissions on every call, is limited to 60 calls a minute per user, and is recorded in an activity log without its data. No tool can send a webhook, publish or enable a flow, change a destination or read a credential.',
+								'webhook-craft'
+							) }
+						</p>
+						{ ! settings.agentAccess.available && (
+							<Notice status="info" isDismissible={ false }>
+								{ __(
+									'Agent tools need WordPress 6.9 or later. On this site they are not available, and everything else works as usual.',
+									'webhook-craft'
+								) }
+							</Notice>
+						) }
+						<CheckboxControl
+							__nextHasNoMarginBottom
+							label={ __(
+								'Discovery and synthetic preview tools',
+								'webhook-craft'
+							) }
+							help={ __(
+								'Off by default. When on, users who can manage flows can let an agent list triggers, fields and transformers, check a flow definition, run a transformer chain on a value they supply, and preview a flow with the plugin’s made-up samples. These tools read no orders, posts, users or comments, and save nothing.',
+								'webhook-craft'
+							) }
+							checked={ discovery }
+							onChange={ setDiscovery }
+						/>
+						<div className="webhook-craft-data-actions">
+							<FocusableButton
+								variant="primary"
+								isBusy={ busy }
+								disabled={ busy || ! changed }
+								onClick={ save }
+							>
+								{ __( 'Save agent access', 'webhook-craft' ) }
+							</FocusableButton>
+						</div>
+					</>
+				) }
+			</CardBody>
+		</Card>
+	);
+}
+
+/**
+ * The agent tool calls of the last day (ADR-0029), in words.
+ *
+ * @param agents  Agent health.
+ * @param unknown Label for an unknown count.
+ */
+function agentsLabel( agents: Health[ 'agents' ], unknown: string ): string {
+	if ( ! agents.available ) {
+		return __(
+			'Not available (needs WordPress 6.9 or later)',
+			'webhook-craft'
+		);
+	}
+	if ( agents.lastDay === null ) {
+		return unknown;
+	}
+	if ( agents.lastDay.calls === 0 ) {
+		return __( 'None', 'webhook-craft' );
+	}
+	return sprintf(
+		/* translators: 1: number of calls, 2: number refused. */
+		__( '%1$d (%2$d refused or failed)', 'webhook-craft' ),
+		agents.lastDay.calls,
+		agents.lastDay.refused
+	);
+}
+
 function yes( value: boolean ): string {
 	return value ? __( 'Yes', 'webhook-craft' ) : __( 'No', 'webhook-craft' );
 }
@@ -807,6 +954,13 @@ export function HealthPanel( { client }: { client: Client } ) {
 					[
 						__( 'WooCommerce', 'webhook-craft' ),
 						woocommerceLabel( health.woocommerce ),
+					],
+					[
+						__(
+							'Agent tool calls (last 24 hours)',
+							'webhook-craft'
+						),
+						agentsLabel( health.agents, unknown ),
 					],
 					[
 						__( 'Environment type', 'webhook-craft' ),

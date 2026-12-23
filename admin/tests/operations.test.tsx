@@ -1,6 +1,7 @@
 import { ApiError } from '../src/api/client';
 import { Credentials } from '../src/screens/Credentials';
 import {
+	AgentControls,
 	DataControls,
 	HealthPanel,
 	SendingControls,
@@ -510,5 +511,82 @@ describe( 'health', () => {
 		expect(
 			parseHealth( { converters: { phone: 'yes' } } ).phoneFormatting
 		).toBeNull();
+	} );
+
+	it( 'reads the agent calls of the last day, or unknown', () => {
+		expect(
+			parseHealth( {
+				agents: {
+					available: true,
+					last_day: { calls: 12, refused: 2 },
+				},
+			} ).agents
+		).toEqual( { available: true, lastDay: { calls: 12, refused: 2 } } );
+		expect( parseHealth( {} ).agents ).toEqual( {
+			available: false,
+			lastDay: null,
+		} );
+	} );
+} );
+
+describe( 'agent access', () => {
+	it( 'is off by default and saves only the switch, sending nothing else', async () => {
+		const client = fakeClient( {
+			'GET settings': settings( {
+				agent_access: { available: true, discovery: false },
+			} ),
+			'PATCH settings': settings( {
+				agent_access: { available: true, discovery: true },
+			} ),
+		} );
+		const { container, unmount } = await render(
+			<AgentControls client={ client } />
+		);
+		await flush();
+
+		const toggle = field(
+			container,
+			'Discovery and synthetic preview tools'
+		) as HTMLInputElement | null;
+		expect( toggle?.checked ).toBe( false );
+		expect( container.textContent ).toContain(
+			'No tool can send a webhook'
+		);
+		expect( container.textContent ).not.toContain( 'need WordPress 6.9' );
+		expect(
+			button( container, 'Save agent access' )?.getAttribute(
+				'aria-disabled'
+			)
+		).toBe( 'true' );
+
+		await click( toggle );
+		await click( button( container, 'Save agent access' ) );
+
+		const patches = client.sent.filter(
+			( sent ) => sent.method === 'PATCH'
+		);
+		expect( patches ).toHaveLength( 1 );
+		expect( patches[ 0 ]?.body ).toEqual( {
+			agent_access: { discovery: true },
+		} );
+		expect( container.textContent ).toContain( 'Agent access saved.' );
+		unmount();
+	} );
+
+	it( 'says when WordPress has no Abilities API', async () => {
+		const client = fakeClient( {
+			'GET settings': settings( {
+				agent_access: { available: false, discovery: false },
+			} ),
+		} );
+		const { container, unmount } = await render(
+			<AgentControls client={ client } />
+		);
+		await flush();
+
+		expect( container.textContent ).toContain(
+			'Agent tools need WordPress 6.9 or later.'
+		);
+		unmount();
 	} );
 } );

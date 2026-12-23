@@ -15,9 +15,11 @@ use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\SchedulerInterface;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
+use WPVibes\WebhookCraft\Application\Settings\AgentSettings;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Domain\Contracts\ClockInterface;
 use WPVibes\WebhookCraft\Engine\Transform\Builtin\PhoneNormalize;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\AgentRecords;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRetention;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Security\MasterKeyReadiness;
@@ -130,6 +132,11 @@ final class HealthController {
 			),
 			'converters'   => array(
 				'phone' => PhoneNormalize::host_supports(),
+			),
+			// Agent tools (ADR-0029): whether WordPress offers them, and calls in the last day.
+			'agents'       => array(
+				'available' => AgentSettings::api_available(),
+				'last_day'  => null === $services ? null : self::attempt( static fn (): array => ( new AgentRecords( $db, $clock ) )->last_day() ),
 			),
 			'integrations' => array(
 				'woocommerce' => array(

@@ -41,4 +41,12 @@ interface SchedulerInterface {
 	 * @param string $hook Hook.
 	 */
 	public function cancel_recurring( string $hook ): bool;
+
+	/**
+	 * Makes sure one job without arguments is waiting to run as soon as possible; false when
+	 * it could not. A job already waiting is enough.
+	 *
+	 * @param string $hook Hook.
+	 */
+	public function ensure_soon( string $hook ): bool;
 }

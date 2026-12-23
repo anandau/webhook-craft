@@ -16,6 +16,7 @@ use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
 use WPVibes\WebhookCraft\Admin\Capabilities;
+use WPVibes\WebhookCraft\Application\Settings\AgentSettings;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Application\Settings\SendControl;
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
@@ -403,6 +404,13 @@ final class Routes {
 							'maximum' => DataSettings::MAX_RETENTION_DAYS,
 						),
 						'delete_data_on_uninstall' => array( 'type' => 'boolean' ),
+						'agent_access'             => array(
+							'type'                 => 'object',
+							'properties'           => array(
+								AgentSettings::DISCOVERY => array( 'type' => 'boolean' ),
+							),
+							'additionalProperties' => false,
+						),
 						'waiting'                  => array(
 							'type' => 'string',
 							'enum' => array( SendControl::SEND, SendControl::CANCEL ),

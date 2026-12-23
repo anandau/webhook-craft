@@ -14,6 +14,7 @@ use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\SchedulerInterface;
 use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
 use WPVibes\WebhookCraft\Application\Maintenance\VaultResealJob;
+use WPVibes\WebhookCraft\Application\Settings\AgentSettings;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\PluginData;
@@ -50,6 +51,7 @@ final class Uninstaller {
 		VaultResealJob::COMPLETE_OPTION,
 		DataSettings::RETENTION_OPTION,
 		DataSettings::UNINSTALL_OPTION,
+		AgentSettings::OPTION,
 		RetentionJob::HEALTH_OPTION,
 		RetentionJob::CURSOR_OPTION,
 	);

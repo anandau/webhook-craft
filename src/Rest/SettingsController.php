@@ -11,6 +11,7 @@ namespace WPVibes\WebhookCraft\Rest;
 
 use WP_REST_Request;
 use WP_REST_Response;
+use WPVibes\WebhookCraft\Application\Settings\AgentSettings;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 
 /**
@@ -32,7 +33,7 @@ final class SettingsController {
 	 * `GET /settings`.
 	 */
 	public function get(): WP_REST_Response {
-		return new WP_REST_Response( $this->services->control->state() + DataSettings::state() );
+		return new WP_REST_Response( $this->services->control->state() + DataSettings::state() + AgentSettings::state() );
 	}
 
 	/**
@@ -47,9 +48,11 @@ final class SettingsController {
 		$retention = $request->get_param( 'retention_days' );
 		$delete    = $request->get_param( 'delete_data_on_uninstall' );
 		$retention = is_int( $retention ) ? $retention : null;
+		$agents    = self::agent_changes( $request->get_param( 'agent_access' ) );
 
 		// Every check before any write: an invalid retention changes nothing else.
 		DataSettings::check( $retention );
+		AgentSettings::check( $agents );
 
 		$this->services->control->apply(
 			is_bool( $paused ) ? $paused : null,
@@ -59,9 +62,27 @@ final class SettingsController {
 		);
 
 		DataSettings::save( $retention, is_bool( $delete ) ? $delete : null );
+		AgentSettings::save( $agents );
 
 		// The change is made: the answer reads only settings, and a waiting count that cannot
 		// be read is null rather than a failure (ADR-0020 §3).
-		return new WP_REST_Response( $this->services->control->state( true ) + DataSettings::state() );
+		return new WP_REST_Response( $this->services->control->state( true ) + DataSettings::state() + AgentSettings::state() );
+	}
+
+	/**
+	 * The agent switches a request changes, by group.
+	 *
+	 * @param mixed $param The `agent_access` parameter.
+	 * @return array<string, bool>
+	 */
+	private static function agent_changes( mixed $param ): array {
+		$changes = array();
+		foreach ( is_array( $param ) ? $param : array() as $group => $on ) {
+			if ( is_string( $group ) && is_bool( $on ) ) {
+				$changes[ $group ] = $on;
+			}
+		}
+
+		return $changes;
 	}
 }

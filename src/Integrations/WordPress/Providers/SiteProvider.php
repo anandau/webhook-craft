@@ -43,6 +43,21 @@ final class SiteProvider implements DataProviderInterface {
 	}
 
 	/**
+	 * Synthetic site values, for previews that must read nothing from the site (the agent
+	 * tools, ADR-0029).
+	 *
+	 * @return array<string, DataValue>
+	 */
+	public static function sample(): array {
+		return array(
+			'site.name'     => DataValue::string( 'Example Site' ),
+			'site.url'      => DataValue::string( 'https://example.com/' ),
+			'site.timezone' => DataValue::string( 'UTC' ),
+			'site.locale'   => DataValue::string( 'en_US' ),
+		);
+	}
+
+	/**
 	 * Every event is supported.
 	 *
 	 * @param EventEnvelope $event Event.

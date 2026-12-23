@@ -21,6 +21,7 @@ use WPVibes\WebhookCraft\Application\Execution\TestDelivery;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Flow\CredentialReferences;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
+use WPVibes\WebhookCraft\Application\Maintenance\AgentPurgeJob;
 use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
 use WPVibes\WebhookCraft\Application\Maintenance\VaultResealJob;
 use WPVibes\WebhookCraft\Application\Preview\PreviewFlow;
@@ -34,6 +35,7 @@ use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
 use WPVibes\WebhookCraft\Engine\Payload\FlowCompiler;
 use WPVibes\WebhookCraft\Infrastructure\Http\SystemResolver;
 use WPVibes\WebhookCraft\Infrastructure\Http\WordPressTransport;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\AgentRecords;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryHistory;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
@@ -52,6 +54,8 @@ use WPVibes\WebhookCraft\Infrastructure\System\ResumeHold;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteOrigin;
 use WPVibes\WebhookCraft\Infrastructure\System\SiteSendGate;
 use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
+use WPVibes\WebhookCraft\Integrations\Abilities\AbilitiesAdapter;
+use WPVibes\WebhookCraft\Integrations\Abilities\AbilityRunner;
 use WPVibes\WebhookCraft\Integrations\WooCommerce\WooCommerceSupport;
 use WPVibes\WebhookCraft\Rest\RestServices;
 use WPVibes\WebhookCraft\Rest\Routes;
@@ -66,7 +70,8 @@ use WPVibes\WebhookCraft\Rest\Routes;
  * wires the read-only admin health screen. Through the bundled Action Scheduler it runs each
  * delivery attempt, the watchdog and key rotation in the background. Deliveries are sent only
  * while the send gate is open (D23, D26, ADR-0018): otherwise they are held, and the health
- * screen says why. WooCommerce and AI APIs are optional and only detected.
+ * screen says why. WooCommerce and AI APIs are optional and only detected: on WordPress 6.9 and
+ * later, the agent tools register with the Abilities API while their switch is on (ADR-0029).
  */
 final class Plugin {
 
@@ -117,6 +122,9 @@ final class Plugin {
 			// is settled before anything can be sent.
 			ResumeHold::settle( Migrator::CURRENT, new DeliveryQueue( $wpdb, $clock ) );
 
+			// Agent tools, off by default; nothing is hooked without the Abilities API (ADR-0029).
+			( new AbilitiesAdapter( new AbilityRunner( static fn (): RestServices => self::rest_services(), new AgentRecords( $wpdb, $clock ) ) ) )->hook();
+
 			// Subscribed without reading definitions, whose labels are translated: the set, and
 			// with it the dispatcher, is built on the first event, after `init`.
 			$triggers = TriggerSet::site_triggers( $clock );
@@ -161,6 +169,18 @@ final class Plugin {
 							$message = $e->getMessage();
 							$health->record( 1 === preg_match( '/^webhook_craft_[a-z0-9_]+\z/', $message ) ? $message : 'webhook_craft_retention_failed' );
 						}
+
+						self::agent_purge( $clock, $health );
+					}
+				}
+			);
+			add_action(
+				AgentPurgeJob::HOOK,
+				static function () use ( $clock, $health ): void {
+					global $wpdb;
+
+					if ( Migrator::CURRENT === ( new Migrator( $wpdb ) )->status() ) {
+						self::agent_purge( $clock, $health );
 					}
 				}
 			);
@@ -220,6 +240,23 @@ final class Plugin {
 			$clock,
 			$health
 		);
+	}
+
+	/**
+	 * One pass of agent audit and quota cleanup; it asks for a continuation while full batches
+	 * remain (ADR-0029).
+	 *
+	 * @param ClockInterface $clock  Clock.
+	 * @param DispatchHealth $health Health record.
+	 */
+	private static function agent_purge( ClockInterface $clock, DispatchHealth $health ): void {
+		global $wpdb;
+
+		try {
+			( new AgentPurgeJob( new AgentRecords( $wpdb, $clock ), new ActionSchedulerQueue(), $health ) )->run();
+		} catch ( Throwable ) {
+			$health->record( 'webhook_craft_agent_purge_failed' );
+		}
 	}
 
 	/**
@@ -290,7 +327,11 @@ final class Plugin {
 		// A held site schedules nothing; the watchdog schedules due deliveries once the gate opens.
 		$scheduler = SiteSendGate::from_wordpress()->allows() ? new ActionSchedulerQueue() : null;
 		// A synthetic sample gets a catalog whose post or order provider answers from the sample.
-		$catalog_for = static fn ( SampleReference $sample ): EngineCatalog => null === $sample->fixture_id ? $catalog : BuiltinCatalog::create( $set, TriggerSet::sample_values( $sample->fixture_id ) );
+		// An isolated catalog (the agent tools) reads nothing from the site, even for a provider
+		// the sample does not cover (ADR-0029).
+		$catalog_for = static fn ( SampleReference $sample, bool $isolated = false ): EngineCatalog => null === $sample->fixture_id && ! $isolated
+			? $catalog
+			: BuiltinCatalog::create( $set, null === $sample->fixture_id ? array() : TriggerSet::sample_values( $sample->fixture_id ), $isolated );
 
 		return new RestServices(
 			$flows,
