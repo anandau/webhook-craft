@@ -1798,6 +1798,157 @@ export function ConditionsBuilder( {
 	);
 }
 
+interface QueryBuilderProps extends Context {
+	value: JsonValue;
+	onChange: ( value: JsonValue ) => void;
+}
+
+/** Kinds offered for a query parameter's value. */
+const QUERY_KINDS: readonly Kind[] = [ 'literal', 'field', 'template' ];
+
+/**
+ * The query parameters: one row per parameter, with its key and a value from a fixed value,
+ * a field or text with fields. A list the builder cannot show is edited as JSON.
+ *
+ * @param props          Props.
+ * @param props.value
+ * @param props.onChange
+ * @param props.catalog
+ * @param props.scope
+ */
+export function QueryBuilder( {
+	value,
+	onChange,
+	catalog,
+	scope,
+}: QueryBuilderProps ) {
+	const drafts = useDrafts();
+	const entries = Array.isArray( value ) ? value : null;
+	const readable =
+		entries !== null &&
+		entries.every( ( entry ) => {
+			const row = asObject( entry );
+			return row !== null && typeof row.get( 'key' ) === 'string';
+		} );
+
+	if ( entries === null || ! readable ) {
+		return (
+			<JsonTextField
+				draftKey="destination/query"
+				label={ __( 'Query (JSON)', 'webhook-craft' ) }
+				help={ __(
+					'The builder cannot show these parameters, so they are edited as JSON: a list of { "key": …, "value": … } entries.',
+					'webhook-craft'
+				) }
+				value={ value }
+				rows={ 6 }
+				accept={ ( next ) =>
+					Array.isArray( next )
+						? null
+						: __(
+								'The query must be a list, such as [].',
+								'webhook-craft'
+							)
+				}
+				onChange={ onChange }
+			/>
+		);
+	}
+
+	const rows = entries.map( ( entry ) => asObject( entry ) as JsonObject );
+	const replace = ( index: number, row: JsonObject ) =>
+		onChange( rows.map( ( item, at ) => ( at === index ? row : item ) ) );
+
+	return (
+		<div className="webhook-craft-query">
+			{ rows.length === 0 && (
+				<p className="description">
+					{ __(
+						'No query parameters. Add one to put a value in the address, such as ?source=shop.',
+						'webhook-craft'
+					) }
+				</p>
+			) }
+			{ rows.map( ( row, index ) => {
+				const key = row.get( 'key' ) as string;
+				const label = sprintf(
+					/* translators: %d: parameter number. */
+					__( 'Query parameter %d', 'webhook-craft' ),
+					index + 1
+				);
+				return (
+					<fieldset className="webhook-craft-node" key={ index }>
+						<legend>{ key === '' ? label : key }</legend>
+						<TextControl
+							__next40pxDefaultSize
+							__nextHasNoMarginBottom
+							label={ sprintf(
+								/* translators: %s: parameter label. */
+								__( '%s: name', 'webhook-craft' ),
+								label
+							) }
+							value={ key }
+							onChange={ ( next: string ) =>
+								replace( index, row.with( 'key', next ) )
+							}
+						/>
+						<NodeEditor
+							label={ sprintf(
+								/* translators: %s: parameter label. */
+								__( '%s: value', 'webhook-craft' ),
+								label
+							) }
+							value={ row.get( 'value' ) ?? null }
+							path={ `destination/query/${ index }` }
+							kinds={ QUERY_KINDS }
+							catalog={ catalog }
+							scope={ scope }
+							onChange={ ( next ) =>
+								replace( index, row.with( 'value', next ) )
+							}
+						/>
+						<Button
+							variant="tertiary"
+							isDestructive
+							onClick={ () => {
+								drafts?.remap( 'destination/query', ( at ) => {
+									if ( at === index ) {
+										return null;
+									}
+									return at > index ? at - 1 : at;
+								} );
+								onChange(
+									rows.filter( ( _row, at ) => at !== index )
+								);
+							} }
+						>
+							{ sprintf(
+								/* translators: %s: parameter label. */
+								__( 'Remove %s', 'webhook-craft' ),
+								key === '' ? label : key
+							) }
+						</Button>
+					</fieldset>
+				);
+			} ) }
+			<Button
+				variant="secondary"
+				onClick={ () =>
+					onChange( [
+						...rows,
+						new JsonObject( [
+							[ 'key', '' ],
+							[ 'value', starterNode( 'literal', scope ) ],
+						] ),
+					] )
+				}
+			>
+				{ __( 'Add query parameter', 'webhook-craft' ) }
+			</Button>
+		</div>
+	);
+}
+
 interface PayloadBuilderProps extends Context {
 	value: JsonValue;
 	onChange: ( value: JsonValue ) => void;

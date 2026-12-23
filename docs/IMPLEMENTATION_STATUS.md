@@ -31,13 +31,27 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 5C Operations and scale: WP-CLI, diagnostic export, bounded queries (D69, D75; PR #41, `4842834`)
   - [x] 5D Release readiness: zip, LICENSE, readme.txt, Plugin Check (D70, D76; PR #42, `d3d892b`)
 - [ ] Phase 6: Agent-ready core beta (plan: `docs/PHASE_6_PLAN.md`; D77–D82; PR #43, `f6f9899`)
-  - [ ] 6A Abilities adapter: discovery and synthetic preview tools, switches, quota and audit (ADR-0029 proposed, D83; in review)
-  - [ ] 6B Read, draft and log tools
+  - [x] 6A Abilities adapter: discovery and synthetic preview tools, switches, quota and audit (ADR-0029 accepted, D83: A; PR #44, `a96f054`)
+  - [ ] 6B Read, draft and log tools (PR #45, parked while the usability fixes are reviewed)
+  - [ ] Usability fixes from the 2026-12-23 test on a dummy site (31 findings; D87–D90; in review)
   - [ ] 6C MCP switch and MCP Adapter test job
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 6, checkpoint 6A: what exists (in review)
+## Usability fixes: what changed (in review)
+
+A usability test on a local dummy site with WooCommerce and a logging receiver found 31 issues (UX-01 to UX-31). The fixes:
+
+- **Status:** outbound delivery shows "On" when sending is allowed (UX-01; the screen read a value the server never sends). Health adds **Overdue deliveries** (due for more than 15 minutes) and **Failed or uncertain (last 24 hours)**, with warnings and a link to the failed deliveries (UX-18, UX-23). The System card keeps versions only (UX-03). The cards load the settings once (UX-28) and have gaps between them (UX-02, UX-04).
+- **Admin menu badge:** a count of live deliveries that failed or ended unknown in the last 24 hours, for users who may read the logs; cached for five minutes (UX-23).
+- **Flow editor:** issues in plain words with where they are, such as "Destination → Send to (HTTPS address)", and the code beside them (UX-14). Saving shows the problems publishing would refuse, such as a revoked credential, so Publish is never offered for a flow that cannot publish (UX-15). A new flow starts with no trigger chosen and no unsaved marker; triggers are grouped by WooCommerce and WordPress (UX-08, UX-09). The status line no longer says saved and unsaved at once, and Publish is off once the draft is the published revision (UX-16). Long payloads fold into one-line entries (the reference payload is 1,173 px instead of about 7,100 px; UX-12). Query parameters have a builder (UX-10). Method, body format and authentication show words, not codes (UX-11). An h1 names the flow (UX-26). The editor fits a 390 px phone (UX-24). Options with any value type and whitespace-only values are editable and visible (UX-19, UX-20). Plurals fixed (UX-13). One Preview toggle instead of two close controls, and a note on synthetic samples (UX-17).
+- **Deliveries:** results in words, such as "HTTP 401 not authorised" (UX-21). A delivery's page names its flow and trigger, and explains failures: rejected credentials, a gone address, rejected data, and a temporary error not retried because the flow's **Retry** setting retries only when it is sure the receiver did nothing (UX-21, UX-22). The "View details" action is always visible (UX-25).
+- **Credentials:** a second active credential with the same name is refused (409 `webhook_craft_credential_name_taken`); a revoked credential's name can be reused. The list and the revoke dialog show when each was added. Columns no longer move when the filter changes (UX-06, UX-07). Dialog buttons are spaced and Cancel buttons look the same everywhere (UX-05).
+- **Orders:** a new field **Billing phone (international format)**, `order.billing.phone_e164`, formats each number with that order's own billing country; null when the number is not valid (UX-31, D89). 40 order fields.
+- **Access:** unchanged, administrators only (D88). `docs/OPERATIONS.md` §10 explains how to give another role, such as a shop manager, read-only delivery logs with a role editor (UX-27).
+- **Not changed:** UX-29 (replay keeps a new delivery ID; consistent with the architecture). UX-30 (application passwords need HTTPS) goes into the 6C agent docs.
+
+## Phase 6, checkpoint 6A: what exists (merged)
 
 - Eight read-only agent tools through the WordPress Abilities API (ADR-0029, accepted, D83: A): list triggers, list providers, get a trigger's fields, list transformers, get a transformer, validate a flow, transform data, and preview a payload with a synthetic sample. They need WordPress 6.9 or later; on earlier versions nothing is hooked.
 - **Off by default.** The Agent access card on the Status screen has one switch (discovery). A tool whose switch is off is not registered. Tools are offered to PHP and REST (`show_in_rest`), never as public or MCP tools in 6A. Users need `webhook_craft_manage_flows`.

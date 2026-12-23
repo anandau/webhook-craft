@@ -21,12 +21,14 @@ import { __ } from '@wordpress/i18n';
 import type { Client } from '../api/client';
 import { listCredentials } from '../api/flows';
 import type { Catalog, CredentialOption } from '../api/flows';
-import { JsonTextField } from '../components/JsonTextField';
 import { OptionsForm } from '../components/OptionsForm';
 import { WholeNumberField } from '../components/WholeNumberField';
 import { useDrafts } from './drafts';
 import { JsonObject, setIn } from '../json/strict';
+import { credentialTypeLabel } from '../labels';
 import { failureMessage } from '../messages';
+import { QueryBuilder } from './builders';
+import type { Scope } from './scope';
 import { array, headerValues, headers, integer, object, text } from './model';
 import type { HeaderRow } from './model';
 
@@ -149,15 +151,38 @@ type Choice = { value: string; label: string };
 
 const BODY_FORMATS: readonly string[] = [ 'json', 'form', 'text', 'none' ];
 
+/**
+ * A body format in words.
+ *
+ * @param format Body format code.
+ */
+function bodyFormatLabel( format: string ): string {
+	switch ( format ) {
+		case 'json':
+			return __( 'JSON', 'webhook-craft' );
+		case 'form':
+			return __( 'Form (URL-encoded)', 'webhook-craft' );
+		case 'text':
+			return __( 'Plain text', 'webhook-craft' );
+		case 'none':
+			return __( 'No body', 'webhook-craft' );
+		default:
+			return format;
+	}
+}
+
 export function DestinationTab( {
 	root,
 	catalog,
 	client,
 	canListCredentials,
+	scope,
 	onChange,
 }: TabProps & {
 	client: Client;
 	canListCredentials: boolean;
+	/** The fields the trigger offers, for query parameter values. */
+	scope: Scope;
 } ) {
 	const set = (
 		member: string,
@@ -196,7 +221,7 @@ export function DestinationTab( {
 					value={ text( root, '/destination/method' ) }
 					options={ catalog.methods.map( ( method ) => ( {
 						value: method,
-						label: method,
+						label: method.toUpperCase(),
 					} ) ) }
 					onChange={ ( next: string ) => set( 'method', next ) }
 				/>
@@ -207,7 +232,7 @@ export function DestinationTab( {
 					value={ text( root, '/destination/body_format' ) }
 					options={ BODY_FORMATS.map( ( format ): Choice => ( {
 						value: format,
-						label: format,
+						label: bodyFormatLabel( format ),
 					} ) ) }
 					onChange={ ( next: string ) => set( 'body_format', next ) }
 				/>
@@ -233,7 +258,10 @@ export function DestinationTab( {
 				value={ authType }
 				options={ catalog.authenticationTypes.map( ( type ) => ( {
 					value: type,
-					label: type,
+					label:
+						type === 'none'
+							? __( 'None', 'webhook-craft' )
+							: credentialTypeLabel( type ),
 				} ) ) }
 				onChange={ ( next: string ) =>
 					set(
@@ -334,23 +362,10 @@ export function DestinationTab( {
 			</Button>
 
 			<h3>{ __( 'Query parameters', 'webhook-craft' ) }</h3>
-			<JsonTextField
-				draftKey="destination/query"
-				label={ __( 'Query (JSON)', 'webhook-craft' ) }
-				help={ __(
-					'A list of { "key": …, "value": node } entries, where each value is a literal or field node.',
-					'webhook-craft'
-				) }
+			<QueryBuilder
 				value={ array( root, '/destination/query' ) }
-				rows={ 6 }
-				accept={ ( value ) =>
-					Array.isArray( value )
-						? null
-						: __(
-								'The query must be a list, such as [].',
-								'webhook-craft'
-							)
-				}
+				catalog={ catalog }
+				scope={ scope }
 				onChange={ ( value ) => set( 'query', value ) }
 			/>
 		</div>
@@ -508,7 +523,7 @@ export function DeliveryTab( { root, catalog, onChange }: TabProps ) {
 					{
 						value: 'at_least_once',
 						label: __(
-							'Also after a timeout (the receiver may get a duplicate)',
+							'Also after error answers and timeouts (the receiver may get a duplicate)',
 							'webhook-craft'
 						),
 					},

@@ -101,6 +101,18 @@ final class CredentialRepositoryTest extends IntegrationTestCase {
 		self::assertCount( 1, self::column( Schema::CREDENTIALS, 'id' ) );
 	}
 
+	public function test_an_active_name_cannot_be_used_twice(): void {
+		$first = $this->credentials->create( 'Receiver bearer', CredentialType::BEARER, array(), array( 'token' => self::TOKEN ), 1 );
+
+		self::assertSame( 'webhook_craft_credential_name_taken', self::failure( fn () => $this->credentials->create( 'Receiver bearer', CredentialType::BASIC, array(), self::basic( 'u', 'p' ), 1 ) ) );
+		self::assertCount( 1, self::column( Schema::CREDENTIALS, 'id' ), 'Nothing was stored for the second one.' );
+
+		// Once revoked, the name is free again.
+		$this->credentials->revoke( $first->id );
+		$second = $this->credentials->create( 'Receiver bearer', CredentialType::BEARER, array(), array( 'token' => self::TOKEN ), 1 );
+		self::assertTrue( $second->is_active() );
+	}
+
 	public function test_rotation_and_revocation(): void {
 		$credential = $this->credentials->create( 'Rotate', CredentialType::BASIC, array(), self::basic( 'u', 'old' ), 1 );
 

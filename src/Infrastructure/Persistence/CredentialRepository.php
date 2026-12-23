@@ -48,14 +48,25 @@ final class CredentialRepository {
 	 * @param array<string, mixed> $public_config Public configuration.
 	 * @param array<string, mixed> $secret        Secret members.
 	 * @param int                  $user_id       Acting user.
-	 * @throws PersistenceException When a part is invalid or the insert fails.
+	 * @throws PersistenceException When a part is invalid, an active credential already has the
+	 *                              name (`webhook_craft_credential_name_taken`) or the insert fails.
 	 */
 	public function create( string $name, CredentialType $type, array $public_config, array $secret, int $user_id ): CredentialRecord {
 		$name = RecordName::normalize( $name );
 		self::check( CredentialRules::public_config_error( $type, $public_config ) );
 		self::check( CredentialRules::secret_error( $type, $secret ) );
 
-		$wpdb   = $this->wpdb;
+		$wpdb = $this->wpdb;
+		// Flows pick credentials by name, so two active credentials may not share one: the
+		// wrong one could be revoked or chosen. A revoked credential's name may be used again.
+		$taken = Database::count(
+			$wpdb,
+			$wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE name = %s AND revoked_at IS NULL', $this->table(), $name ) )
+		);
+		if ( $taken > 0 ) {
+			throw new PersistenceException( 'webhook_craft_credential_name_taken' );
+		}
+
 		$uuid   = wp_generate_uuid4();
 		$now    = $this->now();
 		$public = array();

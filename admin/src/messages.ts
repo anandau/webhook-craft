@@ -139,6 +139,11 @@ function known( code: string ): string | null {
 				'This delivery was replayed since you opened it. Reload to see the latest replays before replaying again.',
 				'webhook-craft'
 			);
+		case 'webhook_craft_credential_name_taken':
+			return __(
+				'An active credential already has this name. Choose another name, so the two cannot be mixed up.',
+				'webhook-craft'
+			);
 		case 'webhook_craft_credential_not_found':
 			return __( 'This credential no longer exists.', 'webhook-craft' );
 		case 'webhook_craft_credential_revoked':

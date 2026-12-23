@@ -45,13 +45,52 @@ final class AdminPage {
 	/**
 	 * Constructor.
 	 *
-	 * @param string       $plugin_file Absolute path of the main plugin file.
-	 * @param SystemStatus $status      Status snapshot provider.
+	 * @param string        $plugin_file Absolute path of the main plugin file.
+	 * @param SystemStatus  $status      Status snapshot provider.
+	 * @param \Closure|null $problems    Counts live deliveries that failed or ended unknown in
+	 *                                   the last day, for the menu badge; null for no badge.
+	 * @phpstan-param (\Closure(): int)|null $problems
 	 */
 	public function __construct(
 		private readonly string $plugin_file,
-		private readonly SystemStatus $status
+		private readonly SystemStatus $status,
+		private readonly ?\Closure $problems = null
 	) {
+	}
+
+	/**
+	 * Seconds the menu badge's count is kept, so admin pages do not count on every load.
+	 */
+	public const BADGE_TTL = 300;
+
+	/**
+	 * Transient that keeps the menu badge's count.
+	 */
+	public const BADGE_TRANSIENT = 'webhook_craft_problem_count';
+
+	/**
+	 * The menu badge's count for the current user: recent failed or uncertain live deliveries,
+	 * shown only to users who may read the delivery logs. Zero when there is nothing to show or
+	 * the count cannot be read.
+	 */
+	public function badge_count(): int {
+		if ( null === $this->problems || ! current_user_can( Capabilities::VIEW_LOGS ) ) {
+			return 0;
+		}
+
+		$cached = get_transient( self::BADGE_TRANSIENT );
+		if ( is_int( $cached ) && $cached >= 0 ) {
+			return $cached;
+		}
+
+		try {
+			$count = ( $this->problems )();
+		} catch ( \Throwable ) {
+			return 0;
+		}
+		set_transient( self::BADGE_TRANSIENT, $count, self::BADGE_TTL );
+
+		return $count;
 	}
 
 	/**
@@ -66,9 +105,27 @@ final class AdminPage {
 	 * Adds the top-level menu.
 	 */
 	public function add_menu(): void {
+		$count = $this->badge_count();
+		$title = __( 'Webhook Craft', 'webhook-craft' );
+		if ( $count > 0 ) {
+			// The markup WordPress uses for its own counts, such as pending comments.
+			$title .= sprintf(
+				' <span class="awaiting-mod count-%1$d"><span class="pending-count" aria-hidden="true">%2$s</span><span class="screen-reader-text">%3$s</span></span>',
+				$count,
+				esc_html( number_format_i18n( $count ) ),
+				esc_html(
+					sprintf(
+						/* translators: %s: number of deliveries. */
+						_n( '%s delivery failed in the last 24 hours', '%s deliveries failed in the last 24 hours', $count, 'webhook-craft' ),
+						number_format_i18n( $count )
+					)
+				)
+			);
+		}
+
 		$suffix = add_menu_page(
 			__( 'Webhook Craft', 'webhook-craft' ),
-			__( 'Webhook Craft', 'webhook-craft' ),
+			$title,
 			self::menu_capability(),
 			self::MENU_SLUG,
 			array( $this, 'render' ),

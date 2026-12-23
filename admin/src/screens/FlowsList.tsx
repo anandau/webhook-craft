@@ -477,7 +477,7 @@ function DeleteConfirm( {
 			</p>
 			<div className="webhook-craft-modal-actions">
 				<Button
-					variant="tertiary"
+					variant="secondary"
 					onClick={ onCancel }
 					disabled={ busy }
 				>
@@ -553,7 +553,7 @@ function CreateFlow( {
 				/>
 				<div className="webhook-craft-modal-actions">
 					<Button
-						variant="tertiary"
+						variant="secondary"
 						onClick={ onClose }
 						disabled={ busy }
 					>

@@ -235,8 +235,25 @@ describe( 'flow editor', () => {
 		unmount();
 	} );
 
-	async function destination() {
-		const client = fakeClient( { 'GET flows/7': detail() } );
+	/**
+	 * The flow editor on the Destination tab. With `rawQuery`, the query holds an entry the
+	 * builder cannot show, so it is edited as JSON text.
+	 *
+	 * @param rawQuery Whether to start with an unreadable query.
+	 */
+	async function destination( rawQuery = false ) {
+		const client = fakeClient( {
+			'GET flows/7': detail(
+				rawQuery
+					? {
+							definition: DEFINITION.replace(
+								'"query":[]',
+								'"query":[{"value":{"kind":"literal","value":"x"}}]'
+							),
+						}
+					: {}
+			),
+		} );
 		const rendered = await render(
 			<FlowEditor
 				client={ client }
@@ -251,7 +268,7 @@ describe( 'flow editor', () => {
 	}
 
 	it( 'keeps saving blocked by an invalid query after the timeout is fixed', async () => {
-		const { container, unmount } = await destination();
+		const { container, unmount } = await destination( true );
 		await type( field( container, 'Query (JSON)' ), '{}' );
 		expect( container.textContent ).toContain( 'The query must be a list' );
 		await type( field( container, 'Timeout (seconds)' ), '20' );
@@ -263,13 +280,37 @@ describe( 'flow editor', () => {
 	} );
 
 	it( 'keeps saving blocked by an invalid timeout after the query is fixed', async () => {
-		const { container, unmount } = await destination();
+		const { container, unmount } = await destination( true );
 		await type( field( container, 'Timeout (seconds)' ), '1.5' );
 		await type( field( container, 'Query (JSON)' ), '[ ]' );
 		expect( button( container, 'Save draft' )?.disabled ).toBe( true );
 
 		await type( field( container, 'Timeout (seconds)' ), '20' );
 		expect( button( container, 'Save draft' )?.disabled ).toBe( false );
+		unmount();
+	} );
+
+	it( 'edits query parameters with the builder', async () => {
+		const { container, unmount } = await destination();
+		expect( field( container, 'Query (JSON)' ) ).toBeNull();
+		await click( button( container, 'Add query parameter' ) );
+		await type( field( container, 'Query parameter 1: name' ), 'source' );
+		expect( container.textContent ).toContain( 'Remove source' );
+		await click( button( container, 'Remove source' ) );
+		expect( container.textContent ).toContain( 'No query parameters.' );
+		unmount();
+	} );
+
+	it( 'shows plain labels for the method, body format and authentication', async () => {
+		const { container, unmount } = await destination();
+		const options = Array.from(
+			container.querySelectorAll( 'option' ),
+			( option ) => option.textContent
+		);
+		expect( options ).toEqual(
+			expect.arrayContaining( [ 'JSON', 'Form (URL-encoded)', 'None' ] )
+		);
+		expect( options ).not.toContain( 'json' );
 		unmount();
 	} );
 

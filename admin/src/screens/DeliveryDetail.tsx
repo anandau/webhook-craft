@@ -28,9 +28,11 @@ import type {
 	DeliveryDetail as Detail,
 	RevealedRequest,
 } from '../api/deliveries';
+import type { TriggerInfo } from '../api/flows';
 import {
 	attemptOutcomeLabel,
 	deliveryStateLabel,
+	resultHint,
 	resultLabel,
 	timeLabel,
 } from '../labels';
@@ -46,6 +48,8 @@ interface Props {
 	canReadFlows: boolean;
 	/** Whether the user may reveal a request's values (`webhook_craft_view_sensitive`). */
 	canReveal?: boolean;
+	/** Triggers, to name the delivery's trigger; IDs are shown without them. */
+	triggers?: readonly TriggerInfo[];
 }
 
 /**
@@ -87,6 +91,7 @@ function blockerLabel( blocker: string ): string {
  * @param props.canReplay
  * @param props.canReadFlows
  * @param props.canReveal
+ * @param props.triggers
  */
 export function DeliveryDetail( {
 	client,
@@ -94,6 +99,7 @@ export function DeliveryDetail( {
 	canReplay,
 	canReadFlows,
 	canReveal = false,
+	triggers = [],
 }: Props ) {
 	const [ detail, setDetail ] = useState< Detail | null >( null );
 	const [ error, setError ] = useState< string | null >( null );
@@ -156,6 +162,15 @@ export function DeliveryDetail( {
 	}
 
 	const waiting = WAITING_STATES.includes( detail.status );
+	const hint = resultHint( detail );
+	const flowLabel =
+		detail.flowName === null
+			? sprintf(
+					/* translators: %d: flow ID. */
+					__( 'Flow #%d', 'webhook-craft' ),
+					detail.flowId ?? 0
+				)
+			: detail.flowName;
 	const request = detail.request;
 
 	return (
@@ -270,26 +285,12 @@ export function DeliveryDetail( {
 										} )
 									}
 								>
-									{ sprintf(
-										/* translators: %d: flow ID. */
-										__( 'Flow #%d', 'webhook-craft' ),
-										detail.flowId
-									) }
+									{ flowLabel }
 								</Button>
 							) }
 							{ detail.flowId !== null &&
 								! canReadFlows &&
-								sprintf(
-									/* translators: %d: flow ID. */
-									__( 'Flow #%d', 'webhook-craft' ),
-									detail.flowId
-								) }
-							{ detail.revisionId !== null &&
-								sprintf(
-									/* translators: %d: revision ID. */
-									__( ', revision ID %d', 'webhook-craft' ),
-									detail.revisionId
-								) }
+								flowLabel }
 						</td>
 					</tr>
 					<tr>
@@ -297,7 +298,12 @@ export function DeliveryDetail( {
 							{ __( 'Trigger and source', 'webhook-craft' ) }
 						</th>
 						<td>
-							{ detail.triggerId ?? '—' }
+							{ detail.triggerId === null
+								? '—'
+								: ( triggers.find(
+										( entry ) =>
+											entry.id === detail.triggerId
+									)?.label ?? detail.triggerId ) }
 							{ detail.source !== null && (
 								<>
 									{ ' · ' }
@@ -329,6 +335,14 @@ export function DeliveryDetail( {
 							{ resultLabel(
 								detail.lastHttpStatus,
 								detail.lastErrorCode
+							) }
+							{ detail.lastErrorCode !== null && (
+								<>
+									{ ' ' }
+									<code className="webhook-craft-issue-code">
+										{ detail.lastErrorCode }
+									</code>
+								</>
 							) }
 						</td>
 					</tr>
@@ -364,6 +378,11 @@ export function DeliveryDetail( {
 					</tr>
 				</tbody>
 			</table>
+			{ hint !== null && (
+				<Notice status="info" isDismissible={ false }>
+					{ hint }
+				</Notice>
+			) }
 			{ detail.status === 'delivered' && (
 				<p className="description">
 					{ __(

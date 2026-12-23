@@ -118,6 +118,31 @@ final class AdminPageTest extends IntegrationTestCase {
 		self::assertFalse( $boot['capabilities']['viewSensitive'] );
 	}
 
+	public function test_the_menu_badge_counts_recent_problems_for_log_readers_only(): void {
+		delete_transient( AdminPage::BADGE_TRANSIENT );
+		$calls = 0;
+		$page  = new AdminPage(
+			dirname( __DIR__, 2 ) . '/webhook-craft.php',
+			new SystemStatus( '0.1.0', 'current', 'allowed' ),
+			static function () use ( &$calls ): int {
+				++$calls;
+				return 3;
+			}
+		);
+
+		wp_set_current_user( self::user( 'editor', array( Capabilities::MANAGE_FLOWS ) ) );
+		self::assertSame( 0, $page->badge_count(), 'Not shown without the logs capability.' );
+		self::assertSame( 0, $calls, 'Not even counted.' );
+
+		wp_set_current_user( self::user( 'administrator' ) );
+		self::assertSame( 3, $page->badge_count() );
+		self::assertSame( 3, $page->badge_count(), 'Kept for a while.' );
+		self::assertSame( 1, $calls, 'Counted once.' );
+
+		delete_transient( AdminPage::BADGE_TRANSIENT );
+		self::assertSame( 0, self::page()->badge_count(), 'No counter, no badge.' );
+	}
+
 	public function test_the_menu_opens_for_users_with_a_screen_capability_only(): void {
 		foreach (
 			array(

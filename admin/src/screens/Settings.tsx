@@ -36,6 +36,7 @@ import {
 	timeLabel,
 } from '../labels';
 import { failureMessage } from '../messages';
+import { navigate } from '../router';
 
 /**
  * An action that lets held deliveries go: lifting the pause, acknowledging the resume hold
@@ -868,6 +869,21 @@ export function HealthPanel( { client }: { client: Client } ) {
 						timeLabel( health.queue.oldestWaitingAt ),
 					],
 					[
+						__( 'Overdue deliveries', 'webhook-craft' ),
+						health.queue.overdue === null
+							? unknown
+							: String( health.queue.overdue ),
+					],
+					[
+						__(
+							'Failed or uncertain (last 24 hours)',
+							'webhook-craft'
+						),
+						health.queue.problemsLastDay === null
+							? unknown
+							: String( health.queue.problemsLastDay ),
+					],
+					[
 						__( 'Action Scheduler', 'webhook-craft' ),
 						health.scheduler.available
 							? __( 'Available', 'webhook-craft' )
@@ -986,6 +1002,7 @@ export function HealthPanel( { client }: { client: Client } ) {
 					</Notice>
 				) }
 				{ health === null && error === null && <Spinner /> }
+				{ health !== null && <HealthAlerts health={ health } /> }
 				{ rows.length > 0 && (
 					<table className="widefat striped webhook-craft-facts">
 						<tbody>
@@ -1000,5 +1017,67 @@ export function HealthPanel( { client }: { client: Client } ) {
 				) }
 			</CardBody>
 		</Card>
+	);
+}
+
+/**
+ * Warnings for the health facts that need someone to act: deliveries that are due but not
+ * being sent, and deliveries that failed recently.
+ *
+ * @param props        Props.
+ * @param props.health Health facts.
+ */
+function HealthAlerts( { health }: { health: Health } ) {
+	const overdue = health.queue.overdue ?? 0;
+	const problems = health.queue.problemsLastDay ?? 0;
+
+	return (
+		<>
+			{ overdue > 0 && (
+				<Notice status="warning" isDismissible={ false }>
+					{ sprintf(
+						/* translators: %d: number of deliveries. */
+						_n(
+							'%d delivery has been due for more than 15 minutes but has not been sent.',
+							'%d deliveries have been due for more than 15 minutes but have not been sent.',
+							overdue,
+							'webhook-craft'
+						),
+						overdue
+					) }{ ' ' }
+					{ health.scheduler.wpCronDisabled
+						? __(
+								'WP-Cron is disabled on this site, so a server cron job must run it every minute. Check that the cron job is set up and running.',
+								'webhook-craft'
+							)
+						: __(
+								'Deliveries are sent by background jobs that WP-Cron starts when the site gets visits. On a quiet site, or when the site cannot call itself, they stop. Set up a server cron job that runs WP-Cron every minute.',
+								'webhook-craft'
+							) }
+				</Notice>
+			) }
+			{ problems > 0 && (
+				<Notice status="warning" isDismissible={ false }>
+					{ sprintf(
+						/* translators: %d: number of deliveries. */
+						_n(
+							'%d delivery failed or ended uncertain in the last 24 hours.',
+							'%d deliveries failed or ended uncertain in the last 24 hours.',
+							problems,
+							'webhook-craft'
+						),
+						problems
+					) }{ ' ' }
+					<Button
+						variant="link"
+						onClick={ () =>
+							navigate( { view: 'deliveries', status: 'failed' } )
+						}
+					>
+						{ __( 'Show failed deliveries', 'webhook-craft' ) }
+					</Button>
+				</Notice>
+			) }
+		</>
 	);
 }

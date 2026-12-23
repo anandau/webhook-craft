@@ -31,17 +31,28 @@ interface Props {
 	canReadFlows: boolean;
 	/** A flow to show the deliveries of, from the address. */
 	flow?: number | undefined;
+	/** A state to show the deliveries in, from the address. */
+	status?: string | undefined;
 }
 
-export function initialView( flow?: number ): View {
+export function initialView( flow?: number, status?: string ): View {
+	const filters: View[ 'filters' ] = [];
+	if ( flow !== undefined ) {
+		filters.push( {
+			field: 'flow',
+			operator: 'is',
+			value: String( flow ),
+		} );
+	}
+	if ( status !== undefined ) {
+		filters.push( { field: 'status', operator: 'is', value: status } );
+	}
+
 	return {
 		type: 'table',
 		page: 1,
 		perPage: PER_PAGE,
-		filters:
-			flow === undefined
-				? []
-				: [ { field: 'flow', operator: 'is', value: String( flow ) } ],
+		filters,
 		fields: [ 'status', 'flow', 'kind', 'attempts', 'result', 'created' ],
 		titleField: 'id',
 	};
@@ -128,9 +139,12 @@ function flowLabel(
  * @param props.client
  * @param props.canReadFlows
  * @param props.flow
+ * @param props.status
  */
-export function Deliveries( { client, canReadFlows, flow }: Props ) {
-	const [ view, setView ] = useState< View >( () => initialView( flow ) );
+export function Deliveries( { client, canReadFlows, flow, status }: Props ) {
+	const [ view, setView ] = useState< View >( () =>
+		initialView( flow, status )
+	);
 	const [ page, setPage ] = useState< DeliveryPage | null >( null );
 	const [ error, setError ] = useState< string | null >( null );
 	const [ loading, setLoading ] = useState( true );

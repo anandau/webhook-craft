@@ -134,7 +134,7 @@ describe( 'delivery history', () => {
 		expect( text ).toContain( 'Accepted by the destination' );
 		expect( text ).toContain( 'Uncertain (may have arrived)' );
 		expect( text ).toContain( 'Replay of #41' );
-		expect( text ).toContain( 'webhook_craft_timeout' );
+		expect( text ).toContain( 'No answer in time' );
 		expect( text ).toContain( 'Order sync' );
 		unmount();
 	} );

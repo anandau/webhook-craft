@@ -45,6 +45,7 @@ final class RestResponse {
 		'webhook_craft_sample_not_authorized'      => 403,
 		'webhook_craft_credential_not_found'       => 404,
 		'webhook_craft_credential_revoked'         => 409,
+		'webhook_craft_credential_name_taken'      => 409,
 		'webhook_craft_credential_type_invalid'    => 400,
 		'webhook_craft_credential_config_invalid'  => 400,
 		'webhook_craft_credential_header_invalid'  => 400,

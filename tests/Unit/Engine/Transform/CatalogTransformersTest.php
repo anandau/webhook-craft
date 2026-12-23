@@ -291,6 +291,19 @@ final class CatalogTransformersTest extends TestCase {
 		self::assertSame( 'webhook_craft_invalid_region@/transforms/0/options', self::failure( 'phone.normalize', DataValue::string( '98765 43210' ), '{"region":"in"}' ), 'Regions are upper-case ISO 3166 codes.' );
 	}
 
+	public function test_e164_reads_a_number_with_its_own_country_or_gives_null(): void {
+		self::assertSame( '+12175550142', PhoneNormalize::e164( '2175550142', 'US' ) );
+		self::assertSame( '+919876543210', PhoneNormalize::e164( ' 98765 43210 ', 'IN' ) );
+		self::assertSame( '+919876543210', PhoneNormalize::e164( '+91 98765 43210', 'US' ), 'A written country code wins.' );
+		self::assertSame( '+919876543210', PhoneNormalize::e164( '+919876543210', '' ), 'No country: only a full number is read.' );
+		self::assertNull( PhoneNormalize::e164( '9876543210', '' ) );
+		self::assertNull( PhoneNormalize::e164( '9876543210', 'XX' ) );
+		self::assertNull( PhoneNormalize::e164( '12345', 'IN' ) );
+		self::assertNull( PhoneNormalize::e164( '', 'IN' ) );
+		self::assertNull( PhoneNormalize::e164( str_repeat( '9', 65 ), 'IN' ) );
+		self::assertNull( PhoneNormalize::e164( "98765\xff43210", 'IN' ), 'Invalid UTF-8.' );
+	}
+
 	public function test_phone_normalize_uses_the_bundled_copy_only(): void {
 		self::assertFalse( class_exists( 'libphonenumber\PhoneNumberUtil' ), 'The original class name is never defined or aliased (D54).' );
 		self::assertTrue( class_exists( 'WPVibes\WebhookCraft\Vendor\libphonenumber\PhoneNumberUtil' ) );

@@ -187,8 +187,21 @@ export function parseSettings( raw: unknown ): Settings {
 	};
 }
 
-export async function getSettings( client: Client ): Promise< Settings > {
-	return parseSettings( ( await client.get( 'settings' ) ).data );
+/** Settings requests in flight, per client: cards that load at once share one request. */
+const settingsInFlight = new WeakMap< Client, Promise< Settings > >();
+
+export function getSettings( client: Client ): Promise< Settings > {
+	const pending = settingsInFlight.get( client );
+	if ( pending !== undefined ) {
+		return pending;
+	}
+
+	const request = client
+		.get( 'settings' )
+		.then( ( response ) => parseSettings( response.data ) )
+		.finally( () => settingsInFlight.delete( client ) );
+	settingsInFlight.set( client, request );
+	return request;
 }
 
 export interface SettingsChange {
@@ -241,7 +254,14 @@ export interface Health {
 	/** Records awaiting re-encryption; null when unknown or no key is ready. */
 	reencryption: number | null;
 	sendGate: string;
-	queue: { waiting: number | null; oldestWaitingAt: string | null };
+	queue: {
+		waiting: number | null;
+		oldestWaitingAt: string | null;
+		/** Due for more than 15 minutes: background jobs are probably not running. */
+		overdue: number | null;
+		/** Live deliveries that failed or ended unknown in the last 24 hours. */
+		problemsLastDay: number | null;
+	};
 	scheduler: {
 		available: boolean;
 		watchdogScheduled: boolean | null;
@@ -299,6 +319,8 @@ export function parseHealth( raw: unknown ): Health {
 		queue: {
 			waiting: nint( queue.waiting ),
 			oldestWaitingAt: nstr( queue.oldest_waiting_at ),
+			overdue: nint( queue.overdue ),
+			problemsLastDay: nint( queue.problems_last_day ),
 		},
 		scheduler: {
 			available: bool( scheduler.available ),

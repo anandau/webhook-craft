@@ -422,3 +422,39 @@
 		overflow-wrap: anywhere;
 	}
 }
+
+#webhook-craft-admin-root .webhook-craft-subtle {
+	display: block;
+	font-weight: 400;
+	font-size: 12px;
+	color: #646970;
+}
+
+/* Fixed columns, so switching between active and revoked does not move them. */
+#webhook-craft-admin-root .webhook-craft-credentials-table {
+	table-layout: fixed;
+}
+
+#webhook-craft-admin-root .webhook-craft-credentials-table th:nth-child(1) {
+	width: 24%;
+}
+
+#webhook-craft-admin-root .webhook-craft-credentials-table th:nth-child(3),
+#webhook-craft-admin-root .webhook-craft-credentials-table th:nth-child(5) {
+	width: 18%;
+}
+
+#webhook-craft-admin-root .webhook-craft-credentials-table th:nth-child(6) {
+	width: 18%;
+}
+
+@media (max-width: 782px) {
+	#webhook-craft-admin-root .webhook-craft-credentials-table {
+		table-layout: auto;
+	}
+}
+
+/* "View details" is the only action, so it stays visible instead of appearing on hover. */
+#webhook-craft-admin-root .webhook-craft-deliveries .dataviews-view-table tr .dataviews-item-actions .components-button:not(.dataviews-all-actions-button) {
+	opacity: 1;
+}

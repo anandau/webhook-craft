@@ -395,6 +395,13 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 					</Button>
 				) }
 			</div>
+			<h1>
+				{ sprintf(
+					/* translators: %s: flow name. */
+					__( 'Edit flow: %s', 'webhook-craft' ),
+					flow.name
+				) }
+			</h1>
 			<div className="webhook-craft-editor-header">
 				<TextControl
 					__next40pxDefaultSize
@@ -474,11 +481,11 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 					</Button>
 					<Button
 						variant="tertiary"
+						isPressed={ previewing }
+						aria-expanded={ previewing }
 						onClick={ () => setPreviewing( ! previewing ) }
 					>
-						{ previewing
-							? __( 'Close preview', 'webhook-craft' )
-							: __( 'Preview', 'webhook-craft' ) }
+						{ __( 'Preview', 'webhook-craft' ) }
 					</Button>
 				</div>
 				<p className="description">
@@ -689,6 +696,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 														canListCredentials={
 															capabilities.manageCredentials
 														}
+														scope={ scope }
 														onChange={ update }
 													/>
 												) }
