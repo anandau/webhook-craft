@@ -20,6 +20,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\RevisionRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
+use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 
 /**
@@ -66,12 +67,20 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 	 */
 	private FixedClock $clock;
 
+	/**
+	 * The test's vault: the tools and the test's own repositories share its key.
+	 *
+	 * @var Vault
+	 */
+	private Vault $vault;
+
 	protected function setUp(): void {
 		parent::setUp();
 
 		Capabilities::grant_defaults();
 		self::unregister();
 		$this->clock = new FixedClock( gmdate( 'Y-m-d\TH:i:s\Z' ) );
+		$this->vault = self::vault();
 		add_filter( 'pre_http_request', array( $this, 'no_http' ) );
 		wp_set_current_user( self::user( 'administrator' ) );
 	}
@@ -91,7 +100,7 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 			AgentSettings::LOGS   => self::LOGS,
 		);
 		foreach ( $groups as $group => $tools ) {
-			$this->register_groups( array( $group ), $this->clock );
+			$this->register_groups( array( $group ), $this->clock, $this->vault );
 			self::assertSame( $tools, self::ours(), $group . ' alone registers its own tools only.' );
 			foreach ( $tools as $name ) {
 				$meta = wp_get_ability( $name )?->get_meta() ?? array();
@@ -104,12 +113,12 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 			}
 		}
 
-		$this->register_groups( array(), $this->clock );
+		$this->register_groups( array(), $this->clock, $this->vault );
 		self::assertSame( array(), self::ours() );
 	}
 
 	public function test_flows_are_read_without_their_destination_and_with_urls_and_emails_withheld(): void {
-		$this->register_groups( array( AgentSettings::READ ), $this->clock );
+		$this->register_groups( array( AgentSettings::READ ), $this->clock, $this->vault );
 		$flow = $this->live_flow( 'Orders to the shop' );
 
 		foreach ( array( 'direct', 'rest' ) as $channel ) {
@@ -145,7 +154,7 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 	}
 
 	public function test_a_new_draft_flow_is_disabled_unpublished_and_has_no_destination(): void {
-		$this->register_groups( array( AgentSettings::DRAFTS ), $this->clock );
+		$this->register_groups( array( AgentSettings::DRAFTS ), $this->clock, $this->vault );
 		$before = self::rows( Schema::FLOWS );
 
 		$refused = array(
@@ -182,19 +191,19 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 		self::assertNull( $data['revision_no'] );
 		self::assertFalse( $data['destination_configured'] );
 
-		$flow = self::flows()->find( $data['id'] );
+		$flow = $this->flows()->find( $data['id'] );
 		self::assertNotNull( $flow );
 		self::assertFalse( $flow->enabled );
 		self::assertNull( $flow->active_revision_id );
-		self::assertSame( self::definition( self::PAYLOAD, null ), self::flows()->draft( $flow ), 'The draft is the candidate, exactly, with no destination.' );
+		self::assertSame( self::definition( self::PAYLOAD, null ), $this->flows()->draft( $flow ), 'The draft is the candidate, exactly, with no destination.' );
 		self::assertSame( array( null, null, null, null, $flow->id ), self::targets( 'webhook-craft/create-draft-flow' ), 'The audit names the new flow; refused candidates created none.' );
 	}
 
 	public function test_a_draft_update_keeps_the_destination_the_published_revision_and_the_enabled_state(): void {
-		$this->register_groups( array( AgentSettings::DRAFTS, AgentSettings::READ ), $this->clock );
+		$this->register_groups( array( AgentSettings::DRAFTS, AgentSettings::READ ), $this->clock, $this->vault );
 		$flow     = $this->live_flow( 'Live flow' );
-		$revision = self::flows()->active_revision( $flow );
-		$sent     = self::flows()->definition( $revision );
+		$revision = $this->flows()->active_revision( $flow );
+		$sent     = $this->flows()->definition( $revision );
 		$changed  = str_replace( 'my-shop', 'my-other-shop', self::PAYLOAD );
 
 		$stale = self::tool(
@@ -224,7 +233,7 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 			self::assertInstanceOf( WP_Error::class, $refused, $code );
 			self::assertSame( $code, $refused->get_error_code() );
 		}
-		self::assertFalse( self::flows()->find( $flow->id )?->has_draft, 'Nothing was written by a refused update.' );
+		self::assertFalse( $this->flows()->find( $flow->id )?->has_draft, 'Nothing was written by a refused update.' );
 
 		$updated = self::rest(
 			'update-draft-flow',
@@ -242,13 +251,13 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 		self::assertTrue( $data['enabled'] );
 		self::assertSame( 'Live flow, reworded', $data['name'] );
 
-		$after = self::flows()->find( $flow->id );
+		$after = $this->flows()->find( $flow->id );
 		self::assertNotNull( $after );
-		self::assertSame( self::definition( $changed, self::DESTINATION ), self::flows()->draft( $after ), 'The draft keeps the destination the agent never saw.' );
+		self::assertSame( self::definition( $changed, self::DESTINATION ), $this->flows()->draft( $after ), 'The draft keeps the destination the agent never saw.' );
 		self::assertTrue( $after->enabled, 'Still enabled.' );
 		self::assertSame( $revision->id, $after->active_revision_id, 'Still the same published revision.' );
-		self::assertSame( $sent, self::flows()->definition( self::flows()->active_revision( $after ) ), 'What the flow sends is unchanged.' );
-		self::assertContains( $revision->id, array_map( static fn ( RevisionRecord $live ): int => $live->id, self::flows()->active_for_trigger( 'wp.post.published' ) ), 'The live flow still sends its published revision.' );
+		self::assertSame( $sent, $this->flows()->definition( $this->flows()->active_revision( $after ) ), 'What the flow sends is unchanged.' );
+		self::assertContains( $revision->id, array_map( static fn ( RevisionRecord $live ): int => $live->id, $this->flows()->active_for_trigger( 'wp.post.published' ) ), 'The live flow still sends its published revision.' );
 
 		$read = self::tool( 'get-flow', array( 'id' => $flow->id ) );
 		self::assertIsArray( $read );
@@ -265,13 +274,13 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 		);
 		self::assertIsArray( $renamed );
 		self::assertSame( 'Renamed only', $renamed['name'] );
-		self::assertSame( self::definition( $changed, self::DESTINATION ), self::flows()->draft( self::flows()->find( $flow->id ) ?? $after ) );
+		self::assertSame( self::definition( $changed, self::DESTINATION ), $this->flows()->draft( $this->flows()->find( $flow->id ) ?? $after ) );
 	}
 
 	public function test_log_tools_need_view_logs_and_show_codes_only(): void {
-		$this->register_groups( array( AgentSettings::LOGS ), $this->clock );
+		$this->register_groups( array( AgentSettings::LOGS ), $this->clock, $this->vault );
 		$flow    = $this->live_flow( 'Logged flow' );
-		$ids     = self::deliveries( $flow, 3 );
+		$ids     = $this->deliveries( $flow, 3 );
 		$table   = self::wpdb()->prefix . Schema::DELIVERIES;
 		$started = gmdate( 'Y-m-d H:i:s', time() - 120 );
 		self::wpdb()->update(
@@ -300,7 +309,16 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 				'response_excerpt_cipher' => 'not-shown',
 			)
 		);
-		self::wpdb()->update( $table, array( 'request_cipher' => null ), array( 'id' => $ids[1] ) );
+		self::wpdb()->update(
+			$table,
+			array(
+				'status'         => DeliveryRecord::FAILED,
+				'attempt_count'  => 1,
+				'terminal_at'    => $started,
+				'request_cipher' => null,
+			),
+			array( 'id' => $ids[1] )
+		);
 
 		$logs = self::rest( 'get-delivery-logs', array( 'flow_id' => $flow->id ) );
 		self::assertSame( 200, $logs->get_status(), self::code( $logs ) );
@@ -343,7 +361,7 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 	}
 
 	public function test_read_and_draft_tools_need_manage_flows(): void {
-		$this->register_groups( array( AgentSettings::READ, AgentSettings::DRAFTS ), $this->clock );
+		$this->register_groups( array( AgentSettings::READ, AgentSettings::DRAFTS ), $this->clock, $this->vault );
 		$flow   = $this->live_flow( 'Guarded' );
 		$viewer = self::user( 'editor' );
 		self::grant( $viewer, Capabilities::VIEW_LOGS );
@@ -361,7 +379,7 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 			)
 		);
 		self::assertSame( 'rest_ability_cannot_execute', self::code( $draft ) );
-		self::assertSame( 'Guarded', self::flows()->find( $flow->id )?->name );
+		self::assertSame( 'Guarded', $this->flows()->find( $flow->id )?->name );
 		self::assertSame( array( $flow->id ), self::targets( 'webhook-craft/update-draft-flow' ), 'A refusal names its flow too.' );
 	}
 
@@ -383,7 +401,7 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 	 * @param string $name Name.
 	 */
 	private function live_flow( string $name ): FlowRecord {
-		$flows    = self::flows();
+		$flows    = $this->flows();
 		$flow     = $flows->create( $name, get_current_user_id() );
 		$revision = $flows->publish( $flow->id, 'wp.post.published', 1, self::definition( self::PAYLOAD, self::DESTINATION ), $flow->lock_version, get_current_user_id() );
 		$current  = $flows->find( $flow->id );
@@ -400,9 +418,9 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 	 * @param int        $count How many.
 	 * @return list<int> Their IDs, oldest first.
 	 */
-	private static function deliveries( FlowRecord $flow, int $count ): array {
-		$outbox   = new DeliveryRepository( self::wpdb(), self::vault(), new FixedClock( gmdate( 'Y-m-d\TH:i:s\Z' ) ) );
-		$revision = self::flows()->active_revision( $flow );
+	private function deliveries( FlowRecord $flow, int $count ): array {
+		$outbox   = new DeliveryRepository( self::wpdb(), $this->vault, new FixedClock( gmdate( 'Y-m-d\TH:i:s\Z' ) ) );
+		$revision = $this->flows()->active_revision( $flow );
 		$ids      = array();
 		for ( $i = 0; $i < $count; $i++ ) {
 			list( $delivery ) = $outbox->enqueue(
@@ -434,8 +452,8 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 	/**
 	 * The flow repository over the test key.
 	 */
-	private static function flows(): FlowRepository {
-		return new FlowRepository( self::wpdb(), self::vault(), new FixedClock( gmdate( 'Y-m-d\TH:i:s\Z' ) ) );
+	private function flows(): FlowRepository {
+		return new FlowRepository( self::wpdb(), $this->vault, new FixedClock( gmdate( 'Y-m-d\TH:i:s\Z' ) ) );
 	}
 
 	/**

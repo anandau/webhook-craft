@@ -17,6 +17,7 @@ use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\AgentRecords;
 use WPVibes\WebhookCraft\Integrations\Abilities\AbilitiesAdapter;
 use WPVibes\WebhookCraft\Integrations\Abilities\AbilityRunner;
+use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
 
 /**
@@ -48,15 +49,15 @@ trait AbilityHarness {
 	 *
 	 * @param string[]   $groups Groups switched on.
 	 * @param FixedClock $clock  Clock of the quota and audit.
+	 * @param Vault      $vault  Vault of the tools' services.
 	 */
-	private function register_groups( array $groups, FixedClock $clock ): void {
+	private function register_groups( array $groups, FixedClock $clock, Vault $vault ): void {
 		$changes = array();
 		foreach ( AgentSettings::GROUPS as $group ) {
 			$changes[ $group ] = in_array( $group, $groups, true );
 		}
 		AgentSettings::save( $changes );
 
-		$vault    = self::vault();
 		$adapter  = new AbilitiesAdapter( new AbilityRunner( static fn () => Plugin::rest_services( $vault ), new AgentRecords( self::wpdb(), $clock ) ) );
 		$category = array( $adapter, 'register_category' );
 		$tools    = array( $adapter, 'register_abilities' );
