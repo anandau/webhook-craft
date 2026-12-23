@@ -274,7 +274,52 @@ final class AbilitiesTest extends IntegrationTestCase {
 			self::assertIsArray( $exact, $value );
 			self::assertSame( $value, $exact['output_json'], $value . ' is returned exactly, type included.' );
 			self::assertFalse( $exact['output_missing'], $value );
+			self::assertFalse( $exact['output_withheld'], $value );
 		}
+	}
+
+	public function test_transform_data_withholds_any_output_that_holds_a_url_or_an_email(): void {
+		$this->register( true );
+
+		$withheld = array(
+			'email'        => array( '"jane@shop.test"', '[]' ),
+			'url'          => array( '"https://shop.test/a"', '[{"id":"text.trim","options":{}}]' ),
+			'nested email' => array( '{"contact":{"email":"jane@shop.test"}}', '[]' ),
+			'nested url'   => array( '["a","https://shop.test/"]', '[]' ),
+			'built email'  => array( '"jane at shop.test"', '[{"id":"text.replace","options":{"search":" at ","replace":"@"}}]' ),
+			'built url'    => array( '"https:||shop.test"', '[{"id":"text.replace","options":{"search":"||","replace":"//"}}]' ),
+		);
+		foreach ( $withheld as $case => list( $value, $transforms ) ) {
+			$input   = array(
+				'value_json'      => $value,
+				'transforms_json' => $transforms,
+			);
+			$answers = array(
+				'direct' => self::tool( 'transform-data', $input ),
+				'rest'   => self::rest( 'transform-data', $input )->get_data(),
+			);
+			foreach ( $answers as $channel => $answer ) {
+				$label = $case . ' (' . $channel . ')';
+				self::assertIsArray( $answer, $label );
+				self::assertTrue( $answer['valid'], $label );
+				self::assertNull( $answer['output_json'], $label );
+				self::assertTrue( $answer['output_withheld'], $label );
+				self::assertFalse( $answer['output_missing'], $label . ': withheld is not missing.' );
+				$json = str_replace( '\\/', '/', (string) wp_json_encode( $answer ) );
+				self::assertStringNotContainsString( 'shop.test', $json, $label . ': nowhere in the answer.' );
+			}
+		}
+
+		$plain = self::tool(
+			'transform-data',
+			array(
+				'value_json'      => '"  jane at shop  "',
+				'transforms_json' => '[{"id":"text.trim","options":{}}]',
+			)
+		);
+		self::assertIsArray( $plain );
+		self::assertSame( '"jane at shop"', $plain['output_json'] );
+		self::assertFalse( $plain['output_withheld'] );
 	}
 
 	public function test_refusals_return_each_channels_code_write_one_row_each_and_use_no_quota(): void {

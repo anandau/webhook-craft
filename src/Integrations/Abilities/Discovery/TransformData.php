@@ -15,6 +15,7 @@ use WPVibes\WebhookCraft\Domain\Event\SampleReference;
 use WPVibes\WebhookCraft\Engine\Json\JsonDecodeException;
 use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
 use WPVibes\WebhookCraft\Integrations\Abilities\AgentError;
+use WPVibes\WebhookCraft\Integrations\Abilities\OutputPolicy;
 use WPVibes\WebhookCraft\Integrations\Abilities\Schemas;
 use WPVibes\WebhookCraft\Integrations\WordPress\Triggers\PostPublished;
 use WPVibes\WebhookCraft\Integrations\WordPress\Samples\PostSamples;
@@ -29,6 +30,10 @@ use WPVibes\WebhookCraft\Rest\RestServices;
  *
  * Pointers in errors and the trace are given relative to the input: `/value` and
  * `/transforms/N`.
+ *
+ * Answers hold no URL and no email address (ADR-0029), even one the caller supplied: an
+ * output that holds one is withheld (`output_withheld`, no output text), and any other
+ * string that holds one is replaced (OutputPolicy).
  */
 final class TransformData extends DiscoveryAbility {
 
@@ -55,7 +60,7 @@ final class TransformData extends DiscoveryAbility {
 	 * Description.
 	 */
 	public function description(): string {
-		return __( 'Passes a value you supply (JSON text) through a chain of Webhook Craft transformers (a JSON list of {"id", "options"}) and returns the result as JSON text, or that it is missing, with a trace of each step. Use synthetic values. Reads no site data and sends nothing.', 'webhook-craft' );
+		return __( 'Passes a value you supply (JSON text) through a chain of Webhook Craft transformers (a JSON list of {"id", "options"}) and returns the result as JSON text, or that it is missing, with a trace of each step. A result that holds a URL or an email address is withheld. Use synthetic values. Reads no site data and sends nothing.', 'webhook-craft' );
 	}
 
 	/**
@@ -84,6 +89,7 @@ final class TransformData extends DiscoveryAbility {
 				'valid'           => array( 'type' => 'boolean' ),
 				'output_json'     => array( 'type' => array( 'string', 'null' ) ),
 				'output_missing'  => array( 'type' => 'boolean' ),
+				'output_withheld' => array( 'type' => 'boolean' ),
 				'trace'           => Schemas::trace(),
 				'trace_truncated' => array( 'type' => 'boolean' ),
 				'errors'          => Schemas::errors(),
@@ -157,6 +163,9 @@ final class TransformData extends DiscoveryAbility {
 		}
 
 		$missing = null === $output;
+		if ( null !== $output && OutputPolicy::exposes( $output ) ) {
+			return self::outcome( true, null, false, $trace, $truncated, array(), true );
+		}
 
 		return self::outcome( true, $output, $missing, $trace, $truncated, array() );
 	}
@@ -197,16 +206,19 @@ final class TransformData extends DiscoveryAbility {
 	 * @param list<array<string, mixed>> $trace     Trace.
 	 * @param bool                       $truncated Whether the trace was truncated.
 	 * @param list<array<string, mixed>> $errors    Errors.
+	 * @param bool                       $withheld  Whether the output was withheld because it
+	 *                                              holds a URL or an email address.
 	 * @return array<string, mixed>
 	 */
-	private static function outcome( bool $valid, ?string $output, bool $missing, array $trace, bool $truncated, array $errors ): array {
+	private static function outcome( bool $valid, ?string $output, bool $missing, array $trace, bool $truncated, array $errors, bool $withheld = false ): array {
 		return array(
 			'valid'           => $valid,
 			'output_json'     => $output,
 			'output_missing'  => $missing,
-			'trace'           => $trace,
+			'output_withheld' => $withheld,
+			'trace'           => OutputPolicy::scrub( $trace ),
 			'trace_truncated' => $truncated,
-			'errors'          => $errors,
+			'errors'          => OutputPolicy::scrub( $errors ),
 		);
 	}
 }
