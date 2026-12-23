@@ -1,6 +1,6 @@
 # ADR-0030: Agent read, draft and log tools (checkpoint 6B)
 
-- Status: **Proposed (decision D86, PR for issue #7)**. It applies D78 to D81 (PR #43), builds on ADR-0029, and records D85: A (product owner, 2026-12-23: typed text is shown, except text that holds a URL or an email address).
+- Status: **Accepted (D86: A, product owner, 2026-12-23, PR #45)**. It applies D78 to D81 (PR #43), builds on ADR-0029, and records D85: A (product owner, 2026-12-23: typed text is shown, except text that holds a URL or an email address).
 - Date: 2026-12-23
 - Relates to:
   - ARCHITECTURE.md §12 (security and privacy), §21 (AI readiness).

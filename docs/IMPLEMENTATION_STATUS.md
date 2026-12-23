@@ -32,7 +32,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 5D Release readiness: zip, LICENSE, readme.txt, Plugin Check (D70, D76; PR #42, `d3d892b`)
 - [ ] Phase 6: Agent-ready core beta (plan: `docs/PHASE_6_PLAN.md`; D77–D82; PR #43, `f6f9899`)
   - [x] 6A Abilities adapter: discovery and synthetic preview tools, switches, quota and audit (ADR-0029 accepted, D83: A; PR #44, `a96f054`)
-  - [ ] 6B Read, draft and log tools (ADR-0030 proposed, D85: A, D86; in review)
+  - [ ] 6B Read, draft and log tools (ADR-0030 accepted, D85: A, D86: A; in review)
   - [ ] 6C MCP switch and MCP Adapter test job
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
