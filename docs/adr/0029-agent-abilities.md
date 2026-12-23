@@ -1,6 +1,6 @@
 # ADR-0029: Agent tools through the WordPress Abilities API (checkpoint 6A)
 
-- Status: **Proposed (decision D83, PR for issue #7)**. It applies D77 to D82 and the D81 amendment (F3: B), recorded on PR #43.
+- Status: **Accepted (D83: A, product owner, 2026-12-23, PR #44)**. It applies D77 to D82 and the D81 amendment (F3: B), recorded on PR #43.
 - Date: 2026-12-22
 - Relates to:
   - ARCHITECTURE.md §15 (security and privacy), §19 (AI readiness).
