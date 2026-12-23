@@ -77,7 +77,10 @@ function part( scope: Locator, name: string ): Locator {
  * @param node The part.
  */
 function chain( node: Locator ): Locator {
-	return node.locator( ':scope > .webhook-craft-transforms' );
+	// The node's own chain, beside its missing-value policy; not a nested node's.
+	return node.locator(
+		':scope > .webhook-craft-node-extras > .webhook-craft-transforms'
+	);
 }
 
 async function addTransformer( node: Locator, id: string ): Promise< void > {
