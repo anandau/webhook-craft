@@ -150,10 +150,10 @@ final class AgentRecords {
 	 *
 	 * @param int $days  Retention period in days.
 	 * @param int $limit Most rows deleted from each table.
-	 * @return int Rows deleted.
+	 * @return array{audit: int, quota: int} Rows deleted from each table.
 	 * @throws PersistenceException When a delete fails.
 	 */
-	public function purge( int $days, int $limit ): int {
+	public function purge( int $days, int $limit ): array {
 		$wpdb    = $this->wpdb;
 		$deleted = Database::rows(
 			$wpdb,
@@ -167,7 +167,7 @@ final class AgentRecords {
 			)
 		);
 
-		return $deleted + Database::rows(
+		$quota = Database::rows(
 			$wpdb,
 			$wpdb->query(
 				(string) $wpdb->prepare(
@@ -177,6 +177,11 @@ final class AgentRecords {
 					max( 1, $limit )
 				)
 			)
+		);
+
+		return array(
+			'audit' => $deleted,
+			'quota' => $quota,
 		);
 	}
 

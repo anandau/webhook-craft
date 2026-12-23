@@ -13,6 +13,7 @@ use WPVibes\WebhookCraft\Application\Execution\DeliveryWorker;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\SchedulerInterface;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
+use WPVibes\WebhookCraft\Application\Maintenance\AgentPurgeJob;
 use WPVibes\WebhookCraft\Application\Maintenance\VaultResealJob;
 use WPVibes\WebhookCraft\Bootstrap\Lifecycle;
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
@@ -34,7 +35,7 @@ final class BackgroundJobsTest extends IntegrationTestCase {
 	/**
 	 * Hooks whose actions are removed around each test.
 	 */
-	private const HOOKS = array( DeliveryWorker::HOOK, Watchdog::HOOK, VaultResealJob::HOOK );
+	private const HOOKS = array( DeliveryWorker::HOOK, Watchdog::HOOK, VaultResealJob::HOOK, AgentPurgeJob::HOOK );
 
 	/**
 	 * Another plugin's hook.
@@ -78,6 +79,26 @@ final class BackgroundJobsTest extends IntegrationTestCase {
 		self::assertTrue( $queue->schedule_delivery( 41, time() + 60 ) );
 		self::assertTrue( as_has_scheduled_action( DeliveryWorker::HOOK, array( 41 ), SchedulerInterface::GROUP ) );
 		self::assertFalse( $queue->schedule_delivery( 0, time() ), 'No job for an impossible ID.' );
+	}
+
+	public function test_a_job_asked_to_run_soon_waits_once(): void {
+		$queue = new ActionSchedulerQueue();
+
+		self::assertTrue( $queue->ensure_soon( AgentPurgeJob::HOOK ) );
+		self::assertTrue( $queue->ensure_soon( AgentPurgeJob::HOOK ), 'A job already waiting is enough.' );
+		$pending = as_get_scheduled_actions(
+			array(
+				'hook'     => AgentPurgeJob::HOOK,
+				'group'    => SchedulerInterface::GROUP,
+				'status'   => 'pending',
+				'per_page' => 10,
+			),
+			'ids'
+		);
+		self::assertCount( 1, $pending );
+		// An async action has no date: Action Scheduler runs it at its next opportunity.
+		$next = as_next_scheduled_action( AgentPurgeJob::HOOK, array(), SchedulerInterface::GROUP );
+		self::assertTrue( true === $next || ( is_int( $next ) && $next <= time() ), 'It runs as soon as possible.' );
 	}
 
 	public function test_a_recurring_job_exists_once_and_can_be_removed(): void {

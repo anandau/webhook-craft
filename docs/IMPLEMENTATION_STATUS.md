@@ -39,10 +39,10 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 
 ## Phase 6, checkpoint 6A: what exists (in review)
 
-- Eight read-only agent tools through the WordPress Abilities API (ADR-0029, proposed, D83): list triggers, list providers, get a trigger's fields, list transformers, get a transformer, validate a flow, transform data, and preview a payload with a synthetic sample. They need WordPress 6.9 or later; on earlier versions nothing is hooked.
+- Eight read-only agent tools through the WordPress Abilities API (ADR-0029, accepted, D83: A): list triggers, list providers, get a trigger's fields, list transformers, get a transformer, validate a flow, transform data, and preview a payload with a synthetic sample. They need WordPress 6.9 or later; on earlier versions nothing is hooked.
 - **Off by default.** The Agent access card on the Status screen has one switch (discovery). A tool whose switch is off is not registered. Tools are offered to PHP and REST (`show_in_rest`), never as public or MCP tools in 6A. Users need `webhook_craft_manage_flows`.
-- No tool sends anything or writes a flow, revision, credential or delivery. Previews take only synthetic sample IDs, withhold payloads with personal fields, and return the request without its URL or body.
-- Each call that reaches plugin code is audited (user, tool, outcome, time; no input or output) and charged to a 60-per-minute per-user quota, counted atomically in the database. Both fail closed. Schema version 6 adds the two tables; the watchdog purges them.
+- No tool sends anything or writes a flow, revision, credential or delivery. Previews take only synthetic sample IDs and read nothing from the site: a field the sample does not cover answers from synthetic site values or not at all. They withhold payloads with personal fields or with any URL or email address (such as a sample permalink), keep no URL or email anywhere else in the answer, and return the request without its URL or body.
+- Each call that reaches plugin code is audited (user, tool, outcome, time; no input or output) and charged to a 60-per-minute per-user quota, counted atomically in the database. Both fail closed. Schema version 6 adds the two tables; the watchdog purges them in passes of up to five batches, and a pass that still finds full batches schedules an immediate continuation, so expired rows drain faster than the tools can add them.
 - `GET /health` and the Status screen show availability and the calls of the last 24 hours.
 - CI: a new `Integration on WP 6.9 / PHP 8.1` job; ability tests run on 6.9 and latest, the absence test on 6.6 (PHPUnit groups, no skips).
 

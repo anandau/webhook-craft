@@ -14,15 +14,19 @@ use WPVibes\WebhookCraft\Domain\Event\SampleReference;
 use WPVibes\WebhookCraft\Engine\Json\JsonDecodeException;
 use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
 use WPVibes\WebhookCraft\Integrations\Abilities\AgentError;
+use WPVibes\WebhookCraft\Integrations\Abilities\OutputPolicy;
 use WPVibes\WebhookCraft\Integrations\Abilities\Schemas;
 use WPVibes\WebhookCraft\Rest\RestServices;
 
 /**
  * `webhook-craft/preview-payload`: a candidate definition compiled against one of the plugin's
  * synthetic samples, with the same preview service the editor uses (PreviewFlow). Only
- * synthetic samples are accepted: no site record is read (docs/AI_READINESS.md).
+ * synthetic samples are accepted, and every field answers from synthetic values: nothing is
+ * read from the site, not even its name or address (docs/AI_READINESS.md, ADR-0029).
  *
  * - A payload that holds personal fields is withheld, even from a synthetic sample.
+ * - A payload that holds a URL or an email address, such as a sample permalink, is withheld
+ *   too, and no other part of the answer holds one (OutputPolicy).
  * - The request summary has no URL, no header value and no body: the method, the header
  *   names, the content type, the authentication type and the timeout.
  * - Nothing is saved, queued or sent.
@@ -109,7 +113,8 @@ final class PreviewPayload extends DiscoveryAbility {
 	}
 
 	/**
-	 * A preview reduced to what an agent may see: the request summary loses its URL and body.
+	 * A preview reduced to what an agent may see: the request summary loses its URL and body,
+	 * a payload holding a URL or an email address is withheld, and no other string holds one.
 	 *
 	 * @param array<string, mixed> $preview Preview from PreviewFlow::run().
 	 * @return array<string, mixed>
@@ -126,16 +131,23 @@ final class PreviewPayload extends DiscoveryAbility {
 			);
 		}
 
+		$payload  = is_string( $preview['payload_json'] ?? null ) ? $preview['payload_json'] : null;
+		$redacted = true === ( $preview['redacted'] ?? false );
+		if ( null !== $payload && OutputPolicy::exposes( $payload ) ) {
+			$payload  = null;
+			$redacted = true;
+		}
+
 		return array(
 			'valid'           => true === ( $preview['valid'] ?? false ),
 			'matched'         => is_bool( $preview['matched'] ?? null ) ? $preview['matched'] : null,
-			'payload_json'    => is_string( $preview['payload_json'] ?? null ) ? $preview['payload_json'] : null,
-			'redacted'        => true === ( $preview['redacted'] ?? false ),
-			'request'         => $request,
-			'trace'           => is_array( $preview['trace'] ?? null ) ? $preview['trace'] : array(),
+			'payload_json'    => $payload,
+			'redacted'        => $redacted,
+			'request'         => OutputPolicy::scrub( $request ),
+			'trace'           => OutputPolicy::scrub( is_array( $preview['trace'] ?? null ) ? $preview['trace'] : array() ),
 			'trace_truncated' => true === ( $preview['trace_truncated'] ?? false ),
-			'warnings'        => is_array( $preview['warnings'] ?? null ) ? $preview['warnings'] : array(),
-			'errors'          => is_array( $preview['errors'] ?? null ) ? $preview['errors'] : array(),
+			'warnings'        => OutputPolicy::scrub( is_array( $preview['warnings'] ?? null ) ? $preview['warnings'] : array() ),
+			'errors'          => OutputPolicy::scrub( is_array( $preview['errors'] ?? null ) ? $preview['errors'] : array() ),
 		);
 	}
 

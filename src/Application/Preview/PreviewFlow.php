@@ -40,20 +40,22 @@ use WPVibes\WebhookCraft\Engine\Validation\FlowValidator;
  * - The URL is masked to its scheme, host and port; header values are not shown.
  * - A payload from a real record that holds personal fields is withheld unless the caller may
  *   reveal sensitive values. The trace never holds raw values (ADR-0014).
- * - The agent tools withhold a payload that holds personal fields from a synthetic sample too
- *   (ADR-0029), so no personal-looking value reaches an agent.
+ * - The agent tools withhold a payload that holds personal fields from a synthetic sample too,
+ *   and use an isolated catalog that reads nothing from the site (ADR-0029), so no
+ *   personal-looking or site value reaches an agent.
  */
 final class PreviewFlow {
 
 	/**
 	 * Constructor.
 	 *
-	 * @param Closure        $catalog_for Catalog for a sample: `fn (SampleReference): EngineCatalog`.
+	 * @param Closure        $catalog_for Catalog for a sample: `fn (SampleReference, bool $isolated): EngineCatalog`;
+	 *                                    an isolated catalog reads nothing from the site.
 	 * @param array          $triggers    Triggers by ID.
 	 * @param ClockInterface $clock       Clock.
 	 * @param string         $locale      Site locale.
 	 * @param DateTimeZone   $timezone    Site time zone.
-	 * @phpstan-param Closure(SampleReference): EngineCatalog $catalog_for
+	 * @phpstan-param Closure(SampleReference, bool): EngineCatalog $catalog_for
 	 * @phpstan-param array<string, TriggerInterface> $triggers
 	 */
 	public function __construct(
@@ -71,12 +73,13 @@ final class PreviewFlow {
 	 * @param DataValue       $definition Definition, possibly an unfinished draft.
 	 * @param SampleReference $sample     Sample.
 	 * @param bool            $reveal     Whether personal values from a real record may be shown.
-	 * @param bool            $withhold   Whether a payload with personal fields is withheld
-	 *                                    even from a synthetic sample (the agent tools).
+	 * @param bool            $withhold   For the agent tools: a payload with personal fields is
+	 *                                    withheld even from a synthetic sample, and the catalog
+	 *                                    is isolated, so no provider reads the site.
 	 * @return array<string, mixed>
 	 */
 	public function run( DataValue $definition, SampleReference $sample, bool $reveal, bool $withhold = false ): array {
-		$catalog = ( $this->catalog_for )( $sample );
+		$catalog = ( $this->catalog_for )( $sample, $withhold );
 		$result  = ( new FlowValidator( $catalog ) )->validate( $definition );
 		if ( ! $result->is_valid() ) {
 			return self::outcome( false, null, errors: array_map( static fn ( $error ): array => $error->to_array(), $result->errors() ) );

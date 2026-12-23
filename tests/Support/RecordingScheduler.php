@@ -31,6 +31,13 @@ final class RecordingScheduler implements SchedulerInterface {
 	public array $recurring = array();
 
 	/**
+	 * Jobs asked to run as soon as possible, by hook, with how many times they were asked.
+	 *
+	 * @var array<string, int>
+	 */
+	public array $soon = array();
+
+	/**
 	 * Constructor.
 	 *
 	 * @param bool $works Whether scheduling succeeds.
@@ -61,6 +68,19 @@ final class RecordingScheduler implements SchedulerInterface {
 	public function ensure_recurring( string $hook, int $interval ): bool {
 		if ( $this->works ) {
 			$this->recurring[ $hook ] = $interval;
+		}
+
+		return $this->works;
+	}
+
+	/**
+	 * Records a job asked to run soon.
+	 *
+	 * @param string $hook Hook.
+	 */
+	public function ensure_soon( string $hook ): bool {
+		if ( $this->works ) {
+			$this->soon[ $hook ] = ( $this->soon[ $hook ] ?? 0 ) + 1;
 		}
 
 		return $this->works;

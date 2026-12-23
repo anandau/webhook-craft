@@ -21,10 +21,10 @@ use WPVibes\WebhookCraft\Application\Execution\TestDelivery;
 use WPVibes\WebhookCraft\Application\Execution\Watchdog;
 use WPVibes\WebhookCraft\Application\Flow\CredentialReferences;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
+use WPVibes\WebhookCraft\Application\Maintenance\AgentPurgeJob;
 use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
 use WPVibes\WebhookCraft\Application\Maintenance\VaultResealJob;
 use WPVibes\WebhookCraft\Application\Preview\PreviewFlow;
-use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Application\Settings\SendControl;
 use WPVibes\WebhookCraft\Cli\Command;
 use WPVibes\WebhookCraft\Cli\Operations;
@@ -170,12 +170,17 @@ final class Plugin {
 							$health->record( 1 === preg_match( '/^webhook_craft_[a-z0-9_]+\z/', $message ) ? $message : 'webhook_craft_retention_failed' );
 						}
 
-						// Agent audit rows past the retention period, and past quota minutes.
-						try {
-							( new AgentRecords( $wpdb, $clock ) )->purge( DataSettings::retention_days(), RetentionJob::BATCH );
-						} catch ( \Throwable $e ) {
-							$health->record( 'webhook_craft_agent_purge_failed' );
-						}
+						self::agent_purge( $clock, $health );
+					}
+				}
+			);
+			add_action(
+				AgentPurgeJob::HOOK,
+				static function () use ( $clock, $health ): void {
+					global $wpdb;
+
+					if ( Migrator::CURRENT === ( new Migrator( $wpdb ) )->status() ) {
+						self::agent_purge( $clock, $health );
 					}
 				}
 			);
@@ -235,6 +240,23 @@ final class Plugin {
 			$clock,
 			$health
 		);
+	}
+
+	/**
+	 * One pass of agent audit and quota cleanup; it asks for a continuation while full batches
+	 * remain (ADR-0029).
+	 *
+	 * @param ClockInterface $clock  Clock.
+	 * @param DispatchHealth $health Health record.
+	 */
+	private static function agent_purge( ClockInterface $clock, DispatchHealth $health ): void {
+		global $wpdb;
+
+		try {
+			( new AgentPurgeJob( new AgentRecords( $wpdb, $clock ), new ActionSchedulerQueue(), $health ) )->run();
+		} catch ( Throwable ) {
+			$health->record( 'webhook_craft_agent_purge_failed' );
+		}
 	}
 
 	/**
@@ -305,7 +327,11 @@ final class Plugin {
 		// A held site schedules nothing; the watchdog schedules due deliveries once the gate opens.
 		$scheduler = SiteSendGate::from_wordpress()->allows() ? new ActionSchedulerQueue() : null;
 		// A synthetic sample gets a catalog whose post or order provider answers from the sample.
-		$catalog_for = static fn ( SampleReference $sample ): EngineCatalog => null === $sample->fixture_id ? $catalog : BuiltinCatalog::create( $set, TriggerSet::sample_values( $sample->fixture_id ) );
+		// An isolated catalog (the agent tools) reads nothing from the site, even for a provider
+		// the sample does not cover (ADR-0029).
+		$catalog_for = static fn ( SampleReference $sample, bool $isolated = false ): EngineCatalog => null === $sample->fixture_id && ! $isolated
+			? $catalog
+			: BuiltinCatalog::create( $set, null === $sample->fixture_id ? array() : TriggerSet::sample_values( $sample->fixture_id ), $isolated );
 
 		return new RestServices(
 			$flows,

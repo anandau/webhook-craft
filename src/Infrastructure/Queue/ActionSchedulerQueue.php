@@ -65,6 +65,38 @@ final class ActionSchedulerQueue implements SchedulerInterface {
 	}
 
 	/**
+	 * Makes sure one job is waiting to run as soon as possible. A job that is running does not
+	 * count, so a job can ask for its own continuation.
+	 *
+	 * @param string $hook Hook.
+	 */
+	public function ensure_soon( string $hook ): bool {
+		if ( ! self::ready() ) {
+			return false;
+		}
+
+		try {
+			$waiting = as_get_scheduled_actions(
+				array(
+					'hook'     => $hook,
+					'args'     => array(),
+					'group'    => self::GROUP,
+					'status'   => 'pending',
+					'per_page' => 1,
+				),
+				'ids'
+			);
+			if ( is_array( $waiting ) && array() !== $waiting ) {
+				return true;
+			}
+
+			return as_enqueue_async_action( $hook, array(), self::GROUP ) > 0;
+		} catch ( Throwable ) {
+			return false;
+		}
+	}
+
+	/**
 	 * Removes a recurring job.
 	 *
 	 * @param string $hook Hook.

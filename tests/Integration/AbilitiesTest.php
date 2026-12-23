@@ -14,6 +14,9 @@ use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
 use WPVibes\WebhookCraft\Admin\Capabilities;
+use WPVibes\WebhookCraft\Application\Maintenance\AgentPurgeJob;
+use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
+use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Settings\AgentSettings;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\AgentRecords;
@@ -21,6 +24,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
 use WPVibes\WebhookCraft\Integrations\Abilities\AbilitiesAdapter;
 use WPVibes\WebhookCraft\Integrations\Abilities\AbilityRunner;
 use WPVibes\WebhookCraft\Tests\Support\FixedClock;
+use WPVibes\WebhookCraft\Tests\Support\RecordingScheduler;
 
 /**
  * Checkpoint 6A (docs/PHASE_6_PLAN.md; ADR-0029) on WordPress with the Abilities API (6.9 and
@@ -428,7 +432,13 @@ final class AbilitiesTest extends IntegrationTestCase {
 			);
 		}
 
-		self::assertSame( 2, $records->purge( 30, 200 ) );
+		self::assertSame(
+			array(
+				'audit' => 1,
+				'quota' => 1,
+			),
+			$records->purge( 30, 200 )
+		);
 		self::assertSame( array( '2026-12-22 10:00:00' ), self::wpdb()->get_col( (string) self::wpdb()->prepare( 'SELECT created_at FROM %i', $table ) ) );
 		self::assertSame( array( '2026-12-22 10:15:00' ), self::wpdb()->get_col( (string) self::wpdb()->prepare( 'SELECT window_start FROM %i', self::wpdb()->prefix . Schema::AGENT_QUOTA ) ) );
 		self::assertSame(
@@ -438,6 +448,121 @@ final class AbilitiesTest extends IntegrationTestCase {
 			),
 			$records->last_day()
 		);
+	}
+
+	public function test_an_agent_preview_reads_nothing_from_the_site_and_answers_without_urls(): void {
+		$this->register( true );
+		// Live values a preview must never read: any read would put these markers in the answer.
+		$live_url  = static fn (): string => 'https://live-probe.test/';
+		$live_name = static fn (): string => 'Live Probe Name';
+		add_filter( 'home_url', $live_url );
+		add_filter( 'pre_option_blogname', $live_name );
+
+		$cases = array(
+			'site.name'      => '{"kind":"field","ref":"site.name"}',
+			'site.url'       => '{"kind":"field","ref":"site.url"}',
+			'post.permalink' => '{"kind":"field","ref":"post.permalink"}',
+			'mixed'          => '{"kind":"object","entries":[{"key":"author","value":{"kind":"field","ref":"post.author_id"}},{"key":"site","value":{"kind":"field","ref":"site.name"}},{"key":"title","value":{"kind":"field","ref":"post.title"}}]}',
+		);
+		try {
+			foreach ( $cases as $case => $node ) {
+				$input   = array(
+					'definition_json' => self::flow( $node ),
+					'sample'          => 'synthetic.post.basic',
+				);
+				$answers = array(
+					'direct' => self::tool( 'preview-payload', $input ),
+					'rest'   => self::rest( 'preview-payload', $input )->get_data(),
+				);
+				foreach ( $answers as $channel => $answer ) {
+					$label = $case . ' (' . $channel . ')';
+					self::assertIsArray( $answer, $label );
+					self::assertTrue( $answer['valid'], $label );
+					$json = (string) wp_json_encode( $answer );
+					self::assertStringNotContainsString( 'live-probe', $json, $label . ': the site address is not read.' );
+					self::assertStringNotContainsString( 'Live Probe Name', $json, $label . ': the site name is not read.' );
+					self::assertStringNotContainsString( '://', str_replace( '\\/', '/', $json ), $label . ': no URL anywhere in the answer.' );
+					self::assertStringNotContainsString( 'example.com', $json, $label . ': not even a synthetic host.' );
+
+					if ( 'site.name' === $case ) {
+						self::assertFalse( $answer['redacted'], $label );
+						self::assertSame( '{"value":"Example Site"}', $answer['payload_json'], $label . ': the synthetic site name.' );
+					} else {
+						self::assertTrue( $answer['redacted'], $label );
+						self::assertNull( $answer['payload_json'], $label );
+					}
+				}
+			}
+		} finally {
+			remove_filter( 'home_url', $live_url );
+			remove_filter( 'pre_option_blogname', $live_name );
+		}
+	}
+
+	public function test_the_admin_preview_still_reads_the_site(): void {
+		$name = static fn (): string => 'Live Probe Name';
+		add_filter( 'pre_option_blogname', $name );
+		try {
+			$services = Plugin::rest_services( self::vault() );
+			$preview  = $services->preview->run(
+				\WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder::for_configuration()->decode( self::flow( '{"kind":"field","ref":"site.name"}' ) ),
+				\WPVibes\WebhookCraft\Domain\Event\SampleReference::fixture( 'synthetic.post.basic' ),
+				false
+			);
+		} finally {
+			remove_filter( 'pre_option_blogname', $name );
+		}
+
+		self::assertSame( '{"value":"Live Probe Name"}', $preview['payload_json'], 'Only the agent tools are isolated.' );
+	}
+
+	public function test_expired_audit_rows_drain_in_bounded_passes_that_continue_while_full(): void {
+		$per_pass = AgentPurgeJob::BATCHES * RetentionJob::BATCH;
+		self::audit_rows( $per_pass * 2 + 150, '2026-10-01 00:00:00' );
+		self::audit_rows( 40, '2026-12-22 10:00:00' );
+		$scheduler = new RecordingScheduler();
+		$job       = new AgentPurgeJob( new AgentRecords( self::wpdb(), $this->clock ), $scheduler, new DispatchHealth() );
+
+		self::assertSame(
+			array(
+				'deleted'   => $per_pass,
+				'continued' => true,
+			),
+			$job->run(),
+			'A pass stops after its batches and asks for a continuation.'
+		);
+		self::assertSame( array( AgentPurgeJob::HOOK => 1 ), $scheduler->soon );
+
+		// New calls keep arriving between passes.
+		self::audit_rows( 300, '2026-12-22 10:15:00' );
+		self::assertSame(
+			array(
+				'deleted'   => $per_pass,
+				'continued' => true,
+			),
+			$job->run()
+		);
+		self::assertSame(
+			array(
+				'deleted'   => 150,
+				'continued' => false,
+			),
+			$job->run(),
+			'The last expired rows go and no continuation is asked for.'
+		);
+		self::assertSame( array( AgentPurgeJob::HOOK => 2 ), $scheduler->soon );
+		self::assertSame( 340, self::rows( Schema::AGENT_AUDIT ), 'Every row inside the retention period is kept.' );
+		self::assertSame( '0', (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE created_at < %s', self::wpdb()->prefix . Schema::AGENT_AUDIT, '2026-11-22 10:15:20' ) ) );
+	}
+
+	public function test_a_purge_whose_continuation_cannot_be_scheduled_is_reported(): void {
+		self::audit_rows( AgentPurgeJob::BATCHES * RetentionJob::BATCH + 1, '2026-10-01 00:00:00' );
+		delete_option( DispatchHealth::OPTION );
+		$job = new AgentPurgeJob( new AgentRecords( self::wpdb(), $this->clock ), new RecordingScheduler( false ), new DispatchHealth() );
+
+		self::assertTrue( $job->run()['continued'] );
+		self::assertStringContainsString( 'webhook_craft_schedule_failed', (string) wp_json_encode( get_option( DispatchHealth::OPTION ) ) );
+		delete_option( DispatchHealth::OPTION );
 	}
 
 	/**
@@ -570,6 +695,24 @@ final class AbilitiesTest extends IntegrationTestCase {
 		}
 
 		return $counts;
+	}
+
+	/**
+	 * Audit rows at one time, written in bulk.
+	 *
+	 * @param int    $count How many.
+	 * @param string $time  UTC time, as stored.
+	 */
+	private static function audit_rows( int $count, string $time ): void {
+		while ( $count > 0 ) {
+			$chunk  = min( 200, $count );
+			$count -= $chunk;
+			$values = array();
+			for ( $i = 0; $i < $chunk; $i++ ) {
+				array_push( $values, 1, 'webhook-craft/list-triggers', 'ok', $time );
+			}
+			self::wpdb()->query( (string) self::wpdb()->prepare( 'INSERT INTO %i (user_id, ability, outcome, created_at) VALUES ' . implode( ', ', array_fill( 0, $chunk, '(%d, %s, %s, %s)' ) ), self::wpdb()->prefix . Schema::AGENT_AUDIT, ...$values ) );
+		}
 	}
 
 	/**
