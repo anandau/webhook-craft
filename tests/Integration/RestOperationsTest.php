@@ -210,19 +210,32 @@ final class RestOperationsTest extends IntegrationTestCase {
 	/**
 	 * Queues deliveries of a published revision, optionally bound to a credential.
 	 *
-	 * @param int      $count         Deliveries.
-	 * @param int|null $credential_id Credential ID.
+	 * @param int             $count         Deliveries.
+	 * @param int|null        $credential_id Credential ID.
+	 * @param FixedClock|null $clock         When they are queued; the fixed test date by
+	 *                                       default. A test that claims them with the real
+	 *                                       clock queues them now, or the seven-day expiry
+	 *                                       (D67) would cancel them at the claim.
 	 */
-	private static function queue( int $count, ?int $credential_id = null ): void {
+	private static function queue( int $count, ?int $credential_id = null, ?FixedClock $clock = null ): void {
+		$clock  ??= new FixedClock();
 		$vault    = self::$test_vault ?? self::vault();
-		$flows    = new FlowRepository( self::wpdb(), $vault, new FixedClock() );
+		$flows    = new FlowRepository( self::wpdb(), $vault, $clock );
 		$flow     = $flows->create( 'Queued ' . wp_generate_password( 6, false ), 1 );
 		$revision = $flows->publish( $flow->id, 'wp.post.published', 1, '{"definition":1}', 0, 1 );
-		$outbox   = new DeliveryRepository( self::wpdb(), $vault, new FixedClock() );
+		$outbox   = new DeliveryRepository( self::wpdb(), $vault, $clock );
 
 		for ( $i = 0; $i < $count; $i++ ) {
 			$outbox->enqueue( new DeliverySource( $revision, wp_generate_uuid4(), 'wp.post.published', 'post', 7, hash( 'sha256', wp_generate_uuid4() ) ), '{"request":1}', $credential_id, 'safe_only', 5 );
 		}
+	}
+
+	/**
+	 * A fixed clock at the real current time, for tests whose code under test reads the real
+	 * clock.
+	 */
+	private static function now(): FixedClock {
+		return new FixedClock( gmdate( 'Y-m-d\\TH:i:s\\Z' ) );
 	}
 
 	/**
@@ -684,7 +697,7 @@ final class RestOperationsTest extends IntegrationTestCase {
 	}
 
 	public function test_cli_reconcile_is_bounded_by_its_limit_and_never_resends(): void {
-		self::queue( 3 );
+		self::queue( 3, null, self::now() );
 		$table = self::wpdb()->prefix . Schema::DELIVERIES;
 		// Three sends claimed by a worker that then died: their leases ran out an hour ago.
 		$queue = new DeliveryQueue( self::wpdb(), new SystemClock() );
@@ -784,7 +797,7 @@ final class RestOperationsTest extends IntegrationTestCase {
 	}
 
 	public function test_cli_reconcile_reports_a_refused_schedule_with_its_partial_progress(): void {
-		self::queue( 2 );
+		self::queue( 2, null, self::now() );
 		$table = self::wpdb()->prefix . Schema::DELIVERIES;
 		$ids   = array_map( 'intval', self::wpdb()->get_col( (string) self::wpdb()->prepare( 'SELECT id FROM %i ORDER BY id', $table ) ) );
 		self::assertNotNull( ( new DeliveryQueue( self::wpdb(), new SystemClock() ) )->claim( $ids[0], 60 ) );
