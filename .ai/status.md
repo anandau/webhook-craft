@@ -11,12 +11,13 @@ _Last updated: 2026-12-24 by Claude (usability fixes, round 0)_
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- CI on the fixes PR, then handover and Codex review; the product owner merges. Then a walkthrough video (edge-tts Emma, D90) on the dummy site; then 6B continues.
+- Codex reviews PR #46 round 0; the product owner merges. The walkthrough video (edge-tts Emma, D90) is recorded on the dummy site; then 6B continues.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-24 PR #46 handed over (round 0): 29 of 31 findings fixed (UX-29 no change, UX-30 for the 6C docs); three browser-test updates for the new editor; CI 25/25 on `b685b73`.
 - 2026-12-24 Usability fixes PR #46 opened: D87 (separate PR now), D88 (access stays admin-only; role-editor docs), D89 (new `order.billing.phone_e164` field), D90 (video narration with edge-tts Emma).
 - 2026-12-23 Usability test on a local dummy site: 31 findings (report artifact); 6B draft PR #45 opened, ADR-0030 accepted (D85: A, D86: A).
 - 2026-12-23 Checkpoint 6A merged (PR #44, `a96f054`) after the round-2 Codex review approved `6e76546`; CI 25/25.
