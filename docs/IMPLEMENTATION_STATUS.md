@@ -31,13 +31,21 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 5C Operations and scale: WP-CLI, diagnostic export, bounded queries (D69, D75; PR #41, `4842834`)
   - [x] 5D Release readiness: zip, LICENSE, readme.txt, Plugin Check (D70, D76; PR #42, `d3d892b`)
 - [ ] Phase 6: Agent-ready core beta (plan: `docs/PHASE_6_PLAN.md`; D77–D82; PR #43, `f6f9899`)
-  - [ ] 6A Abilities adapter: discovery and synthetic preview tools, switches, quota and audit (ADR-0029 proposed, D83; in review)
-  - [ ] 6B Read, draft and log tools
+  - [x] 6A Abilities adapter: discovery and synthetic preview tools, switches, quota and audit (ADR-0029 accepted, D83: A; PR #44, `a96f054`)
+  - [ ] 6B Read, draft and log tools (ADR-0030 proposed, D85: A, D86; in review)
   - [ ] 6C MCP switch and MCP Adapter test job
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 6, checkpoint 6A: what exists (in review)
+## Phase 6, checkpoint 6B: what exists (in review)
+
+- Six more agent tools (ADR-0030), each group behind its own switch on the Agent access card, all off by default and independent:
+  - **Read flows** (`manage_flows`): `list-flows` and `get-flow`. The destination is never shown, only whether one is set and its method, body format, timeout and authentication type. Typed text is shown, except text holding a URL or an email address (`[withheld]`; D85: A).
+  - **Write drafts** (`manage_flows`): `create-draft-flow` (a disabled, unpublished flow) and `update-draft-flow` (lock version required). A candidate with a destination or a `[withheld]` value is refused; the existing destination is kept; the published revision and the enabled state never change.
+  - **Delivery logs** (`view_logs`): `get-delivery-logs` and `diagnose-delivery`: states, times, attempts, HTTP status and error codes, and findings by fixed rules. No request, response, URL, header, message, source record or data subject.
+- Each audit row records the flow or delivery the call concerns. Every answer gets a final URL and email check.
+
+## Phase 6, checkpoint 6A: what exists
 
 - Eight read-only agent tools through the WordPress Abilities API (ADR-0029, accepted, D83: A): list triggers, list providers, get a trigger's fields, list transformers, get a transformer, validate a flow, transform data, and preview a payload with a synthetic sample. They need WordPress 6.9 or later; on earlier versions nothing is hooked.
 - **Off by default.** The Agent access card on the Status screen has one switch (discovery). A tool whose switch is off is not registered. Tools are offered to PHP and REST (`show_in_rest`), never as public or MCP tools in 6A. Users need `webhook_craft_manage_flows`.
@@ -407,4 +415,4 @@ ADR-0001 to ADR-0009 were accepted on 2026-12-16 (see `docs/adr/README.md`). Kep
 
 ## Next phase
 
-Phases 2, 3 and 4 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) finished on 2026-12-21 with checkpoints 4A (converter catalog), 4B (WooCommerce adapter), 4C (checkout browser tests and pilot payload) and 4D (WordPress triggers). Phase 5 (hardening, `docs/PHASE_5_PLAN.md`) finished on 2026-12-22 with checkpoints 5A (retention, uninstall and settings), 5B (privacy and reveal), 5C (operations and scale) and 5D (release readiness). Phase 6 (agent-ready core beta, `docs/PHASE_6_PLAN.md`) is in progress: checkpoint 6A (Abilities adapter and discovery tools) is in review; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).
+Phases 2, 3 and 4 are complete. Phase 3 (React admin) finished on 2026-12-20 with checkpoints 3A (REST core), 3B1 (credentials, settings, health), 3B2 (deliveries, replay, test sends), 3C1 (editor frame), 3C2 (visual builders), 3D1 (operations UI) and 3D2 (browser tests). Phase 4 (WooCommerce pilot, `docs/PHASE_4_PLAN.md`) finished on 2026-12-21 with checkpoints 4A (converter catalog), 4B (WooCommerce adapter), 4C (checkout browser tests and pilot payload) and 4D (WordPress triggers). Phase 5 (hardening, `docs/PHASE_5_PLAN.md`) finished on 2026-12-22 with checkpoints 5A (retention, uninstall and settings), 5B (privacy and reveal), 5C (operations and scale) and 5D (release readiness). Phase 6 (agent-ready core beta, `docs/PHASE_6_PLAN.md`) is in progress: checkpoint 6A (Abilities adapter and discovery tools) is complete, and 6B (read, draft and log tools) is in review; see `docs/ROADMAP.md`. Before any live traffic, a controlled, authorized test must confirm cURL address pinning against a real endpoint (ADR-0018).

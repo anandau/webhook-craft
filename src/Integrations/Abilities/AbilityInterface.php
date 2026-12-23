@@ -61,7 +61,23 @@ interface AbilityInterface {
 	public function output_schema(): array;
 
 	/**
-	 * Runs the tool. It reads no site record, writes nothing and sends nothing.
+	 * What the tool does, for agents: `readonly`, `destructive` and `idempotent`.
+	 *
+	 * @return array{readonly: bool, destructive: bool, idempotent: bool}
+	 */
+	public function annotations(): array;
+
+	/**
+	 * The object the call concerns, for the audit row (D81): a flow or delivery ID from the
+	 * input, or from the result for a tool that creates one; null when there is none.
+	 *
+	 * @param array<string, mixed>          $input  Input.
+	 * @param array<string, mixed>|WP_Error $result Result, or null before the tool runs.
+	 */
+	public function target( array $input, array|WP_Error|null $result = null ): ?int;
+
+	/**
+	 * Runs the tool. It sends nothing, and writes only what its group allows (a draft).
 	 *
 	 * @param array<string, mixed> $input    Input, already valid for input_schema().
 	 * @param RestServices         $services Shared services.

@@ -28,7 +28,13 @@ import {
 	getSettings,
 	updateSettings,
 } from '../api/operations';
-import type { Health, Settings, SettingsChange } from '../api/operations';
+import type {
+	AgentGroup,
+	AgentSwitches,
+	Health,
+	Settings,
+	SettingsChange,
+} from '../api/operations';
 import {
 	databaseSchemaLabel,
 	masterKeyLabel,
@@ -594,23 +600,75 @@ function expiredLabel(
 }
 
 /**
- * Agent access (docs/PHASE_6_PLAN.md D79; ADR-0029): which groups of agent tools are switched
- * on. Every switch is off by default, and a tool whose switch is off does not exist for
- * agents. Saving changes a local setting only and never sends a request.
+ * What each agent switch turns on, in words.
+ */
+function agentSwitchText(): Record<
+	AgentGroup,
+	{ label: string; help: string }
+> {
+	return {
+		discovery: {
+			label: __(
+				'Discovery and synthetic preview tools',
+				'webhook-craft'
+			),
+			help: __(
+				'Off by default. When on, users who can manage flows can let an agent list triggers, fields and transformers, check a flow definition, run a transformer chain on a value they supply, and preview a flow with the plugin’s made-up samples. These tools read no orders, posts, users or comments, and save nothing.',
+				'webhook-craft'
+			),
+		},
+		read: {
+			label: __( 'Read flows', 'webhook-craft' ),
+			help: __(
+				'Off by default. When on, users who can manage flows can let an agent list flows and read how each is built. The destination (address, headers and credential) is never shown, nor any typed text that looks like a web address or an email address. Keep secrets in credentials, not in typed payload text.',
+				'webhook-craft'
+			),
+		},
+		drafts: {
+			label: __( 'Write drafts', 'webhook-craft' ),
+			help: __(
+				'Off by default. When on, users who can manage flows can let an agent create a new flow as a disabled draft, or change a flow’s draft. An agent cannot set a destination, publish, enable or send: a person reviews and publishes the draft. What a live flow sends does not change until then.',
+				'webhook-craft'
+			),
+		},
+		logs: {
+			label: __( 'Delivery logs', 'webhook-craft' ),
+			help: __(
+				'Off by default. When on, users who can view logs can let an agent list deliveries and explain why one failed, from its status, times, attempts, HTTP status codes and error codes. Requests, responses, addresses and headers are never shown.',
+				'webhook-craft'
+			),
+		},
+	};
+}
+
+/**
+ * Agent access (docs/PHASE_6_PLAN.md D79; ADR-0029, ADR-0030): which groups of agent tools are
+ * switched on. Every switch is off by default and independent, and a tool whose switch is off
+ * does not exist for agents. Saving changes a local setting only and never sends a request.
  *
  * @param props        Props.
  * @param props.client REST client.
  */
 export function AgentControls( { client }: { client: Client } ) {
 	const [ settings, setSettings ] = useState< Settings | null >( null );
-	const [ discovery, setDiscovery ] = useState( false );
+	const [ switches, setSwitches ] = useState< AgentSwitches >( {
+		discovery: false,
+		read: false,
+		drafts: false,
+		logs: false,
+	} );
 	const [ error, setError ] = useState< string | null >( null );
 	const [ notice, setNotice ] = useState< string | null >( null );
 	const [ busy, setBusy ] = useState( false );
 
 	const show = useCallback( ( result: Settings ) => {
 		setSettings( result );
-		setDiscovery( result.agentAccess.discovery );
+		setSwitches( {
+			discovery: result.agentAccess.discovery,
+			read: result.agentAccess.read,
+			drafts: result.agentAccess.drafts,
+			logs: result.agentAccess.logs,
+		} );
 	}, [] );
 
 	useEffect( () => {
@@ -624,8 +682,13 @@ export function AgentControls( { client }: { client: Client } ) {
 		};
 	}, [ client, show ] );
 
+	const groups = Object.keys( switches ) as AgentGroup[];
 	const changed =
-		settings !== null && discovery !== settings.agentAccess.discovery;
+		settings !== null &&
+		groups.some(
+			( group ) => switches[ group ] !== settings.agentAccess[ group ]
+		);
+	const text = agentSwitchText();
 
 	const save = async () => {
 		if ( settings === null ) {
@@ -637,7 +700,7 @@ export function AgentControls( { client }: { client: Client } ) {
 		try {
 			show(
 				await updateSettings( client, {
-					agentAccess: { discovery },
+					agentAccess: { ...switches },
 				} )
 			);
 			setNotice( __( 'Agent access saved.', 'webhook-craft' ) );
@@ -683,19 +746,21 @@ export function AgentControls( { client }: { client: Client } ) {
 								) }
 							</Notice>
 						) }
-						<CheckboxControl
-							__nextHasNoMarginBottom
-							label={ __(
-								'Discovery and synthetic preview tools',
-								'webhook-craft'
-							) }
-							help={ __(
-								'Off by default. When on, users who can manage flows can let an agent list triggers, fields and transformers, check a flow definition, run a transformer chain on a value they supply, and preview a flow with the plugin’s made-up samples. These tools read no orders, posts, users or comments, and save nothing.',
-								'webhook-craft'
-							) }
-							checked={ discovery }
-							onChange={ setDiscovery }
-						/>
+						{ groups.map( ( group ) => (
+							<CheckboxControl
+								key={ group }
+								__nextHasNoMarginBottom
+								label={ text[ group ].label }
+								help={ text[ group ].help }
+								checked={ switches[ group ] }
+								onChange={ ( on: boolean ) =>
+									setSwitches( ( current ) => ( {
+										...current,
+										[ group ]: on,
+									} ) )
+								}
+							/>
+						) ) }
 						<div className="webhook-craft-data-actions">
 							<FocusableButton
 								variant="primary"

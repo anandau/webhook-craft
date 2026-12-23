@@ -49,6 +49,9 @@ final class AbilitiesAbsentTest extends IntegrationTestCase {
 				'agent_access' => array(
 					'available' => false,
 					'discovery' => true,
+					'read'      => false,
+					'drafts'    => false,
+					'logs'      => false,
 				),
 			),
 			AgentSettings::state()

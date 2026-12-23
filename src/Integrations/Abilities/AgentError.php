@@ -32,6 +32,20 @@ final class AgentError {
 	}
 
 	/**
+	 * A failure of a shared service as the error the REST API gives for it: its stable code
+	 * and status, without the details.
+	 *
+	 * @param \Throwable $failure Failure.
+	 */
+	public static function from( \Throwable $failure ): WP_Error {
+		$error  = \WPVibes\WebhookCraft\Rest\RestResponse::from( $failure );
+		$data   = $error->get_error_data();
+		$status = is_array( $data ) && is_int( $data['status'] ?? null ) ? $data['status'] : 500;
+
+		return self::of( (string) $error->get_error_code(), $status );
+	}
+
+	/**
 	 * A stable code from a failure, or a generic one when its message is not a stable code.
 	 *
 	 * @param \Throwable $failure  Failure.

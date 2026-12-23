@@ -144,9 +144,16 @@ export interface Settings {
 	retentionDays: number;
 	/** Whether uninstalling deletes the plugin's data. */
 	deleteDataOnUninstall: boolean;
-	/** Agent tools (ADR-0029): whether WordPress offers them, and the switches. */
-	agentAccess: { available: boolean; discovery: boolean };
+	/** Agent tools (ADR-0029, ADR-0030): whether WordPress offers them, and the switches. */
+	agentAccess: { available: boolean } & AgentSwitches;
 }
+
+/** The agent tool groups, each with its own switch (D79). */
+export const AGENT_GROUPS = [ 'discovery', 'read', 'drafts', 'logs' ] as const;
+
+export type AgentGroup = ( typeof AGENT_GROUPS )[ number ];
+
+export type AgentSwitches = Record< AgentGroup, boolean >;
 
 /** The retention period's bounds and default, as the server checks them. */
 export const RETENTION_DAYS = { min: 1, max: 90, default: 30 } as const;
@@ -169,6 +176,9 @@ export function parseSettings( raw: unknown ): Settings {
 		agentAccess: {
 			available: bool( obj( data.agent_access ).available ),
 			discovery: bool( obj( data.agent_access ).discovery ),
+			read: bool( obj( data.agent_access ).read ),
+			drafts: bool( obj( data.agent_access ).drafts ),
+			logs: bool( obj( data.agent_access ).logs ),
 		},
 	};
 }
@@ -186,7 +196,7 @@ export interface SettingsChange {
 	retentionDays?: number;
 	deleteDataOnUninstall?: boolean;
 	/** Agent tool switches to change; the others are kept. */
-	agentAccess?: { discovery?: boolean };
+	agentAccess?: Partial< AgentSwitches >;
 }
 
 export async function updateSettings(

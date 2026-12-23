@@ -18,6 +18,12 @@ use WPVibes\WebhookCraft\Integrations\Abilities\Discovery\ListTriggers;
 use WPVibes\WebhookCraft\Integrations\Abilities\Discovery\PreviewPayload;
 use WPVibes\WebhookCraft\Integrations\Abilities\Discovery\TransformData;
 use WPVibes\WebhookCraft\Integrations\Abilities\Discovery\ValidateFlow;
+use WPVibes\WebhookCraft\Integrations\Abilities\Flows\CreateDraftFlow;
+use WPVibes\WebhookCraft\Integrations\Abilities\Flows\GetFlow;
+use WPVibes\WebhookCraft\Integrations\Abilities\Flows\ListFlows;
+use WPVibes\WebhookCraft\Integrations\Abilities\Flows\UpdateDraftFlow;
+use WPVibes\WebhookCraft\Integrations\Abilities\Logs\DiagnoseDelivery;
+use WPVibes\WebhookCraft\Integrations\Abilities\Logs\GetDeliveryLogs;
 
 /**
  * Registers the agent tools with the WordPress Abilities API (WordPress 6.9 and later;
@@ -28,7 +34,8 @@ use WPVibes\WebhookCraft\Integrations\Abilities\Discovery\ValidateFlow;
  * - A tool is registered only while its group's switch is on (D79). With every switch off,
  *   neither the `webhook-craft` category nor any tool exists.
  * - Each tool sets `meta.show_in_rest`, and never `meta.public`, which would also offer it to
- *   other channels. The annotations say it only reads, changes nothing and can be repeated.
+ *   other channels. Its annotations say whether it only reads (every tool but the draft
+ *   tools), whether it is destructive (none is) and whether it can be repeated.
  * - Permission and execution go through AbilityRunner, so REST, MCP and direct calls get the
  *   same checks, quota and audit.
  */
@@ -61,6 +68,12 @@ final class AbilitiesAdapter {
 			new ValidateFlow(),
 			new TransformData(),
 			new PreviewPayload(),
+			new ListFlows(),
+			new GetFlow(),
+			new CreateDraftFlow(),
+			new UpdateDraftFlow(),
+			new GetDeliveryLogs(),
+			new DiagnoseDelivery(),
 		);
 	}
 
@@ -93,7 +106,7 @@ final class AbilitiesAdapter {
 			self::CATEGORY,
 			array(
 				'label'       => __( 'Webhook Craft', 'webhook-craft' ),
-				'description' => __( 'Discover, check and preview Webhook Craft flows. These tools never send a webhook, publish or enable a flow, or read credentials.', 'webhook-craft' ),
+				'description' => __( 'Discover, check, preview, read and draft Webhook Craft flows, and read delivery logs. These tools never send a webhook, publish or enable a flow, change a destination, or read credentials.', 'webhook-craft' ),
 			)
 		);
 	}
@@ -123,14 +136,10 @@ final class AbilitiesAdapter {
 					'input_schema'        => $ability->input_schema(),
 					'output_schema'       => $ability->output_schema(),
 					'execute_callback'    => static fn ( mixed $input = null ): mixed => $runner->execute( $ability, $input ),
-					'permission_callback' => static fn (): bool => $runner->permission( $ability ),
+					'permission_callback' => static fn ( mixed $input = null ): bool => $runner->permission( $ability, $input ),
 					'meta'                => array(
 						'show_in_rest' => true,
-						'annotations'  => array(
-							'readonly'    => true,
-							'destructive' => false,
-							'idempotent'  => true,
-						),
+						'annotations'  => $ability->annotations(),
 					),
 				)
 			);
