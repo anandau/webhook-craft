@@ -37,6 +37,11 @@ final class DefinitionView {
 	public const DESTINATION = 'destination';
 
 	/**
+	 * The member a destination goes before.
+	 */
+	private const DELIVERY = 'delivery';
+
+	/**
 	 * The definition without its destination, with URL and email text withheld.
 	 *
 	 * @param DataValue $definition Definition (an object).
@@ -94,7 +99,9 @@ final class DefinitionView {
 	}
 
 	/**
-	 * A candidate with the destination of the current definition, if it has one.
+	 * A candidate with the destination of the current definition, if it has one. The
+	 * destination goes where the flow schema puts it, before `delivery` (or last without one),
+	 * so a draft saved by an agent keeps the order a person's editor writes.
 	 *
 	 * @param DataValue      $candidate Candidate definition, accepted by refusal().
 	 * @param DataValue|null $current   The current draft, or else the active definition.
@@ -105,8 +112,18 @@ final class DefinitionView {
 			return $candidate;
 		}
 
-		$entries   = $candidate->object_entries();
-		$entries[] = array( self::DESTINATION, $destination );
+		$entries = array();
+		$placed  = false;
+		foreach ( $candidate->object_entries() as $entry ) {
+			if ( ! $placed && self::DELIVERY === $entry[0] ) {
+				$entries[] = array( self::DESTINATION, $destination );
+				$placed    = true;
+			}
+			$entries[] = $entry;
+		}
+		if ( ! $placed ) {
+			$entries[] = array( self::DESTINATION, $destination );
+		}
 
 		return DataValue::object_from_entries( $entries );
 	}
