@@ -22,11 +22,12 @@ Webhook Craft sends an HTTP request to an address you choose when something happ
 * **Safe by default.** Secrets are encrypted with a master key you provide outside the database. Requests go only to public HTTPS addresses. Sending is held on staging copies, on clones and after a site move until an administrator confirms it.
 * **WooCommerce optional.** The plugin works without WooCommerce. With it, order triggers are added; HPOS and the block checkout are supported.
 * **Operations.** Pause and resume, replay, a status screen, a diagnostics download, retention of 1 to 90 days, the WordPress privacy exporter and eraser, and WP-CLI commands (`wp webhook-craft`).
+* **Agent tools (optional, WordPress 6.9+).** AI agents signed in as a user of your site can discover triggers and fields, check and preview flows with made-up data, read flows without their destinations, prepare drafts and explain failed deliveries, through the WordPress Abilities API and, if you choose, MCP clients through the MCP Adapter plugin. Every group is off by default, each call checks the user's permissions, is limited and logged, and no tool can send, publish, enable, replay or read a credential.
 
 = What is not included =
 
 * No request is ever sent until the site is a production site, outbound delivery is turned on in `wp-config.php` and a master key is configured.
-* No AI features. They are planned for a later release.
+* No AI model features: the plugin calls no AI service. The optional agent tools only answer agents you connect yourself. AI-assisted features are planned for a later release.
 * Response bodies are not stored. A response is judged by its status code and its `Retry-After` header.
 
 = External services =
@@ -62,6 +63,10 @@ It can happen: under the optional `at_least_once` policy a send that timed out i
 = What does *unknown* mean? =
 
 The plugin cannot tell whether the receiver got the request, for example after a timeout. Under the default policy it is not resent automatically: check with the receiver, then replay it from its delivery screen if needed.
+
+= Can an AI agent use Webhook Craft? =
+
+On WordPress 6.9 or later, yes, if you allow it. Under **Status > Agent access**, turn on only the groups of tools you need; everything is off by default. The agent signs in with an application password (which needs HTTPS) as a user with the plugin's capabilities. To offer the tools to MCP clients, install the MCP Adapter plugin and turn on **Also offer to MCP clients**; draft writing is never offered to MCP. Revoke the application password or turn a switch off to stop it.
 
 = What happens to my data when I delete the plugin? =
 

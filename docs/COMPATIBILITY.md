@@ -18,16 +18,17 @@ What each release is tested on. The source is the lockfiles and the CI matrix in
 
 | WordPress | PHP | WooCommerce | Order storage | CI jobs |
 |---|---|---|---|---|
-| 6.6.2 | 8.1 | none | — | Activation, integration (agent tools absent), browser tests, release zip |
-| 6.9 | 8.1 | none | — | Integration, with the agent tools |
+| 6.6.2 | 8.1 | none | — | Activation, integration (agent tools absent), integration with the MCP Adapter installed (WordPress refuses to activate it), browser tests, release zip |
+| 6.9 | 8.1 | none | — | Integration, with the agent tools; MCP Adapter 0.7.4 suite |
 | 6.6.2 | 8.1 | 9.0.0 | HPOS and posts | Activation, WooCommerce suite, checkout browser tests, release zip |
-| latest (7.2) | 8.3 | none | — | Integration with the agent tools, browser tests, release zip with Plugin Check |
+| latest (7.2) | 8.3 | none | — | Integration with the agent tools, MCP Adapter 0.7.4 suite, browser tests, release zip with Plugin Check |
 | latest (7.2) | 8.3 | latest (11.4.1) | HPOS and posts | Activation, WooCommerce suite, checkout browser tests, release zip |
 | — | 8.1 and 8.4 | — | — | Lint, static analysis and unit tests (no WordPress) |
 
 - **Checkout:** both the classic and the block checkout are tested with WooCommerce 9.0 and the latest WooCommerce.
 - **HPOS:** compatibility with WooCommerce's order tables and the cart and checkout blocks is declared, and covered by the WooCommerce suite in each storage mode.
 - **Agent tools:** they need the WordPress Abilities API, so WordPress 6.9 or later (ADR-0029). On earlier versions none is registered, the Agent access card says so, and everything else works as usual.
+- **MCP Adapter:** optional, never shipped or required. Tested with 0.7.4 on WordPress 6.9 and latest (ADR-0031). Without it, or on WordPress before 6.9, where it cannot run, the plugin works unchanged and the MCP switch offers nothing. See `docs/AGENT_ACCESS.md`.
 - **Action Scheduler:** the bundled copy (3.9.3) uses Action Scheduler's version negotiation. When WooCommerce or another plugin bundles a newer copy, the newest one loads. The WooCommerce jobs run with WooCommerce's copy.
 
 ## Runtime libraries in the zip

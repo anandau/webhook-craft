@@ -165,9 +165,17 @@ export interface Settings {
 /** The agent tool groups, each with its own switch (D79). */
 export const AGENT_GROUPS = [ 'discovery', 'read', 'drafts', 'logs' ] as const;
 
+/**
+ * Every agent switch: the tool groups, then `mcp`, which also offers the discovery, read and
+ * log tools that are on to MCP clients (D79; ADR-0031). It turns no group on.
+ */
+export const AGENT_SWITCHES = [ ...AGENT_GROUPS, 'mcp' ] as const;
+
 export type AgentGroup = ( typeof AGENT_GROUPS )[ number ];
 
-export type AgentSwitches = Record< AgentGroup, boolean >;
+export type AgentSwitch = ( typeof AGENT_SWITCHES )[ number ];
+
+export type AgentSwitches = Record< AgentSwitch, boolean >;
 
 /** The retention period's bounds and default, as the server checks them. */
 export const RETENTION_DAYS = { min: 1, max: 90, default: 30 } as const;
@@ -193,6 +201,7 @@ export function parseSettings( raw: unknown ): Settings {
 			read: bool( obj( data.agent_access ).read ),
 			drafts: bool( obj( data.agent_access ).drafts ),
 			logs: bool( obj( data.agent_access ).logs ),
+			mcp: bool( obj( data.agent_access ).mcp ),
 		},
 	};
 }

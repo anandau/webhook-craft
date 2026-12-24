@@ -47,13 +47,13 @@ trait AbilityHarness {
 	 * adapter as a new request would: the core registries are rebuilt, so core fires its
 	 * registration hooks again.
 	 *
-	 * @param string[]   $groups Groups switched on.
+	 * @param string[]   $groups Groups switched on, and `mcp` for the MCP switch.
 	 * @param FixedClock $clock  Clock of the quota and audit.
 	 * @param Vault      $vault  Vault of the tools' services.
 	 */
 	private function register_groups( array $groups, FixedClock $clock, Vault $vault ): void {
 		$changes = array();
-		foreach ( AgentSettings::GROUPS as $group ) {
+		foreach ( AgentSettings::SWITCHES as $group ) {
 			$changes[ $group ] = in_array( $group, $groups, true );
 		}
 		AgentSettings::save( $changes );

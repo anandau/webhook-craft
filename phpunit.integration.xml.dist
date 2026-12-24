@@ -17,6 +17,8 @@
 			<directory>tests/Integration</directory>
 			<!-- Runs only with WooCommerce active: phpunit.woocommerce.xml.dist (D55, D56). -->
 			<exclude>tests/Integration/WooCommerce</exclude>
+			<!-- Runs only with the MCP Adapter active: phpunit.mcp.xml.dist (D82, ADR-0031). -->
+			<exclude>tests/Integration/Mcp</exclude>
 		</testsuite>
 	</testsuites>
 	<source>

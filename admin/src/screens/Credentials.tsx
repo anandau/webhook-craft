@@ -489,6 +489,7 @@ function CredentialForm( {
 
 	return (
 		<Modal
+			className="webhook-craft-modal"
 			title={
 				credential === undefined
 					? __( 'Add credential', 'webhook-craft' )
@@ -619,6 +620,7 @@ function RevokeDialog( {
 } ) {
 	return (
 		<Modal
+			className="webhook-craft-modal"
 			title={ sprintf(
 				/* translators: %s: credential name. */
 				__( 'Revoke %s?', 'webhook-craft' ),

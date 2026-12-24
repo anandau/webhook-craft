@@ -525,6 +525,7 @@ function CreateFlow( {
 
 	return (
 		<Modal
+			className="webhook-craft-modal"
 			title={ __( 'Add flow', 'webhook-craft' ) }
 			onRequestClose={ onClose }
 		>

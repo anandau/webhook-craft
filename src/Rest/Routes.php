@@ -406,7 +406,7 @@ final class Routes {
 						'delete_data_on_uninstall' => array( 'type' => 'boolean' ),
 						'agent_access'             => array(
 							'type'                 => 'object',
-							'properties'           => array_fill_keys( AgentSettings::GROUPS, array( 'type' => 'boolean' ) ),
+							'properties'           => array_fill_keys( AgentSettings::SWITCHES, array( 'type' => 'boolean' ) ),
 							'additionalProperties' => false,
 						),
 						'waiting'                  => array(

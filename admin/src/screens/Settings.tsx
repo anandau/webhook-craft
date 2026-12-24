@@ -29,7 +29,7 @@ import {
 	updateSettings,
 } from '../api/operations';
 import type {
-	AgentGroup,
+	AgentSwitch,
 	AgentSwitches,
 	Health,
 	Settings,
@@ -328,7 +328,11 @@ function ReleaseDialog( {
 	const ask = settings.waiting === null || settings.waiting > 0;
 
 	return (
-		<Modal title={ releaseTitle( release ) } onRequestClose={ onClose }>
+		<Modal
+			className="webhook-craft-modal"
+			title={ releaseTitle( release ) }
+			onRequestClose={ onClose }
+		>
 			{ release === 'origin' && (
 				<Notice status="warning" isDismissible={ false }>
 					{ sprintf(
@@ -604,7 +608,7 @@ function expiredLabel(
  * What each agent switch turns on, in words.
  */
 function agentSwitchText(): Record<
-	AgentGroup,
+	AgentSwitch,
 	{ label: string; help: string }
 > {
 	return {
@@ -639,6 +643,13 @@ function agentSwitchText(): Record<
 				'webhook-craft'
 			),
 		},
+		mcp: {
+			label: __( 'Also offer to MCP clients', 'webhook-craft' ),
+			help: __(
+				'Off by default. When on, the discovery, read flows and delivery log tools that are switched on above are also offered to MCP clients, such as desktop AI apps, through the MCP Adapter plugin. Write drafts is never offered to MCP. This switch turns no tool on by itself, and every call has the same checks, limit and activity log.',
+				'webhook-craft'
+			),
+		},
 	};
 }
 
@@ -657,6 +668,7 @@ export function AgentControls( { client }: { client: Client } ) {
 		read: false,
 		drafts: false,
 		logs: false,
+		mcp: false,
 	} );
 	const [ error, setError ] = useState< string | null >( null );
 	const [ notice, setNotice ] = useState< string | null >( null );
@@ -669,6 +681,7 @@ export function AgentControls( { client }: { client: Client } ) {
 			read: result.agentAccess.read,
 			drafts: result.agentAccess.drafts,
 			logs: result.agentAccess.logs,
+			mcp: result.agentAccess.mcp,
 		} );
 	}, [] );
 
@@ -683,7 +696,7 @@ export function AgentControls( { client }: { client: Client } ) {
 		};
 	}, [ client, show ] );
 
-	const groups = Object.keys( switches ) as AgentGroup[];
+	const groups = Object.keys( switches ) as AgentSwitch[];
 	const changed =
 		settings !== null &&
 		groups.some(

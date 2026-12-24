@@ -67,6 +67,26 @@
 	flex-wrap: wrap;
 }
 
+/*
+ * Flow builder rows: one vertical rhythm. Stacked controls, rows of controls and the button
+ * after a row are 16px apart, so a control's help text never runs into the next label.
+ */
+#webhook-craft-admin-root .webhook-craft-tab .components-base-control + .components-base-control,
+#webhook-craft-admin-root .webhook-craft-tab .webhook-craft-row + .components-base-control,
+#webhook-craft-admin-root .webhook-craft-tab .webhook-craft-row + .webhook-craft-row,
+#webhook-craft-admin-root .webhook-craft-tab .webhook-craft-row + .components-button {
+	margin-top: 16px;
+}
+
+/* A row after a control: the row's own controls already hold the 16px. */
+#webhook-craft-admin-root .webhook-craft-tab .components-base-control + .webhook-craft-row {
+	margin-top: 0;
+}
+
+#webhook-craft-admin-root .webhook-craft-tab p.description + .components-button {
+	margin-top: 12px;
+}
+
 #webhook-craft-admin-root .webhook-craft-preview {
 	flex: 0 0 400px;
 	max-width: 40%;
@@ -179,6 +199,29 @@
 	margin-top: 8px;
 }
 
+/* Inside a builder box: 12px between its rows, and the field search stays with its list. */
+#webhook-craft-admin-root .webhook-craft-node > * + *,
+#webhook-craft-admin-root .webhook-craft-entry-head + .webhook-craft-node {
+	margin-top: 12px;
+}
+
+#webhook-craft-admin-root .webhook-craft-node > legend + * {
+	margin-top: 0;
+}
+
+/* A condition rule's Up, Down and Remove sit apart from the rule's box. */
+#webhook-craft-admin-root .webhook-craft-group-child > .webhook-craft-row-controls {
+	margin-bottom: 8px;
+}
+
+#webhook-craft-admin-root .webhook-craft-group-child + .webhook-craft-group-child {
+	margin-top: 16px;
+}
+
+#webhook-craft-admin-root .webhook-craft-field-picker > .components-base-control + .components-base-control {
+	margin-top: 8px;
+}
+
 #webhook-craft-admin-root .webhook-craft-entries,
 #webhook-craft-admin-root .webhook-craft-nested,
 #webhook-craft-admin-root .webhook-craft-group-child {
@@ -197,8 +240,12 @@
 	margin: 8px 0 0 20px;
 }
 
+#webhook-craft-admin-root .webhook-craft-transform-list {
+	margin-bottom: 12px;
+}
+
 #webhook-craft-admin-root .webhook-craft-transform-list > li {
-	margin-bottom: 8px;
+	margin-bottom: 12px;
 }
 
 #webhook-craft-admin-root .webhook-craft-group-actions,
@@ -304,9 +351,17 @@
 	margin-bottom: 12px;
 }
 
-.webhook-craft-form > .components-base-control,
-.webhook-craft-form > .components-notice {
+.webhook-craft-form > .components-base-control {
 	margin-bottom: 12px;
+}
+
+/*
+ * Every notice keeps a gap from what follows it, such as a facts table, a button or another
+ * notice, on every screen and in every dialog.
+ */
+#webhook-craft-admin-root .components-notice,
+.webhook-craft-modal .components-notice {
+	margin: 0 0 16px;
 }
 
 @media (max-width: 600px) {

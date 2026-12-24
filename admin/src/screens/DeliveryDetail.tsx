@@ -646,6 +646,7 @@ function RevealDialog( {
 } ) {
 	return (
 		<Modal
+			className="webhook-craft-modal"
 			title={ __( 'Reveal this request?', 'webhook-craft' ) }
 			onRequestClose={ onClose }
 		>
@@ -772,6 +773,7 @@ function CancelDialog( {
 } ) {
 	return (
 		<Modal
+			className="webhook-craft-modal"
 			title={ __( 'Cancel this delivery?', 'webhook-craft' ) }
 			onRequestClose={ onClose }
 		>
@@ -820,6 +822,7 @@ function ReplayDialog( {
 
 	return (
 		<Modal
+			className="webhook-craft-modal"
 			title={ __( 'Replay this delivery?', 'webhook-craft' ) }
 			onRequestClose={ onClose }
 		>

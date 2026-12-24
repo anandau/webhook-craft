@@ -106,7 +106,7 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 				$meta = wp_get_ability( $name )?->get_meta() ?? array();
 				self::assertTrue( $meta['show_in_rest'] ?? null, $name );
 				self::assertNotTrue( $meta['public'] ?? null, $name . ': never public.' );
-				self::assertArrayNotHasKey( 'mcp', $meta, $name . ': not offered to MCP.' );
+				self::assertSame( array( 'public' => false ), $meta['mcp'] ?? null, $name . ': not offered to MCP while its switch is off.' );
 				self::assertSame( AgentSettings::DRAFTS !== $group, $meta['annotations']['readonly'] ?? null, $name );
 				self::assertFalse( $meta['annotations']['destructive'] ?? null, $name );
 				self::assertSame( AgentSettings::DRAFTS !== $group, $meta['annotations']['idempotent'] ?? null, $name );
