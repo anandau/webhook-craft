@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+	MCP Adapter suite (docs/PHASE_6_PLAN.md D82; ADR-0031). Runs inside the cli container of the disposable
+	site of .wp-env.mcp.json, which installs the MCP Adapter 0.7.4 for the tests only: the CI MCP job, or
+	`vendor/bin/phpunit -c phpunit.mcp.xml.dist` there. Never point it at a site whose data matters: it
+	truncates the plugin's tables.
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+	bootstrap="tests/Integration/Mcp/bootstrap.php"
+	colors="true"
+	failOnRisky="true"
+	failOnWarning="true"
+	beStrictAboutOutputDuringTests="true"
+	cacheDirectory=".phpunit.cache">
+	<testsuites>
+		<testsuite name="mcp">
+			<directory>tests/Integration/Mcp</directory>
+		</testsuite>
+	</testsuites>
+	<source>
+		<include>
+			<directory>src</directory>
+		</include>
+	</source>
+</phpunit>

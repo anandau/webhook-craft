@@ -1,21 +1,24 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-24 by Claude (checkpoint 6B, round 1)_
+_Last updated: 2026-12-24 by Claude (checkpoint 6C, round 1)_
 
 ## Now
-- **Milestone:** Phase 6 (issue #7, agent-ready core beta); 6A merged 2026-12-23 (PR #44, `a96f054`); usability fixes merged 2026-12-24 (PR #46, `ca0ed0e`).
-- **Active task:** Checkpoint 6B (agent read, draft and log tools), branch `feature/phase-6b-agent-tools`, draft PR #45, round 1. ADR-0030 accepted (D86: A); D85: A (typed text shown, URL and email text withheld). `main` merged in after PR #46 (D87).
-- **CI:** GitHub Actions on the exact head is required (the repository is public); 25 checks, including the WordPress 6.9 integration job.
-- **Follow-ups:** Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`. 6C agent docs: application passwords need HTTPS (UX-30).
+- **Milestone:** Phase 6 (issue #7, agent-ready core beta); 6A merged 2026-12-23 (PR #44, `a96f054`); usability fixes merged 2026-12-24 (PR #46, `ca0ed0e`); 6B merged 2026-12-24 (PR #45, `ffc374e`).
+- **Active task:** Checkpoint 6C (MCP opt-in, hostile-input tests, agent access guide, core beta review), branch `feature/phase-6c-mcp-beta-review`, draft PR #47, round 1. ADR-0031 accepted (D91: A); D92: A (tests for beta gaps 1–8 added; 9–11 accepted for the beta).
+- **CI:** GitHub Actions on the exact head is required (the repository is public); 28 checks from 6C on, with the three `MCP Adapter on WP …` jobs.
+- **Follow-ups:** Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`.
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews PR #45 round 1; the product owner merges. Checkpoint 6C (MCP switch and MCP Adapter job) starts after 6B merges.
+- Codex reviews PR #47 round 1; the product owner merges. The core beta (Phases 0–6) is complete when 6C merges.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-24 PR #47 round 1: D91: A, D92: A; agent guide states what read tools return (F1); tests for beta gaps 1–8; the registry refuses an entry that froze it while registering.
+- 2026-12-24 6C handed over (round 0, PR #47): MCP switch, MCP Adapter job, hostile-input tests, `docs/AGENT_ACCESS.md`, core beta review recorded in `docs/IMPLEMENTATION_STATUS.md`; notice and flow-builder spacing fixed.
+- 2026-12-24 Checkpoint 6B merged (PR #45, `ffc374e`) after the round-1 Codex review approved `9ab3b82`.
 - 2026-12-24 PR #45 round 1: URL and email segments withheld in agent issue locations (F1); withheld object keys never collide with kept placeholder-like keys (F2); CI 25/25 on `8393010`.
 - 2026-12-24 6B handed over (round 0, PR #45) after `main` was merged in; CI 25/25 on `86bc44f`.
 - 2026-12-24 Usability fixes merged (PR #46, `ca0ed0e`) after the round-2 Codex review approved `f9bcc3a`; CI 25/25; `main` merged into 6B.

@@ -160,6 +160,20 @@ final class OrderTriggersTest extends WooCommerceTestCase {
 		}
 	}
 
+	public function test_a_failed_payment_is_a_status_change_only_and_a_retry_is_another(): void {
+		$order = self::pilot_order( 'pending' );
+		$this->recording();
+
+		$order->update_status( 'failed' );
+		$order->update_status( 'pending' );
+		$order->update_status( 'failed' );
+
+		self::assertSame( array( 'pending>failed', 'failed>pending', 'pending>failed' ), self::transitions( $this->events( OrderStatusChanged::ID ) ), 'Each move to and from failed, also repeated.' );
+		self::assertSame( array(), $this->events( OrderPaid::ID ), 'A failed payment is not a payment.' );
+		self::assertSame( array(), $this->events( OrderCancelled::ID ), 'Failed is not cancelled.' );
+		self::assertSame( array(), $this->events( OrderCompleted::ID ) );
+	}
+
 	public function test_from_and_to_selectors(): void {
 		$trigger = new OrderStatusChanged( new FixedClock() );
 		$order   = self::pilot_order( 'pending' );

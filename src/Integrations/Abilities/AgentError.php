@@ -13,7 +13,8 @@ use WP_Error;
 
 /**
  * A refusal or failure an agent tool returns: a stable code, a generic translated message
- * that holds no input, and an HTTP status for the REST channel.
+ * that holds no input, and an HTTP status for the REST channel. The message names the code,
+ * because an MCP client receives only the message (ADR-0031).
  */
 final class AgentError {
 
@@ -26,7 +27,8 @@ final class AgentError {
 	public static function of( string $code, int $status ): WP_Error {
 		return new WP_Error(
 			$code,
-			__( 'The Webhook Craft agent tool could not complete the request. The error code says why.', 'webhook-craft' ),
+			/* translators: %s: error code, such as webhook_craft_agent_rate_limited. */
+			sprintf( __( 'The Webhook Craft agent tool could not complete the request (%s).', 'webhook-craft' ), $code ),
 			array( 'status' => $status )
 		);
 	}

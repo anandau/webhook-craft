@@ -32,6 +32,7 @@ Required checks (exact names, all from the `github-actions` app, `.github/workfl
 - `Integration on WP 6.6 / PHP 8.1` and `Integration on WP latest / PHP 8.3` (added in checkpoint 2A by decision D14; required once they first pass on `main`)
 - `Integration on WP 6.9 / PHP 8.1` (added in checkpoint 6A by decision D82: the agent tools' floor; required once it first passes on `main`)
 - `Release zip on WP …` (four entries, added in checkpoint 5D by decision D70): the zip from `tools/build-zip.sh`, installed on a clean WordPress, with the release smoke test and, on the latest, Plugin Check
+- `MCP Adapter on WP …` (three entries, added in checkpoint 6C by decision D82, ADR-0031): the MCP suite with the adapter 0.7.4 on WordPress 6.9 and latest, and the integration suite with the adapter installed on 6.6; required once they first pass on `main`
 
 Default branch is `main`, and the merge method is squash. `main` currently has no branch protection, so the review checklist in the PR template is the enforcement.
 

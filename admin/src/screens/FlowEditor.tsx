@@ -717,6 +717,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 				</div>
 				{ guard.pending !== null && (
 					<Modal
+						className="webhook-craft-modal"
 						title={ __(
 							'Leave with unsaved changes?',
 							'webhook-craft'

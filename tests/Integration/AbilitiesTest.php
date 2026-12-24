@@ -113,7 +113,7 @@ final class AbilitiesTest extends IntegrationTestCase {
 			self::assertSame( AbilitiesAdapter::CATEGORY, $ability->get_category(), $name );
 			$meta = $ability->get_meta();
 			self::assertTrue( $meta['show_in_rest'] ?? null, $name );
-			self::assertArrayNotHasKey( 'mcp', $meta, $name . ': not offered to MCP in 6A.' );
+			self::assertSame( array( 'public' => false ), $meta['mcp'] ?? null, $name . ': not offered to MCP while its switch is off.' );
 			self::assertNotTrue( $meta['public'] ?? null, $name . ': never public.' );
 			self::assertTrue( $meta['annotations']['readonly'] ?? null, $name );
 			self::assertFalse( $meta['annotations']['destructive'] ?? null, $name );

@@ -34,7 +34,11 @@ use WPVibes\WebhookCraft\Integrations\Abilities\Logs\GetDeliveryLogs;
  * - A tool is registered only while its group's switch is on (D79). With every switch off,
  *   neither the `webhook-craft` category nor any tool exists.
  * - Each tool sets `meta.show_in_rest`, and never `meta.public`, which would also offer it to
- *   other channels. Its annotations say whether it only reads (every tool but the draft
+ *   other channels.
+ * - Each tool states `meta.mcp.public` explicitly (ADR-0031), which the MCP Adapter reads before
+ *   `meta.public`: true only while the MCP switch and the tool's group are on and the group is
+ *   discovery, read or logs; false otherwise, so draft tools are never offered to MCP.
+ * - Its annotations say whether it only reads (every tool but the draft
  *   tools), whether it is destructive (none is) and whether it can be repeated.
  * - Permission and execution go through AbilityRunner, so REST, MCP and direct calls get the
  *   same checks, quota and audit.
@@ -140,6 +144,7 @@ final class AbilitiesAdapter {
 					'meta'                => array(
 						'show_in_rest' => true,
 						'annotations'  => $ability->annotations(),
+						'mcp'          => array( 'public' => AgentSettings::offered_to_mcp( $ability->group() ) ),
 					),
 				)
 			);

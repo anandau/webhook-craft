@@ -636,6 +636,7 @@ describe( 'agent access', () => {
 				read: false,
 				drafts: false,
 				logs: false,
+				mcp: false,
 			},
 		} );
 		expect( container.textContent ).toContain( 'Agent access saved.' );
@@ -661,6 +662,7 @@ describe( 'agent access', () => {
 			'Read flows',
 			'Write drafts',
 			'Delivery logs',
+			'Also offer to MCP clients',
 		];
 		for ( const label of labels ) {
 			const toggle = field( container, label ) as HTMLInputElement | null;
@@ -682,6 +684,7 @@ describe( 'agent access', () => {
 				read: false,
 				drafts: true,
 				logs: false,
+				mcp: false,
 			},
 		} );
 		expect(
@@ -692,6 +695,56 @@ describe( 'agent access', () => {
 			( field( container, 'Read flows' ) as HTMLInputElement | null )
 				?.checked
 		).toBe( false );
+		unmount();
+	} );
+
+	it( 'saves the MCP switch on its own and says drafts are never offered', async () => {
+		const client = fakeClient( {
+			'GET settings': settings( {
+				agent_access: { available: true, discovery: true },
+			} ),
+			'PATCH settings': settings( {
+				agent_access: { available: true, discovery: true, mcp: true },
+			} ),
+		} );
+		const { container, unmount } = await render(
+			<AgentControls client={ client } />
+		);
+		await flush();
+
+		const mcp = field(
+			container,
+			'Also offer to MCP clients'
+		) as HTMLInputElement | null;
+		expect( mcp?.checked ).toBe( false );
+		expect( container.textContent ).toContain(
+			'Write drafts is never offered to MCP.'
+		);
+
+		await click( mcp );
+		await click( button( container, 'Save agent access' ) );
+
+		const patches = client.sent.filter(
+			( sent ) => sent.method === 'PATCH'
+		);
+		expect( patches ).toHaveLength( 1 );
+		expect( patches[ 0 ]?.body ).toEqual( {
+			agent_access: {
+				discovery: true,
+				read: false,
+				drafts: false,
+				logs: false,
+				mcp: true,
+			},
+		} );
+		expect(
+			(
+				field(
+					container,
+					'Also offer to MCP clients'
+				) as HTMLInputElement | null
+			 )?.checked
+		).toBe( true );
 		unmount();
 	} );
 

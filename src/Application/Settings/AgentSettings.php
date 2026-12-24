@@ -18,8 +18,10 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\PersistenceException;
  *
  * - The setting is one option holding `'1'` for each group switched on. Anything else stored,
  *   including a damaged option, reads as off.
- * - Only the groups that have tools can be switched: `discovery` (6A), and `read`, `drafts` and
- *   `logs` (6B). The MCP switch arrives with its job in 6C, so no switch does nothing.
+ * - The tool groups are `discovery` (6A), and `read`, `drafts` and `logs` (6B).
+ * - The fifth switch, `mcp` (6C, ADR-0031), offers the tools of the discovery, read and log
+ *   groups that are on to MCP clients as well. It turns no group on, and draft writing is never
+ *   offered to MCP.
  * - The switches are independent: turning one on turns on nothing else.
  *
  * Saving sends nothing and changes no flow or delivery.
@@ -49,23 +51,48 @@ final class AgentSettings {
 	public const LOGS = 'logs';
 
 	/**
-	 * Groups that can be switched on now.
+	 * Also offering the tools of the groups that are on to MCP clients (D79; ADR-0031).
+	 */
+	public const MCP = 'mcp';
+
+	/**
+	 * The tool groups.
 	 */
 	public const GROUPS = array( self::DISCOVERY, self::READ, self::DRAFTS, self::LOGS );
 
 	/**
-	 * Whether a group is switched on.
+	 * The groups whose tools the MCP switch can offer to MCP clients. Never `drafts` (D79).
+	 */
+	public const MCP_GROUPS = array( self::DISCOVERY, self::READ, self::LOGS );
+
+	/**
+	 * Every switch: the tool groups and the MCP switch.
+	 */
+	public const SWITCHES = array( self::DISCOVERY, self::READ, self::DRAFTS, self::LOGS, self::MCP );
+
+	/**
+	 * Whether a switch is on.
 	 *
-	 * @param string $group Group.
+	 * @param string $group Group, or the MCP switch.
 	 */
 	public static function enabled( string $group ): bool {
 		$stored = get_option( self::OPTION, array() );
 
-		return in_array( $group, self::GROUPS, true ) && is_array( $stored ) && '1' === ( $stored[ $group ] ?? null );
+		return in_array( $group, self::SWITCHES, true ) && is_array( $stored ) && '1' === ( $stored[ $group ] ?? null );
 	}
 
 	/**
-	 * Whether any group is switched on.
+	 * Whether a group's tools are offered to MCP clients: the MCP switch and the group are on, and
+	 * the group is one MCP may have.
+	 *
+	 * @param string $group Group.
+	 */
+	public static function offered_to_mcp( string $group ): bool {
+		return in_array( $group, self::MCP_GROUPS, true ) && self::enabled( self::MCP ) && self::enabled( $group );
+	}
+
+	/**
+	 * Whether any tool group is switched on. The MCP switch alone turns no tool on.
 	 */
 	public static function any_enabled(): bool {
 		foreach ( self::GROUPS as $group ) {
@@ -85,7 +112,7 @@ final class AgentSettings {
 	 */
 	public static function check( array $changes ): void {
 		foreach ( array_keys( $changes ) as $group ) {
-			if ( ! in_array( $group, self::GROUPS, true ) ) {
+			if ( ! in_array( $group, self::SWITCHES, true ) ) {
 				throw new PersistenceException( 'webhook_craft_agent_group_unknown' );
 			}
 		}
@@ -101,7 +128,7 @@ final class AgentSettings {
 		self::check( $changes );
 
 		$next = array();
-		foreach ( self::GROUPS as $group ) {
+		foreach ( self::SWITCHES as $group ) {
 			$on = $changes[ $group ] ?? self::enabled( $group );
 			if ( $on ) {
 				$next[ $group ] = '1';
@@ -113,7 +140,7 @@ final class AgentSettings {
 		}
 
 		update_option( self::OPTION, $next, false );
-		foreach ( self::GROUPS as $group ) {
+		foreach ( self::SWITCHES as $group ) {
 			if ( isset( $next[ $group ] ) !== self::enabled( $group ) ) {
 				throw new PersistenceException( 'webhook_craft_setting_not_saved' );
 			}
@@ -127,7 +154,7 @@ final class AgentSettings {
 	 */
 	public static function state(): array {
 		$state = array( 'available' => self::api_available() );
-		foreach ( self::GROUPS as $group ) {
+		foreach ( self::SWITCHES as $group ) {
 			$state[ $group ] = self::enabled( $group );
 		}
 
@@ -148,7 +175,7 @@ final class AgentSettings {
 	 */
 	private static function stored(): array {
 		$stored = array();
-		foreach ( self::GROUPS as $group ) {
+		foreach ( self::SWITCHES as $group ) {
 			if ( self::enabled( $group ) ) {
 				$stored[ $group ] = '1';
 			}

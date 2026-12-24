@@ -32,18 +32,28 @@ use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
 final class Lifecycle {
 
 	/**
-	 * Activation handler.
+	 * Stops a network activation on a multisite network, before anything is written.
 	 *
 	 * @param bool $network_wide Whether WordPress is network-activating the plugin.
+	 * @param bool $multisite    Whether the site is part of a multisite network.
 	 */
-	public static function activate( bool $network_wide ): void {
-		if ( $network_wide && is_multisite() ) {
+	public static function refuse_network_activation( bool $network_wide, bool $multisite ): void {
+		if ( $network_wide && $multisite ) {
 			wp_die(
 				esc_html__( 'Webhook Craft does not support network activation yet. Activate it on individual sites instead.', 'webhook-craft' ),
 				esc_html__( 'Plugin activation failed', 'webhook-craft' ),
 				array( 'back_link' => true )
 			);
 		}
+	}
+
+	/**
+	 * Activation handler.
+	 *
+	 * @param bool $network_wide Whether WordPress is network-activating the plugin.
+	 */
+	public static function activate( bool $network_wide ): void {
+		self::refuse_network_activation( $network_wide, is_multisite() );
 
 		Capabilities::grant_defaults();
 

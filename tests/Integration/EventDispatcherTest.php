@@ -12,13 +12,17 @@ namespace WPVibes\WebhookCraft\Tests\Integration;
 use stdClass;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\EventDispatcher;
+use WPVibes\WebhookCraft\Application\Execution\TestDelivery;
 use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
 use WPVibes\WebhookCraft\Application\Flow\FlowPublishException;
 use WPVibes\WebhookCraft\Application\Privacy\SubjectResolverInterface;
 use WPVibes\WebhookCraft\Bootstrap\BuiltinCatalog;
 use WPVibes\WebhookCraft\Bootstrap\TriggerSet;
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
+use WPVibes\WebhookCraft\Domain\Event\EntityReference;
 use WPVibes\WebhookCraft\Domain\Event\EventEnvelope;
+use WPVibes\WebhookCraft\Domain\Event\SampleReference;
+use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
 use WPVibes\WebhookCraft\Engine\Payload\FlowCompiler;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
@@ -302,6 +306,40 @@ final class EventDispatcherTest extends IntegrationTestCase {
 		self::assertNotNull( $post );
 		$expected = '{"event":"post_published","id":' . $post_id . ',"title":"New article","url":' . wp_json_encode( get_permalink( $post ), JSON_UNESCAPED_SLASHES ) . ',"published_at":"' . str_replace( ' ', 'T', $post->post_date_gmt ) . 'Z"}';
 		self::assertSame( $expected, sodium_base642bin( (string) $request['body_base64'], SODIUM_BASE64_VARIANT_ORIGINAL ) );
+	}
+
+	public function test_a_test_send_of_a_record_never_blocks_or_takes_the_place_of_its_live_delivery(): void {
+		list( $post_id, $event ) = $this->published();
+		$flow_id                 = $this->enabled( self::flow() );
+		$flow                    = $this->flows->find( $flow_id );
+		self::assertNotNull( $flow );
+		$set    = TriggerSet::of( array( $this->trigger ) );
+		$tests  = new TestDelivery(
+			static fn (): EngineCatalog => BuiltinCatalog::create( $set ),
+			$set->triggers,
+			$this->flows,
+			$this->credentials,
+			$this->deliveries,
+			new FixedClock(),
+			'en_US',
+			wp_timezone(),
+			null
+		);
+		$record = SampleReference::record( new EntityReference( 'post', $post_id ) );
+
+		// A test send of the very post, before and after its live event.
+		$first = $tests->queue( $flow, $record );
+		$this->dispatcher()->emit( $event );
+		$second = $tests->queue( $flow, $record );
+		$this->dispatcher()->emit( $event );
+
+		$live = array_values( array_filter( $this->all(), static fn ( DeliveryRecord $delivery ): bool => ! $delivery->is_test ) );
+		self::assertCount( 1, $live, 'The live event queued its own delivery once, despite the test sends.' );
+		self::assertSame( array( $event->event_id, 'post', $post_id, DeliveryRecord::QUEUED ), array( $live[0]->event_uuid, $live[0]->source_type, $live[0]->source_id, $live[0]->status ) );
+		self::assertCount( 3, $this->all(), 'Two test sends and one live delivery.' );
+		self::assertSame( array( true, true ), array( $first->is_test, $second->is_test ) );
+		self::assertNotSame( $first->id, $second->id, 'Each test send is its own row.' );
+		self::assertNotContains( $live[0]->id, array( $first->id, $second->id ) );
 	}
 
 	public function test_the_same_event_queues_each_flow_once(): void {

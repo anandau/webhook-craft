@@ -495,12 +495,13 @@ final class RestOperationsTest extends IntegrationTestCase {
 					'read'      => false,
 					'drafts'    => false,
 					'logs'      => false,
+					'mcp'       => false,
 				),
 				$state['agent_access']
 			);
 
-			// MCP arrives with its job in 6C, so there is no switch for it yet.
-			foreach ( array( array( 'mcp' => true ), array( 'discovery' => 'yes' ) ) as $invalid ) {
+			// A switch that does not exist, such as one to send, and a value that is not true or false.
+			foreach ( array( array( 'send' => true ), array( 'publish' => true ), array( 'discovery' => 'yes' ) ) as $invalid ) {
 				$response = self::call(
 					'PATCH',
 					'/settings',

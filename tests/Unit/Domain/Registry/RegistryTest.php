@@ -20,6 +20,17 @@ use WPVibes\WebhookCraft\Domain\Registry\RegistryException;
 final class RegistryTest extends TestCase {
 
 	/**
+	 * The registered IDs, in the registry's order.
+	 *
+	 * @param Registry $registry Registry.
+	 * @phpstan-param Registry<TransformerInterface> $registry
+	 * @return list<string>
+	 */
+	private static function ids( Registry $registry ): array {
+		return array_map( static fn ( TransformerInterface $entry ): string => $entry->definition()->id(), $registry->all() );
+	}
+
+	/**
 	 * Transformer registry.
 	 *
 	 * @return Registry<TransformerInterface>
@@ -61,6 +72,59 @@ final class RegistryTest extends TestCase {
 		self::assertTrue( $registry->is_frozen() );
 		$this->expectExceptionObject( RegistryException::because( 'webhook_craft_registry_frozen' ) );
 		$registry->register( new FakeTransformer( 'text.trim' ) );
+	}
+
+	public function test_an_entry_that_registers_its_own_id_from_inside_its_registration_is_a_duplicate(): void {
+		$registry = $this->transformers();
+		$self     = null;
+		$self     = new ReentrantTransformer(
+			'text.trim',
+			static function () use ( &$self, $registry ): void {
+				self::assertInstanceOf( ReentrantTransformer::class, $self );
+				$registry->register( $self );
+			}
+		);
+
+		try {
+			$registry->register( $self );
+			self::fail( 'The outer registration of the same ID must be refused.' );
+		} catch ( RegistryException $error ) {
+			self::assertEquals( RegistryException::because( 'webhook_craft_registry_duplicate_id' ), $error );
+		}
+		self::assertSame( array( 'text.trim' ), self::ids( $registry ), 'Registered once.' );
+	}
+
+	public function test_an_entry_may_register_another_from_inside_its_registration(): void {
+		$registry = $this->transformers();
+		$registry->register(
+			new ReentrantTransformer(
+				'text.upper',
+				static function () use ( $registry ): void {
+					$registry->register( new FakeTransformer( 'text.lower' ) );
+				}
+			)
+		);
+
+		self::assertSame( array( 'text.lower', 'text.upper' ), self::ids( $registry ), 'Both, in ID order.' );
+	}
+
+	public function test_an_entry_that_freezes_the_registry_from_inside_its_registration_is_not_added(): void {
+		$registry = $this->transformers();
+
+		try {
+			$registry->register(
+				new ReentrantTransformer(
+					'text.trim',
+					static function () use ( $registry ): void {
+						$registry->freeze();
+					}
+				)
+			);
+			self::fail( 'Nothing is added once the registry is frozen.' );
+		} catch ( RegistryException $error ) {
+			self::assertEquals( RegistryException::because( 'webhook_craft_registry_frozen' ), $error );
+		}
+		self::assertSame( array(), $registry->all() );
 	}
 
 	public function test_unknown_id_throws(): void {

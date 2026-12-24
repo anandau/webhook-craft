@@ -12,6 +12,7 @@
 .wp-env.e2e.override.json
 .wp-env.e2e-woocommerce.override.json
 .wp-env.woocommerce.override.json
+.wp-env.mcp.override.json
 /vendor-prefixed/
 /tools/bin/
 /capture-overhead.json

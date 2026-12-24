@@ -52,6 +52,7 @@ final class AbilitiesAbsentTest extends IntegrationTestCase {
 					'read'      => false,
 					'drafts'    => false,
 					'logs'      => false,
+					'mcp'       => false,
 				),
 			),
 			AgentSettings::state()

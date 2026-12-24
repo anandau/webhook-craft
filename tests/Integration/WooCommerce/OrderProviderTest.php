@@ -13,6 +13,9 @@ use WC_Coupon;
 use WC_Order;
 use WC_Order_Item_Product;
 use WC_Product;
+use WC_Product_Attribute;
+use WC_Product_Variable;
+use WC_Product_Variation;
 use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\ResolutionContext;
 use WPVibes\WebhookCraft\Domain\Data\ValueType;
@@ -119,6 +122,42 @@ final class OrderProviderTest extends WooCommerceTestCase {
 		self::assertSame( array( 'Ker Sangri Pickle', 2, '598.00', '598.00', '0.00', 0 ), array( $items[0]['name'], $items[0]['quantity'], $items[0]['subtotal'], $items[0]['total'], $items[0]['tax'], $items[0]['variation_id'] ) );
 		self::assertStringStartsWith( 'KSP-250-', (string) $items[0]['sku'] );
 		self::assertSame( array( 'Lahsun Chutney', 1, null ), array( $items[1]['name'], $items[1]['quantity'], $items[1]['sku'] ), 'A product without SKU: null.' );
+	}
+
+	public function test_a_variable_products_line_names_its_variation_and_keeps_its_own_sku_and_price(): void {
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'Size' );
+		$attribute->set_options( array( 'Small', 'Medium' ) );
+		$attribute->set_visible( true );
+		$attribute->set_variation( true );
+
+		$parent = new WC_Product_Variable();
+		$parent->set_name( 'Cotton Tee' );
+		$parent->set_sku( 'TEE-' . wp_generate_password( 6, false ) );
+		$parent->set_attributes( array( $attribute ) );
+		$parent->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation->set_attributes( array( 'size' => 'Medium' ) );
+		$variation->set_regular_price( '450.50' );
+		$variation->set_sku( 'TEE-M-' . wp_generate_password( 6, false ) );
+		$variation->save();
+
+		$order = new WC_Order();
+		$order->add_product( $variation, 3 );
+		$order->set_currency( 'INR' );
+		$order->calculate_totals( false );
+		$order->set_status( 'processing' );
+		$order->save();
+
+		$items = self::items( self::resolver( $order )( 'order.items' ) );
+		self::assertCount( 1, $items );
+		self::assertSame( $parent->get_id(), $items[0]['product_id'], 'The product is the variable parent.' );
+		self::assertSame( $variation->get_id(), $items[0]['variation_id'], 'The variation is named by its own ID.' );
+		self::assertSame( $variation->get_sku(), $items[0]['sku'], "The variation's own SKU, not the parent's." );
+		self::assertStringStartsWith( 'Cotton Tee', (string) $items[0]['name'] );
+		self::assertSame( array( 3, '1351.50', '1351.50', '0.00' ), array( $items[0]['quantity'], $items[0]['subtotal'], $items[0]['total'], $items[0]['tax'] ), 'Exact decimal money for the variation price.' );
 	}
 
 	public function test_line_items_keep_the_stored_facts_after_product_changes(): void {

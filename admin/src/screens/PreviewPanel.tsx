@@ -534,6 +534,7 @@ function TestConfirm( {
 } ) {
 	return (
 		<Modal
+			className="webhook-craft-modal"
 			title={ __( 'Send a test request?', 'webhook-craft' ) }
 			onRequestClose={ onClose }
 		>

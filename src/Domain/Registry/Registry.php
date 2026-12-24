@@ -61,15 +61,18 @@ final class Registry {
 	 * @throws RegistryException When frozen, of the wrong kind, or the ID is a duplicate.
 	 */
 	public function register( RegistrableInterface $entry ): void {
-		if ( $this->frozen ) {
-			throw RegistryException::because( 'webhook_craft_registry_frozen' );
-		}
-
 		if ( ! $entry instanceof $this->accepts ) {
 			throw RegistryException::because( 'webhook_craft_registry_wrong_kind' );
 		}
 
+		// The entry's own code runs here, and may register, or close registration, in turn.
+		// So the frozen and duplicate checks come after it: a nested registration of the same
+		// ID makes this one a duplicate, and nothing is added once the registry is frozen.
 		$id = $entry->definition()->id();
+
+		if ( $this->frozen ) {
+			throw RegistryException::because( 'webhook_craft_registry_frozen' );
+		}
 
 		if ( isset( $this->entries[ $id ] ) ) {
 			throw RegistryException::because( 'webhook_craft_registry_duplicate_id' );
