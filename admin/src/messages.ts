@@ -144,6 +144,11 @@ function known( code: string ): string | null {
 				'An active credential already has this name. Choose another name, so the two cannot be mixed up.',
 				'webhook-craft'
 			);
+		case 'webhook_craft_credential_busy':
+			return __(
+				'Another credential is being added at this moment. Try again in a few seconds.',
+				'webhook-craft'
+			);
 		case 'webhook_craft_credential_not_found':
 			return __( 'This credential no longer exists.', 'webhook-craft' );
 		case 'webhook_craft_credential_revoked':

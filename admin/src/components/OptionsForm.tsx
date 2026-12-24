@@ -206,7 +206,8 @@ export function OptionsForm( {
 							<LiteralInput
 								label={ label }
 								path={ `${ draftKey }/${ name }` }
-								value={ current ?? '' }
+								// Only a missing option starts as empty text; a stored null stays null.
+								value={ current === undefined ? '' : current }
 								onChange={ ( next ) => set( name, next ) }
 							/>
 							{ help !== undefined && (

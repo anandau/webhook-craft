@@ -143,6 +143,33 @@ final class AdminPageTest extends IntegrationTestCase {
 		self::assertSame( 0, self::page()->badge_count(), 'No counter, no badge.' );
 	}
 
+	public function test_the_menu_badge_count_stays_cached_across_requests_for_zero_and_more(): void {
+		wp_set_current_user( self::user( 'administrator' ) );
+
+		foreach ( array( 0, 4 ) as $problems ) {
+			delete_transient( AdminPage::BADGE_TRANSIENT );
+			$calls = 0;
+			$page  = new AdminPage(
+				dirname( __DIR__, 2 ) . '/webhook-craft.php',
+				new SystemStatus( '0.1.0', 'current', 'allowed' ),
+				static function () use ( &$calls, $problems ): int {
+					++$calls;
+					return $problems;
+				}
+			);
+
+			self::assertSame( $problems, $page->badge_count() );
+			// A later request reads the transient from the options table, not this request's
+			// memory: there a stored scalar would come back as a string.
+			wp_cache_flush();
+			self::assertSame( $problems, $page->badge_count(), "Read back from the database ($problems)." );
+			wp_cache_flush();
+			self::assertSame( $problems, $page->badge_count() );
+			self::assertSame( 1, $calls, "Counted once until the cache expires ($problems)." );
+		}
+		delete_transient( AdminPage::BADGE_TRANSIENT );
+	}
+
 	public function test_the_menu_opens_for_users_with_a_screen_capability_only(): void {
 		foreach (
 			array(

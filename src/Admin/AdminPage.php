@@ -78,9 +78,11 @@ final class AdminPage {
 			return 0;
 		}
 
+		// Kept as an array: a scalar transient read back from the options table is a string,
+		// and an array keeps the integer's type across requests.
 		$cached = get_transient( self::BADGE_TRANSIENT );
-		if ( is_int( $cached ) && $cached >= 0 ) {
-			return $cached;
+		if ( is_array( $cached ) && isset( $cached['count'] ) && is_int( $cached['count'] ) && $cached['count'] >= 0 ) {
+			return $cached['count'];
 		}
 
 		try {
@@ -88,7 +90,7 @@ final class AdminPage {
 		} catch ( \Throwable ) {
 			return 0;
 		}
-		set_transient( self::BADGE_TRANSIENT, $count, self::BADGE_TTL );
+		set_transient( self::BADGE_TRANSIENT, array( 'count' => $count ), self::BADGE_TTL );
 
 		return $count;
 	}
