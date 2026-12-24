@@ -780,10 +780,13 @@ jobs:
       - run: composer install --no-interaction --no-progress --prefer-dist
       - name: Select WordPress and PHP versions
         run: |
-          # On 6.6 the adapter is installed after start, because WordPress refuses to activate it.
-          plugins='[".", "https://downloads.wordpress.org/plugin/mcp-adapter.0.7.4.zip"]'
-          if [ "${{ matrix.floor }}" = "true" ]; then plugins='["."]'; fi
-          echo "{\"core\": ${{ matrix.core && format('\"{0}\"', matrix.core) || 'null' }}, \"phpVersion\": \"${{ matrix.php }}\", \"plugins\": ${plugins}}" > .wp-env.mcp.override.json
+          # On 6.6 the adapter's files are mapped into the plugins folder without activating it:
+          # WordPress (and WP-CLI's installer) refuse it there, because it requires 6.9.
+          adapter='https://downloads.wordpress.org/plugin/mcp-adapter.0.7.4.zip'
+          plugins="[\".\", \"${adapter}\"]"
+          mappings='{}'
+          if [ "${{ matrix.floor }}" = "true" ]; then plugins='["."]'; mappings="{\"wp-content/plugins/mcp-adapter\": \"${adapter}\"}"; fi
+          echo "{\"core\": ${{ matrix.core && format('\"{0}\"', matrix.core) || 'null' }}, \"phpVersion\": \"${{ matrix.php }}\", \"plugins\": ${plugins}, \"mappings\": ${mappings}}" > .wp-env.mcp.override.json
           cat .wp-env.mcp.override.json
       - run: npx wp-env --config=.wp-env.mcp.json start
       - name: Run the MCP suite in the disposable environment
@@ -794,9 +797,9 @@ jobs:
       - name: With the adapter installed on WordPress 6.6, the plugin works unchanged
         if: ${{ matrix.floor }}
         run: |
-          npx wp-env --config=.wp-env.mcp.json run cli wp plugin install https://downloads.wordpress.org/plugin/mcp-adapter.0.7.4.zip
-          npx wp-env --config=.wp-env.mcp.json run cli wp plugin activate mcp-adapter || echo 'WordPress 6.6 refused to activate the MCP Adapter, as expected.'
-          npx wp-env --config=.wp-env.mcp.json run cli wp plugin list --fields=name,status,version
+          npx wp-env --config=.wp-env.mcp.json run cli wp plugin get mcp-adapter --fields=name,status,version
+          if npx wp-env --config=.wp-env.mcp.json run cli wp plugin activate mcp-adapter; then echo 'WordPress 6.6 activated the MCP Adapter, which requires 6.9.'; exit 1; fi
+          npx wp-env --config=.wp-env.mcp.json run cli wp plugin list --status=inactive --field=name | grep -qx 'mcp-adapter'
           npx wp-env --config=.wp-env.mcp.json run cli --env-cwd=wp-content/plugins/webhook-craft vendor/bin/phpunit --configuration=phpunit.integration.xml.dist --exclude-group=abilities
       - if: always()
         run: npx wp-env --config=.wp-env.mcp.json stop || true
