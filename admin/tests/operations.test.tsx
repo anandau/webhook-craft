@@ -222,7 +222,8 @@ function settings( overrides: Record< string, unknown > = {} ) {
 			current: 'https://shop.example',
 			matches: true,
 		},
-		send_gate: 'allowed',
+		// The server sends null when sending is allowed.
+		send_gate: null,
 		waiting: 0,
 		...overrides,
 	};
@@ -499,6 +500,49 @@ describe( 'health', () => {
 		unmount();
 	} );
 
+	it( 'warns about overdue deliveries and recent failures', async () => {
+		const client = fakeClient( {
+			'GET health': {
+				queue: {
+					waiting: 4,
+					oldest_waiting_at: null,
+					overdue: 4,
+					problems_last_day: 2,
+				},
+				scheduler: {
+					available: true,
+					watchdog_scheduled: true,
+					wp_cron_disabled: true,
+				},
+			},
+		} );
+		const { container, unmount } = await render(
+			<HealthPanel client={ client } />
+		);
+		await flush();
+
+		const text = container.textContent ?? '';
+		expect( text ).toContain(
+			'4 deliveries have been due for more than 15 minutes but have not been sent.'
+		);
+		expect( text ).toContain( 'WP-Cron is disabled on this site' );
+		expect( text ).toContain(
+			'2 deliveries failed or ended uncertain in the last 24 hours.'
+		);
+		expect( text ).toContain( 'Overdue deliveries4' );
+		expect( button( container, 'Show failed deliveries' ) ).not.toBeNull();
+		unmount();
+	} );
+
+	it( 'reads missing queue facts as unknown', () => {
+		expect( parseHealth( {} ).queue ).toEqual( {
+			waiting: null,
+			oldestWaitingAt: null,
+			overdue: null,
+			problemsLastDay: null,
+		} );
+	} );
+
 	it( 'shows phone formatting as available, or unknown when not reported', () => {
 		expect(
 			parseHealth( { converters: { phone: true } } ).phoneFormatting
@@ -526,6 +570,26 @@ describe( 'health', () => {
 			available: false,
 			lastDay: null,
 		} );
+	} );
+} );
+
+describe( 'status page', () => {
+	it( 'reads the settings once for all the cards that show them', async () => {
+		const client = fakeClient( { 'GET settings': settings() } );
+		const { unmount } = await render(
+			<>
+				<SendingControls client={ client } />
+				<DataControls client={ client } />
+				<AgentControls client={ client } />
+			</>
+		);
+		await flush();
+		expect(
+			client.sent.filter(
+				( sent ) => sent.method === 'GET' && sent.path === 'settings'
+			)
+		).toHaveLength( 1 );
+		unmount();
 	} );
 } );
 

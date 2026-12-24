@@ -324,3 +324,137 @@
 	white-space: pre-wrap;
 	word-break: break-word;
 }
+
+/* Usability fixes (December 2026 test). */
+
+/* Dialogs render outside the admin root, so their button rows need their own rule. */
+.webhook-craft-modal-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+	justify-content: flex-end;
+	margin-top: 16px;
+}
+
+#webhook-craft-admin-root .webhook-craft-issue-where {
+	font-weight: 600;
+}
+
+#webhook-craft-admin-root .webhook-craft-issue-code {
+	font-size: 11px;
+	color: #646970;
+	background: transparent;
+	padding: 0;
+}
+
+/* The transformer chain and the missing-value policy side by side. */
+#webhook-craft-admin-root .webhook-craft-node-extras {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 12px;
+	align-items: start;
+}
+
+#webhook-craft-admin-root .webhook-craft-entry.is-folded {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 8px 12px;
+	border: 1px solid #dcdcde;
+	background: #f6f7f7;
+	margin-bottom: 8px;
+}
+
+#webhook-craft-admin-root .webhook-craft-entry-summary {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	min-width: 0;
+}
+
+#webhook-craft-admin-root .webhook-craft-entry-summary span {
+	color: #50575e;
+	overflow-wrap: anywhere;
+}
+
+/* Agent access: each switch's help is set off from the next switch. */
+#webhook-craft-admin-root .webhook-craft-agents .components-checkbox-control {
+	margin-bottom: 16px;
+}
+
+/* Cards on the Status screen keep the same gap as the others. */
+#webhook-craft-admin-root .webhook-craft-diagnostics,
+#webhook-craft-admin-root .webhook-craft-agents,
+#webhook-craft-admin-root .webhook-craft-system {
+	margin-bottom: 16px;
+}
+
+/* Phones: the editor's tabs scroll sideways instead of pushing the page wider. */
+@media (max-width: 782px) {
+	#webhook-craft-admin-root .webhook-craft-tabs .components-tab-panel__tabs {
+		overflow-x: auto;
+		flex-wrap: nowrap;
+	}
+
+	#webhook-craft-admin-root .webhook-craft-tabs .components-tab-panel__tabs-item {
+		flex: 0 0 auto;
+	}
+
+	#webhook-craft-admin-root .webhook-craft-editor-actions {
+		flex-wrap: wrap;
+	}
+
+	#webhook-craft-admin-root .webhook-craft-node-extras {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	#webhook-craft-admin-root .webhook-craft-tab,
+	#webhook-craft-admin-root .webhook-craft-editor-main,
+	#webhook-craft-admin-root .webhook-craft-editor-header {
+		min-width: 0;
+		max-width: 100%;
+		box-sizing: border-box;
+	}
+
+	#webhook-craft-admin-root .webhook-craft-tab .description {
+		overflow-wrap: anywhere;
+	}
+}
+
+#webhook-craft-admin-root .webhook-craft-subtle {
+	display: block;
+	font-weight: 400;
+	font-size: 12px;
+	color: #646970;
+}
+
+/* Fixed columns, so switching between active and revoked does not move them. */
+#webhook-craft-admin-root .webhook-craft-credentials-table {
+	table-layout: fixed;
+}
+
+#webhook-craft-admin-root .webhook-craft-credentials-table th:nth-child(1) {
+	width: 24%;
+}
+
+#webhook-craft-admin-root .webhook-craft-credentials-table th:nth-child(3),
+#webhook-craft-admin-root .webhook-craft-credentials-table th:nth-child(5) {
+	width: 18%;
+}
+
+#webhook-craft-admin-root .webhook-craft-credentials-table th:nth-child(6) {
+	width: 18%;
+}
+
+@media (max-width: 782px) {
+	#webhook-craft-admin-root .webhook-craft-credentials-table {
+		table-layout: auto;
+	}
+}
+
+/* "View details" is the only action, so it stays visible instead of appearing on hover. */
+#webhook-craft-admin-root .webhook-craft-deliveries .dataviews-view-table tr .dataviews-item-actions .components-button:not(.dataviews-all-actions-button) {
+	opacity: 1;
+}

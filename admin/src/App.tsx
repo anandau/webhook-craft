@@ -141,10 +141,11 @@ export function App( { boot, client }: Props ) {
 	} else if ( route.view === 'deliveries' ) {
 		screen = (
 			<Deliveries
-				key={ route.flow ?? 0 }
+				key={ `${ route.flow ?? 0 }-${ route.status ?? '' }` }
 				client={ client }
 				canReadFlows={ can.manageFlows }
 				flow={ route.flow }
+				status={ route.status }
 			/>
 		);
 	} else if ( route.view === 'delivery' ) {
@@ -156,6 +157,7 @@ export function App( { boot, client }: Props ) {
 				canReplay={ can.replay }
 				canReadFlows={ can.manageFlows }
 				canReveal={ can.viewSensitive }
+				triggers={ catalog?.triggers ?? [] }
 			/>
 		);
 	} else if ( route.view === 'credentials' ) {

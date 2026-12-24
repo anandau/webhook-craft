@@ -21,12 +21,14 @@ import { __ } from '@wordpress/i18n';
 import type { Client } from '../api/client';
 import { listCredentials } from '../api/flows';
 import type { Catalog, CredentialOption } from '../api/flows';
-import { JsonTextField } from '../components/JsonTextField';
 import { OptionsForm } from '../components/OptionsForm';
 import { WholeNumberField } from '../components/WholeNumberField';
 import { useDrafts } from './drafts';
 import { JsonObject, setIn } from '../json/strict';
+import { credentialTypeLabel } from '../labels';
 import { failureMessage } from '../messages';
+import { QueryBuilder } from './builders';
+import type { Scope } from './scope';
 import { array, headerValues, headers, integer, object, text } from './model';
 import type { HeaderRow } from './model';
 
@@ -48,16 +50,10 @@ export function TriggerTab( { root, catalog, onChange }: TabProps ) {
 				__nextHasNoMarginBottom
 				label={ __( 'When this happens', 'webhook-craft' ) }
 				value={ id }
-				options={ [
-					...( trigger === undefined && id !== ''
-						? [ { value: id, label: id, disabled: true } ]
-						: [] ),
-					...catalog.triggers.map( ( entry ) => ( {
-						value: entry.id,
-						label: entry.label,
-					} ) ),
-				] }
 				onChange={ ( next: string ) => {
+					if ( next === '' ) {
+						return;
+					}
 					// Options belong to a trigger; another trigger starts with its defaults.
 					drafts?.clear( 'trigger/options' );
 					onChange(
@@ -68,15 +64,44 @@ export function TriggerTab( { root, catalog, onChange }: TabProps ) {
 						)
 					);
 				} }
-			/>
-			{ trigger === undefined ? (
+			>
+				{ id === '' && (
+					<option value="" disabled>
+						{ __( 'Choose a trigger…', 'webhook-craft' ) }
+					</option>
+				) }
+				{ trigger === undefined && id !== '' && (
+					<option value={ id } disabled>
+						{ id }
+					</option>
+				) }
+				{ triggerGroups( catalog ).map( ( [ group, entries ] ) => (
+					<optgroup key={ group } label={ group }>
+						{ entries.map( ( entry ) => (
+							<option key={ entry.id } value={ entry.id }>
+								{ entry.label }
+							</option>
+						) ) }
+					</optgroup>
+				) ) }
+			</SelectControl>
+			{ id === '' && (
+				<p className="description">
+					{ __(
+						'Choose the event that starts this flow, such as a paid order or a published post.',
+						'webhook-craft'
+					) }
+				</p>
+			) }
+			{ id !== '' && trigger === undefined && (
 				<Notice status="warning" isDismissible={ false }>
 					{ __(
 						'This trigger is not available on this site, for example because the plugin that provides it is inactive.',
 						'webhook-craft'
 					) }
 				</Notice>
-			) : (
+			) }
+			{ trigger !== undefined && (
 				<>
 					<p className="description">{ trigger.description }</p>
 					<OptionsForm
@@ -94,19 +119,70 @@ export function TriggerTab( { root, catalog, onChange }: TabProps ) {
 	);
 }
 
+/**
+ * Triggers grouped by the plugin that provides them, in catalog order.
+ *
+ * @param catalog Catalog.
+ */
+function triggerGroups(
+	catalog: Catalog
+): Array< [ string, Catalog[ 'triggers' ] ] > {
+	const groups = new Map< string, Catalog[ 'triggers' ] >();
+	for ( const entry of catalog.triggers ) {
+		const group = sourceLabel( entry.source );
+		groups.set( group, [ ...( groups.get( group ) ?? [] ), entry ] );
+	}
+
+	return Array.from( groups );
+}
+
+function sourceLabel( source: string ): string {
+	switch ( source ) {
+		case 'woocommerce':
+			return __( 'WooCommerce', 'webhook-craft' );
+		case 'wp':
+			return __( 'WordPress', 'webhook-craft' );
+		default:
+			return source === '' ? __( 'Other', 'webhook-craft' ) : source;
+	}
+}
+
 type Choice = { value: string; label: string };
 
 const BODY_FORMATS: readonly string[] = [ 'json', 'form', 'text', 'none' ];
+
+/**
+ * A body format in words.
+ *
+ * @param format Body format code.
+ */
+function bodyFormatLabel( format: string ): string {
+	switch ( format ) {
+		case 'json':
+			return __( 'JSON', 'webhook-craft' );
+		case 'form':
+			return __( 'Form (URL-encoded)', 'webhook-craft' );
+		case 'text':
+			return __( 'Plain text', 'webhook-craft' );
+		case 'none':
+			return __( 'No body', 'webhook-craft' );
+		default:
+			return format;
+	}
+}
 
 export function DestinationTab( {
 	root,
 	catalog,
 	client,
 	canListCredentials,
+	scope,
 	onChange,
 }: TabProps & {
 	client: Client;
 	canListCredentials: boolean;
+	/** The fields the trigger offers, for query parameter values. */
+	scope: Scope;
 } ) {
 	const set = (
 		member: string,
@@ -145,7 +221,7 @@ export function DestinationTab( {
 					value={ text( root, '/destination/method' ) }
 					options={ catalog.methods.map( ( method ) => ( {
 						value: method,
-						label: method,
+						label: method.toUpperCase(),
 					} ) ) }
 					onChange={ ( next: string ) => set( 'method', next ) }
 				/>
@@ -156,7 +232,7 @@ export function DestinationTab( {
 					value={ text( root, '/destination/body_format' ) }
 					options={ BODY_FORMATS.map( ( format ): Choice => ( {
 						value: format,
-						label: format,
+						label: bodyFormatLabel( format ),
 					} ) ) }
 					onChange={ ( next: string ) => set( 'body_format', next ) }
 				/>
@@ -182,7 +258,10 @@ export function DestinationTab( {
 				value={ authType }
 				options={ catalog.authenticationTypes.map( ( type ) => ( {
 					value: type,
-					label: type,
+					label:
+						type === 'none'
+							? __( 'None', 'webhook-craft' )
+							: credentialTypeLabel( type ),
 				} ) ) }
 				onChange={ ( next: string ) =>
 					set(
@@ -283,23 +362,10 @@ export function DestinationTab( {
 			</Button>
 
 			<h3>{ __( 'Query parameters', 'webhook-craft' ) }</h3>
-			<JsonTextField
-				draftKey="destination/query"
-				label={ __( 'Query (JSON)', 'webhook-craft' ) }
-				help={ __(
-					'A list of { "key": …, "value": node } entries, where each value is a literal or field node.',
-					'webhook-craft'
-				) }
+			<QueryBuilder
 				value={ array( root, '/destination/query' ) }
-				rows={ 6 }
-				accept={ ( value ) =>
-					Array.isArray( value )
-						? null
-						: __(
-								'The query must be a list, such as [].',
-								'webhook-craft'
-							)
-				}
+				catalog={ catalog }
+				scope={ scope }
 				onChange={ ( value ) => set( 'query', value ) }
 			/>
 		</div>
@@ -457,7 +523,7 @@ export function DeliveryTab( { root, catalog, onChange }: TabProps ) {
 					{
 						value: 'at_least_once',
 						label: __(
-							'Also after a timeout (the receiver may get a duplicate)',
+							'Also after error answers and timeouts (the receiver may get a duplicate)',
 							'webhook-craft'
 						),
 					},

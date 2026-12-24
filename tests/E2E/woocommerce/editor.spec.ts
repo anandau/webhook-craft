@@ -77,7 +77,10 @@ function part( scope: Locator, name: string ): Locator {
  * @param node The part.
  */
 function chain( node: Locator ): Locator {
-	return node.locator( ':scope > .webhook-craft-transforms' );
+	// The node's own chain, beside its missing-value policy; not a nested node's.
+	return node.locator(
+		':scope > .webhook-craft-node-extras > .webhook-craft-transforms'
+	);
 }
 
 async function addTransformer( node: Locator, id: string ): Promise< void > {
@@ -151,9 +154,8 @@ test( 'builds the pilot payload with item lists, a join and converters, and prev
 	await pickField( name, 'customer_name', 'order.billing.full_name' );
 	await addTransformer( name, 'text.trim' );
 	await addTransformer( name, 'text.default' );
-	await name
-		.getByLabel( 'Default value options (JSON)' )
-		.fill( '{"value": "Customer"}' );
+	// Any-value options use the typed value input (UX-19); text is the starting type.
+	await name.getByLabel( 'value', { exact: true } ).fill( 'Customer' );
 
 	const phone = part( payload, 'phone' );
 	await pickField( phone, 'phone', 'order.billing.phone' );

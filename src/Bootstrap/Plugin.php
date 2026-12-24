@@ -212,7 +212,8 @@ final class Plugin {
 
 		if ( is_admin() ) {
 			$outbound = Migrator::CURRENT === $migrator->status() ? ( SiteSendGate::from_wordpress()->reason() ?? 'allowed' ) : 'webhook_craft_schema_not_current';
-			( new AdminPage( $plugin_file, new SystemStatus( $version, $migrator->status(), $outbound ) ) )->register();
+			$problems = Migrator::CURRENT === $migrator->status() ? static fn (): int => ( new DeliveryQueue( $wpdb, new SystemClock() ) )->problems_since( DAY_IN_SECONDS ) : null;
+			( new AdminPage( $plugin_file, new SystemStatus( $version, $migrator->status(), $outbound ), $problems ) )->register();
 		}
 	}
 

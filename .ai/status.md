@@ -1,22 +1,27 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-23 by Claude (checkpoint 6B handed over, round 0)_
+_Last updated: 2026-12-24 by Claude (checkpoint 6B resumed after the usability fixes merged)_
 
 ## Now
-- **Milestone:** Phase 6 (issue #7, agent-ready core beta); plan merged 2026-12-22 (PR #43).
-- **Active task:** Checkpoint 6B (agent read, draft and log tools), branch `feature/phase-6b-agent-tools`, draft PR #45, round 0. ADR-0030 accepted (D86: A); D85: A (typed text shown, URL and email text withheld).
+- **Milestone:** Phase 6 (issue #7, agent-ready core beta); 6A merged 2026-12-23 (PR #44, `a96f054`); usability fixes merged 2026-12-24 (PR #46, `ca0ed0e`).
+- **Active task:** Checkpoint 6B (agent read, draft and log tools), branch `feature/phase-6b-agent-tools`, draft PR #45, round 0. ADR-0030 accepted (D86: A); D85: A (typed text shown, URL and email text withheld). `main` merged in after PR #46 (D87).
 - **CI:** GitHub Actions on the exact head is required (the repository is public); 25 checks, including the WordPress 6.9 integration job.
-- **Follow-ups:** Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`.
+- **Follow-ups:** Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`. 6C agent docs: application passwords need HTTPS (UX-30).
 - **Other follow-up:** low-priority note from the PR #11 round-3 review: references retained by trusted PHP extensions.
 
 ## Next step
-- Codex reviews PR #45 (round 0); then the product owner decides on fixes or the merge. Checkpoint 6C (MCP switch and MCP Adapter job) starts after 6B merges.
+- CI on PR #45 after the merge of `main`, then the round-0 handover and Codex review; the product owner merges. Checkpoint 6C (MCP switch and MCP Adapter job) starts after 6B merges.
 
 ## Open decisions
 - None.
 
 ## Recently done
-- 2026-12-23 6B handed over (round 0, PR #45): read, drafts and logs switches; list-flows, get-flow, create-draft-flow, update-draft-flow, get-delivery-logs, diagnose-delivery; audit targets; D85: A, D86: A (ADR-0030 accepted).
+- 2026-12-24 Usability fixes merged (PR #46, `ca0ed0e`) after the round-2 Codex review approved `f9bcc3a`; CI 25/25; `main` merged into 6B.
+- 2026-12-24 PR #46 round 2: the credential insert itself checks the name lock and the name, so a statement replayed after a reconnect stores nothing (F3); CI 25/25 on `7042530`.
+- 2026-12-24 PR #46 round 1: null any-value options kept (F1); badge count cached as an array across requests (F2); credential creates serialized by a session lock, `webhook_craft_credential_busy` (F3); walkthrough video delivered; CI 25/25 on `4d44b83`.
+- 2026-12-24 PR #46 handed over (round 0): 29 of 31 findings fixed (UX-29 no change, UX-30 for the 6C docs); three browser-test updates for the new editor; CI 25/25 on `b685b73`.
+- 2026-12-24 Usability fixes PR #46 opened: D87 (separate PR now), D88 (access stays admin-only; role-editor docs), D89 (new `order.billing.phone_e164` field), D90 (video narration with edge-tts Emma).
+- 2026-12-23 Usability test on a local dummy site: 31 findings (report artifact); 6B draft PR #45 opened, ADR-0030 accepted (D85: A, D86: A).
 - 2026-12-23 Checkpoint 6A merged (PR #44, `a96f054`) after the round-2 Codex review approved `6e76546`; CI 25/25.
 - 2026-12-23 PR #44 round 2: transform-data withholds outputs that hold a URL or email, even the agent's own (F3, product owner: option A); CI 25/25.
 - 2026-12-23 PR #44 round 1: agent previews read nothing from the site and answer without URLs or emails (F1); expired agent audit rows drain in continued passes (F2); two CLI reconcile tests fixed (deliveries queued at the fixed 2026-12-16 test date expired at the real-clock claim); CI 25/25.

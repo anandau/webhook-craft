@@ -36,6 +36,12 @@ use WPVibes\WebhookCraft\Integrations\WooCommerce\WooCommerceSupport;
 final class HealthController {
 
 	/**
+	 * Seconds a due delivery may wait before health calls it overdue. The watchdog runs every
+	 * five minutes, so fifteen minutes means it has missed several runs.
+	 */
+	public const OVERDUE_GRACE = 900;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param RestServices|null   $services Services; null while the schema is not current.
@@ -117,6 +123,10 @@ final class HealthController {
 			'queue'        => array(
 				'waiting'           => null === $services ? null : self::attempt( static fn (): int => $services->queue->waiting() ),
 				'oldest_waiting_at' => null === $services ? null : self::attempt( static fn (): ?string => RestResponse::time( $services->queue->oldest_waiting() ) ),
+				// Due for longer than the grace: the background jobs are probably not running.
+				'overdue'           => null === $services ? null : self::attempt( static fn (): int => $services->queue->overdue( self::OVERDUE_GRACE ) ),
+				// Live deliveries that failed or ended unknown in the last day.
+				'problems_last_day' => null === $services ? null : self::attempt( static fn (): int => $services->queue->problems_since( DAY_IN_SECONDS ) ),
 			),
 			'scheduler'    => array(
 				'available'          => function_exists( 'as_next_scheduled_action' ),

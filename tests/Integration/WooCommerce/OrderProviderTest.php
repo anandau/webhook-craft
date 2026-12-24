@@ -107,6 +107,7 @@ final class OrderProviderTest extends WooCommerceTestCase {
 
 		self::assertSame( 'ramesh sharma', $field( 'order.billing.full_name' )->raw() );
 		self::assertSame( '9876543210', $field( 'order.billing.phone' )->raw() );
+		self::assertSame( '+919876543210', $field( 'order.billing.phone_e164' )->raw(), 'Read with the billing country, IN.' );
 		self::assertSame( '', $field( 'order.billing.address_1' )->raw(), 'An empty billing part is empty text.' );
 		self::assertSame( ValueType::NULL, $field( 'order.shipping.phone' )->type(), 'No shipping address: null.' );
 		self::assertSame( ValueType::NULL, $field( 'order.shipping.full_name' )->type() );
@@ -187,6 +188,30 @@ final class OrderProviderTest extends WooCommerceTestCase {
 		self::assertSame( array( 'मारवाड़ी अचार', 3, '301.50' ), array( $items[0]['name'], $items[0]['quantity'], $items[0]['subtotal'] ) );
 	}
 
+	public function test_the_international_billing_phone_uses_each_orders_own_country(): void {
+		$cases = array(
+			array( '2175550142', 'US', '+12175550142' ),
+			array( '020 7946 0958', 'GB', '+442079460958' ),
+			array( '+91 98765 43210', 'US', '+919876543210' ),
+			array( '12345', 'IN', null ),
+			array( '', 'IN', null ),
+			array( '9876543210', '', null ),
+		);
+		foreach ( $cases as list( $phone, $country, $expected ) ) {
+			$order = new WC_Order();
+			$order->set_billing_phone( $phone );
+			$order->set_billing_country( $country );
+			$order->save();
+
+			$value = self::resolver( $order )( 'order.billing.phone_e164' );
+			if ( null === $expected ) {
+				self::assertSame( ValueType::NULL, $value->type(), $phone . ' / ' . $country );
+			} else {
+				self::assertSame( $expected, $value->raw(), $phone . ' / ' . $country );
+			}
+		}
+	}
+
 	public function test_a_paid_order_has_its_payment_time_and_a_deleted_order_is_missing(): void {
 		$order = self::pilot_order( 'pending' );
 		$order->set_payment_method( 'bacs' );
@@ -207,7 +232,7 @@ final class OrderProviderTest extends WooCommerceTestCase {
 			$ids[] = $definition->id();
 		}
 
-		self::assertCount( 39, $ids );
+		self::assertCount( 40, $ids );
 		foreach ( $ids as $id ) {
 			self::assertDoesNotMatchRegularExpression( '/(^|\.)_|meta|password|token|secret|card|session|ip_address|user_agent/', $id );
 		}

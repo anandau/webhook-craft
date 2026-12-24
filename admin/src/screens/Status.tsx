@@ -16,8 +16,7 @@ import { __ } from '@wordpress/i18n';
  */
 import type { Client } from '../api/client';
 import { getDiagnostics } from '../api/operations';
-import type { OutboundDeliveryStatus, SystemStatus } from '../boot';
-import { databaseSchemaLabel, masterKeyLabel, sendGateLabel } from '../labels';
+import type { SystemStatus } from '../boot';
 import { failureMessage } from '../messages';
 import {
 	AgentControls,
@@ -35,10 +34,6 @@ function yesNo( value: boolean ): string {
 	return value
 		? __( 'Available', 'webhook-craft' )
 		: __( 'Not available', 'webhook-craft' );
-}
-
-function outboundDeliveryLabel( status: OutboundDeliveryStatus ): string {
-	return sendGateLabel( status );
 }
 
 export const DIAGNOSTICS_FILE = 'webhook-craft-diagnostics.json';
@@ -78,7 +73,7 @@ export function DiagnosticsCard( { client }: { client: Client } ) {
 	};
 
 	return (
-		<Card>
+		<Card className="webhook-craft-diagnostics">
 			<CardHeader>
 				<h2>{ __( 'Diagnostics', 'webhook-craft' ) }</h2>
 			</CardHeader>
@@ -134,10 +129,6 @@ export function StatusScreen( {
 			value: status.wordpressVersion,
 		},
 		{
-			label: __( 'Environment type', 'webhook-craft' ),
-			value: status.environmentType,
-		},
-		{
 			label: __( 'Multisite', 'webhook-craft' ),
 			value: status.multisite
 				? __( 'Yes', 'webhook-craft' )
@@ -161,18 +152,6 @@ export function StatusScreen( {
 			label: __( 'Sodium encryption', 'webhook-craft' ),
 			value: yesNo( status.sodium ),
 		},
-		{
-			label: __( 'Master key', 'webhook-craft' ),
-			value: masterKeyLabel( status.masterKey ),
-		},
-		{
-			label: __( 'Database schema', 'webhook-craft' ),
-			value: databaseSchemaLabel( status.databaseSchema ),
-		},
-		{
-			label: __( 'Outbound delivery', 'webhook-craft' ),
-			value: outboundDeliveryLabel( status.outboundDelivery ),
-		},
 	];
 
 	return (
@@ -183,11 +162,17 @@ export function StatusScreen( {
 			{ client !== undefined && <DataControls client={ client } /> }
 			{ client !== undefined && <AgentControls client={ client } /> }
 			{ client !== undefined && <DiagnosticsCard client={ client } /> }
-			<Card>
+			<Card className="webhook-craft-system">
 				<CardHeader>
 					<h2>{ __( 'System', 'webhook-craft' ) }</h2>
 				</CardHeader>
 				<CardBody>
+					<p className="description">
+						{ __(
+							'Software versions and optional features. Live checks, such as the master key and outbound delivery, are under Health.',
+							'webhook-craft'
+						) }
+					</p>
 					<table className="widefat striped">
 						<tbody>
 							{ rows.map( ( row ) => (

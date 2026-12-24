@@ -73,6 +73,10 @@ export interface Attempt {
 
 export interface DeliveryDetail extends DeliverySummary {
 	revisionId: number | null;
+	/** The flow's name; null when the flow was deleted or the server did not say. */
+	flowName: string | null;
+	/** `safe_only` or `at_least_once`; null when the server did not say. */
+	retryMode: string | null;
 	eventUuid: string | null;
 	hasRequest: boolean;
 	request: DeliveryRequest | null;
@@ -158,6 +162,8 @@ export function parseDeliveryDetail( raw: unknown ): DeliveryDetail {
 	return {
 		...parseDeliverySummary( raw ),
 		revisionId: nint( data.revision_id ),
+		flowName: nstr( data.flow_name ),
+		retryMode: nstr( data.retry_mode ),
 		eventUuid: nstr( data.event_uuid ),
 		hasRequest: bool( data.has_request ),
 		request: parseRequest( data.request ),

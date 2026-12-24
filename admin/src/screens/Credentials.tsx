@@ -30,25 +30,14 @@ import type {
 	CredentialPage,
 	CredentialType,
 } from '../api/operations';
-import { timeLabel } from '../labels';
+import { credentialTypeLabel, timeLabel } from '../labels';
 import { failureMessage } from '../messages';
 
 const PER_PAGE = 20;
 
 type Status = 'active' | 'revoked' | 'all';
 
-export function credentialTypeLabel( type: string ): string {
-	switch ( type ) {
-		case 'bearer':
-			return __( 'Bearer token', 'webhook-craft' );
-		case 'basic':
-			return __( 'Basic authentication', 'webhook-craft' );
-		case 'api_key_header':
-			return __( 'API key in a header', 'webhook-craft' );
-		default:
-			return type;
-	}
-}
+export { credentialTypeLabel };
 
 function memberLabel( member: string ): string {
 	switch ( member ) {
@@ -195,7 +184,7 @@ export function Credentials( { client }: { client: Client } ) {
 					</p>
 				</div>
 			) : (
-				<table className="widefat striped">
+				<table className="widefat striped webhook-craft-credentials-table">
 					<thead>
 						<tr>
 							<th scope="col">
@@ -223,7 +212,16 @@ export function Credentials( { client }: { client: Client } ) {
 					<tbody>
 						{ items.map( ( item ) => (
 							<tr key={ item.id }>
-								<th scope="row">{ item.name }</th>
+								<th scope="row">
+									{ item.name }
+									<span className="webhook-craft-subtle">
+										{ sprintf(
+											/* translators: %s: date and time. */
+											__( 'Added %s', 'webhook-craft' ),
+											timeLabel( item.createdAt )
+										) }
+									</span>
+								</th>
 								<td>
 									{ credentialTypeLabel( item.type ) }
 									{ item.header !== null && (
@@ -632,6 +630,14 @@ function RevokeDialog( {
 				{ __(
 					'Revoking is permanent. Deliveries waiting to use it are blocked, and flows that use it cannot send until they are given another credential.',
 					'webhook-craft'
+				) }
+			</p>
+			<p>
+				{ sprintf(
+					/* translators: 1: credential type, 2: date and time it was added. */
+					__( '%1$s, added %2$s.', 'webhook-craft' ),
+					credentialTypeLabel( credential.type ),
+					timeLabel( credential.createdAt )
 				) }
 			</p>
 			{ credential.references !== null && credential.references > 0 && (

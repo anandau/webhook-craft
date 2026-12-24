@@ -223,6 +223,14 @@ export function PreviewPanel( {
 						label: item.label,
 					} ) ) }
 					onChange={ setChosen }
+					help={
+						sample?.kind === 'synthetic'
+							? __(
+									'Made-up data. A preview runs the flow with it even when the live trigger would not fire for such an order or post, for example Order paid with cash on delivery.',
+									'webhook-craft'
+								)
+							: undefined
+					}
 				/>
 			) }
 			{ blocked && (
