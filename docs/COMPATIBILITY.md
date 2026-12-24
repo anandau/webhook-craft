@@ -45,4 +45,4 @@ The admin bundle (`assets/build/`) uses WordPress's own React and packages, plus
 
 - PHP 8.0 and earlier, and WordPress 6.5 and earlier: the plugin refuses to boot, with an admin notice.
 - WooCommerce earlier than 9.0: the order triggers stay unavailable, with the reason on the Status screen.
-- **Not tested in CI:** multisite networks beyond uninstall and privacy, object caches, and other plugins that change order hooks.
+- **Not tested in CI:** multisite networks (the plugin is per site and refuses network activation, and uninstall loops over the sites, but no CI job runs a network), object caches, and other plugins that change order hooks.

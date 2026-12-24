@@ -99,7 +99,7 @@ Every five minutes, the watchdog marks sends whose worker died as `unknown`, and
 
 ## 6. Pause and resume
 
-- **Pause:** **Settings > Sending > Pause sending**, or `wp webhook-craft pause`. Events are still captured and queued; nothing is sent.
+- **Pause:** **Settings > Sending > Pause sending**, or `wp webhook-craft pause`. Events are still captured and queued; nothing is sent. A request that is already being sent when you pause is not stopped: it finishes, and its attempt is recorded as usual.
 - **Resume:** **Settings > Sending > Resume sending…**, or `wp webhook-craft resume --confirm`. If deliveries are waiting, choose what happens to them: `--waiting=send` or `--waiting=cancel`.
 - **After a reactivation:** when the plugin is reactivated while deliveries were waiting, sending stays held until an administrator resumes it in the same way. Old events are never sent without someone deciding to.
 
