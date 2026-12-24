@@ -204,7 +204,7 @@ final class FlowsController {
 		}
 
 		$revision = $this->revision_before( $flow, $lock );
-		$issues   = $this->services->lifecycle->issues( $definition[0] );
+		$issues   = $this->services->lifecycle->publish_issues( $definition[0] );
 		$saved    = $this->services->lifecycle->save_draft( $flow->id, $definition[0], $lock, get_current_user_id(), $name );
 
 		return new WP_REST_Response( array_merge( self::summary( $saved, $revision ), array( 'issues' => $issues ) ) );
@@ -383,14 +383,17 @@ final class FlowsController {
 		$revision = null === $flow->active_revision_id ? null : $this->services->flows->active_revision( $flow );
 		$draft    = $flow->has_draft ? $this->services->flows->draft( $flow ) : null;
 		$source   = null === $draft ? ( null === $revision ? 'none' : 'active' ) : 'draft';
-		$text     = $draft ?? ( null === $revision ? null : $this->services->flows->definition( $revision ) );
+		$active   = null === $revision ? null : $this->services->flows->definition( $revision );
+		$text     = $draft ?? $active;
 
 		return array_merge(
 			self::summary( $flow, $revision ),
 			array(
 				'definition'        => $text,
 				'definition_source' => $source,
-				'issues'            => null === $text ? array() : $this->services->lifecycle->issues( $text ),
+				// The saved draft is exactly the published revision, so there is nothing new to publish.
+				'draft_published'   => null !== $draft && $draft === $active,
+				'issues'            => null === $text ? array() : $this->services->lifecycle->publish_issues( $text ),
 				// Where a test send of the published revision goes, for its confirmation (D37).
 				'destination_host'  => null === $revision ? null : $this->host( $revision ),
 			)

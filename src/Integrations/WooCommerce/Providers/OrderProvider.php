@@ -23,6 +23,7 @@ use WPVibes\WebhookCraft\Domain\Data\ValueType;
 use WPVibes\WebhookCraft\Domain\Event\EventEnvelope;
 use WPVibes\WebhookCraft\Domain\Registry\ProviderDefinition;
 use WPVibes\WebhookCraft\Engine\Number\DecimalMath;
+use WPVibes\WebhookCraft\Engine\Transform\Builtin\PhoneNormalize;
 
 /**
  * `order.*`, `order.billing.*` and `order.shipping.*` (ARCHITECTURE.md §6.2), read through
@@ -42,6 +43,11 @@ use WPVibes\WebhookCraft\Engine\Number\DecimalMath;
 final class OrderProvider implements DataProviderInterface {
 
 	private const ADDRESS_FIELDS = array( 'first_name', 'last_name', 'full_name', 'company', 'phone', 'email', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country' );
+
+	/**
+	 * The billing phone in E.164, read with the order's billing country (D89).
+	 */
+	public const BILLING_PHONE_E164 = 'order.billing.phone_e164';
 
 	private const SHIPPING_FIELDS = array( 'first_name', 'last_name', 'full_name', 'company', 'phone', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country' );
 
@@ -88,6 +94,7 @@ final class OrderProvider implements DataProviderInterface {
 		foreach ( self::ADDRESS_FIELDS as $key ) {
 			$fields[] = new FieldDefinition( 'order.billing.' . $key, self::address_label( 'billing', $key ), ValueType::STRING, false, $personal );
 		}
+		$fields[] = new FieldDefinition( self::BILLING_PHONE_E164, __( 'Billing phone (international format)', 'webhook-craft' ), ValueType::STRING, true, $personal, __( 'The billing phone in E.164, such as +919876543210, read with the order\'s own billing country. Null when the number is empty or not valid.', 'webhook-craft' ) );
 		foreach ( self::SHIPPING_FIELDS as $key ) {
 			$fields[] = new FieldDefinition( 'order.shipping.' . $key, self::address_label( 'shipping', $key ), ValueType::STRING, true, $personal );
 		}
@@ -138,6 +145,11 @@ final class OrderProvider implements DataProviderInterface {
 			return DataValue::missing();
 		}
 
+		if ( self::BILLING_PHONE_E164 === $field_id ) {
+			$e164 = PhoneNormalize::e164( self::address_part( $order, 'billing', 'phone' ), strtoupper( self::address_part( $order, 'billing', 'country' ) ) );
+
+			return null === $e164 ? DataValue::null() : DataValue::string( $e164 );
+		}
 		if ( str_starts_with( $field_id, 'order.billing.' ) ) {
 			return self::address( $order, 'billing', substr( $field_id, 14 ) );
 		}

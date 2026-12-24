@@ -65,6 +65,7 @@ final class OrderSamples {
 			'order.billing.last_name'    => DataValue::string( 'sharma' ),
 			'order.billing.full_name'    => DataValue::string( 'ramesh sharma' ),
 			'order.billing.phone'        => DataValue::string( '9876543210' ),
+			'order.billing.phone_e164'   => DataValue::string( '+919876543210' ),
 			'order.billing.email'        => DataValue::string( 'customer@example.com' ),
 			'order.billing.city'         => DataValue::string( 'Jodhpur' ),
 			'order.billing.country'      => DataValue::string( 'IN' ),

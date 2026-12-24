@@ -372,6 +372,38 @@ final class DeliveryQueue {
 	}
 
 	/**
+	 * How many waiting deliveries were due more than `$grace` seconds ago: a sign that the
+	 * background jobs that send them are not running.
+	 *
+	 * @param int $grace Seconds a due delivery may wait before it counts.
+	 * @throws PersistenceException When the query fails.
+	 */
+	public function overdue( int $grace ): int {
+		$wpdb = $this->wpdb;
+
+		return Database::count(
+			$wpdb,
+			$wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE status IN (%s, %s) AND next_attempt_at <= %s', $this->table( Schema::DELIVERIES ), self::CLAIMABLE[0], self::CLAIMABLE[1], $this->at( -$grace ) ) )
+		);
+	}
+
+	/**
+	 * How many live deliveries finished as `failed` or `unknown` in the last `$seconds`
+	 * seconds: the ones an administrator may need to look at. Read on the terminal index.
+	 *
+	 * @param int $seconds Window.
+	 * @throws PersistenceException When the query fails.
+	 */
+	public function problems_since( int $seconds ): int {
+		$wpdb = $this->wpdb;
+
+		return Database::count(
+			$wpdb,
+			$wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE terminal_at >= %s AND status IN (%s, %s) AND is_test = 0', $this->table( Schema::DELIVERIES ), $this->at( -$seconds ), DeliveryRecord::FAILED, DeliveryRecord::UNKNOWN ) )
+		);
+	}
+
+	/**
 	 * How many deliveries are waiting (`queued` or `retry_wait`), due or not.
 	 *
 	 * @throws PersistenceException When the query fails.

@@ -23,6 +23,7 @@
 		"order.billing.last_name": "sharma",
 		"order.billing.full_name": "ramesh sharma",
 		"order.billing.phone": "9876543210",
+		"order.billing.phone_e164": "+919876543210",
 		"order.billing.email": "customer@example.com",
 		"order.billing.city": "Jodhpur",
 		"order.billing.country": "IN",

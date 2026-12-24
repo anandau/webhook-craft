@@ -67,14 +67,17 @@ final class BoundedQueriesTest extends IntegrationTestCase {
 		self::assert_no_request( $db->sent );
 
 		// Health: counts and times in a fixed number of aggregate queries, every one of them on
-		// the observed connection: the two queue aggregates, one count per encrypted column (five),
-		// the retention window's count and the agent calls of the last day (ADR-0029).
+		// the observed connection: the four queue aggregates (waiting, oldest, overdue and recent
+		// problems), one count per encrypted column (five), the retention window's count and the
+		// agent calls of the last day (ADR-0029).
 		$db->sent = array();
 		$health   = ( new HealthController( Plugin::rest_services( $vault, $db ), $clock, $db ) )->report();
 		self::assertSame( self::DUE, $health['queue']['waiting'] );
 		self::assertSame( 0, $health['retention']['waiting_expired'] );
 		$queries = self::queries( $db );
-		self::assertCount( 9, $queries );
+		self::assertCount( 11, $queries );
+		self::assertSame( self::DUE, $health['queue']['overdue'], 'The due deliveries are long overdue.' );
+		self::assertSame( 0, $health['queue']['problems_last_day'] );
 		self::assertCount( 1, array_filter( $queries, static fn ( string $query ): bool => str_contains( $query, 'last_error_code = ' ) ), 'The retention count is observed too.' );
 		self::assertCount( 1, array_filter( $queries, static fn ( string $query ): bool => str_contains( $query, Schema::AGENT_AUDIT ) ), 'The agent count is observed too.' );
 		self::assertSame(

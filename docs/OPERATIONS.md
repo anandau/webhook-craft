@@ -81,6 +81,10 @@ Without WP-CLI, request `https://example.com/wp-cron.php?doing_wp_cron` every mi
 ## 5. Monitor the queue
 
 - **Status screen:** waiting deliveries and the oldest waiting time, the send gate, Action Scheduler, the watchdog, failed captures, re-encryption, retention and the WooCommerce integration.
+  - **Overdue deliveries** counts deliveries that have been due for more than 15 minutes. Any number above zero shows a warning: the background jobs are not running, usually because WP-Cron is not triggered (see [Real cron](#4-real-cron)) or the site cannot call itself (WordPress **Tools > Site Health** reports this as a failed loopback request).
+  - **Failed or uncertain (last 24 hours)** counts live deliveries that ended `failed` or `unknown`. A warning links to the failed deliveries.
+- **Admin menu badge:** users who can read the delivery logs see a red count next to **Webhook Craft** when live deliveries failed or ended uncertain in the last 24 hours. The count is refreshed at most every five minutes.
+- **A delivery's screen** explains its last result in words, such as "the receiver refused the credentials" for HTTP 401, and says what to change. A failed delivery that was not retried because the flow retries only when it is sure the receiver did nothing says so, and names the **Retry** setting on the flow's **Delivery** tab.
 - **Diagnostics:** **Status > Download diagnostics** saves a JSON file with versions and health. It holds no addresses, payloads, personal data or secrets, so it can be attached to a support request.
 - **Deliveries screen:** each delivery with its attempts, HTTP status and error code.
 - **WP-CLI:** each command prints JSON. A failure exits nonzero with a stable code, so the commands can be scripted:
@@ -130,3 +134,21 @@ The plugin records the site address (host and path) at activation. If the addres
 - To delete the data too, first turn on **Settings > Data > Delete all Webhook Craft data when the plugin is uninstalled**, then delete the plugin. That removes the plugin's own tables, options, capabilities and scheduled actions on the site, and nothing that belongs to other plugins.
 - On multisite, uninstall cleans each site where the option was turned on.
 - After deleting the data, remove `WEBHOOK_CRAFT_MASTER_KEY`, `WEBHOOK_CRAFT_MASTER_KEY_PREVIOUS` and `WEBHOOK_CRAFT_OUTBOUND_ENABLED` from `wp-config.php`.
+
+## 10. Who can use Webhook Craft
+
+Only administrators can open Webhook Craft. On activation, the plugin gives the administrator role its own capabilities, one per area:
+
+| Capability | Lets a user |
+| --- | --- |
+| `webhook_craft_manage_flows` | create, edit, publish, enable and disable flows |
+| `webhook_craft_manage_credentials` | add, replace and revoke credentials |
+| `webhook_craft_view_logs` | read the Deliveries screen and each delivery's attempts |
+| `webhook_craft_send_tests` | send a test request from a flow |
+| `webhook_craft_replay` | cancel and replay deliveries |
+| `webhook_craft_manage_settings` | pause and resume sending, and change data and agent settings |
+| `webhook_craft_view_sensitive` | reveal a stored request, which can hold customer data |
+
+To let someone else in, give their role the capabilities they need with a role editor plugin. For example, to let a shop manager check why an order webhook failed without changing anything, give the **Shop manager** role `webhook_craft_view_logs` only. Webhook Craft then shows them the Deliveries screen and nothing else.
+
+Give `webhook_craft_view_sensitive` and `webhook_craft_manage_credentials` only to people who may see customer data and secrets. Removing the plugin's data on uninstall also removes these capabilities from every role.

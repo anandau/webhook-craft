@@ -85,6 +85,29 @@ final class FlowLifecycle {
 	}
 
 	/**
+	 * Everything that would stop a draft from being published, for the editor: the structural
+	 * issues first and, once there are none, the credential and endpoint checks that publishing
+	 * runs. The editor then never shows a draft as ready that publishing refuses.
+	 *
+	 * @param string $draft_json Draft JSON.
+	 * @return list<array{code: string, pointer: string, offset?: int}>
+	 */
+	public function publish_issues( string $draft_json ): array {
+		$structural = $this->issues( $draft_json );
+		if ( array() !== $structural ) {
+			return $structural;
+		}
+
+		try {
+			$this->assert_publishable( self::decode( $draft_json ) );
+		} catch ( FlowPublishException $e ) {
+			return array_map( static fn ( $error ): array => $error->to_array(), $e->result->errors() );
+		}
+
+		return array();
+	}
+
+	/**
 	 * Validates and publishes a definition as the flow's active revision.
 	 *
 	 * @param int    $flow_id         Flow ID.

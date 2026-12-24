@@ -11,7 +11,7 @@ import { useEffect, useState } from '@wordpress/element';
 export type Route =
 	| { view: 'flows' }
 	| { view: 'flow'; id: number }
-	| { view: 'deliveries'; flow?: number }
+	| { view: 'deliveries'; flow?: number; status?: string }
 	| { view: 'delivery'; id: number }
 	| { view: 'credentials' }
 	| { view: 'status' };
@@ -47,9 +47,16 @@ export function parseRoute( search: string ): Route {
 
 	if ( view === 'deliveries' ) {
 		const flow = idOf( params.get( 'flow' ) );
-		return flow === null
-			? { view: 'deliveries' }
-			: { view: 'deliveries', flow };
+		const state = params.get( 'state' );
+		const route: Route = { view: 'deliveries' };
+		if ( flow !== null ) {
+			route.flow = flow;
+		}
+		// Only a plain state code; the list checks it against the known states.
+		if ( state !== null && /^[a-z_]{1,32}$/.test( state ) ) {
+			route.status = state;
+		}
+		return route;
 	}
 
 	if ( view === 'status' || view === 'credentials' ) {
@@ -71,6 +78,7 @@ export function routeSearch( search: string, route: Route ): string {
 	params.delete( 'view' );
 	params.delete( 'flow' );
 	params.delete( 'delivery' );
+	params.delete( 'state' );
 	if ( route.view !== 'flows' ) {
 		params.set( 'view', route.view );
 	}
@@ -79,6 +87,9 @@ export function routeSearch( search: string, route: Route ): string {
 	}
 	if ( route.view === 'deliveries' && route.flow !== undefined ) {
 		params.set( 'flow', String( route.flow ) );
+	}
+	if ( route.view === 'deliveries' && route.status !== undefined ) {
+		params.set( 'state', route.status );
 	}
 	if ( route.view === 'delivery' ) {
 		params.set( 'delivery', String( route.id ) );

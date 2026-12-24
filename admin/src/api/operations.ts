@@ -9,6 +9,20 @@
 import type { Client } from './client';
 import { bool, int, list, nint, nstr, obj, str } from './parse';
 
+/**
+ * The send gate as the screens name it. The server sends null when sending is allowed and the
+ * blocking reason's code otherwise; anything else is unknown.
+ *
+ * @param raw `send_gate` as received.
+ */
+function sendGate( raw: unknown ): string {
+	if ( raw === null ) {
+		return 'allowed';
+	}
+
+	return typeof raw === 'string' && raw !== '' ? raw : 'unknown';
+}
+
 export const CREDENTIAL_TYPES = [
 	'bearer',
 	'basic',
@@ -162,7 +176,7 @@ export function parseSettings( raw: unknown ): Settings {
 			current: str( origin.current ),
 			matches: bool( origin.matches ),
 		},
-		sendGate: str( data.send_gate, 'unknown' ),
+		sendGate: sendGate( data.send_gate ),
 		waiting: nint( data.waiting ),
 		retentionDays: int( data.retention_days, RETENTION_DAYS.default ),
 		deleteDataOnUninstall: bool( data.delete_data_on_uninstall ),
@@ -173,8 +187,21 @@ export function parseSettings( raw: unknown ): Settings {
 	};
 }
 
-export async function getSettings( client: Client ): Promise< Settings > {
-	return parseSettings( ( await client.get( 'settings' ) ).data );
+/** Settings requests in flight, per client: cards that load at once share one request. */
+const settingsInFlight = new WeakMap< Client, Promise< Settings > >();
+
+export function getSettings( client: Client ): Promise< Settings > {
+	const pending = settingsInFlight.get( client );
+	if ( pending !== undefined ) {
+		return pending;
+	}
+
+	const request = client
+		.get( 'settings' )
+		.then( ( response ) => parseSettings( response.data ) )
+		.finally( () => settingsInFlight.delete( client ) );
+	settingsInFlight.set( client, request );
+	return request;
 }
 
 export interface SettingsChange {
@@ -227,7 +254,14 @@ export interface Health {
 	/** Records awaiting re-encryption; null when unknown or no key is ready. */
 	reencryption: number | null;
 	sendGate: string;
-	queue: { waiting: number | null; oldestWaitingAt: string | null };
+	queue: {
+		waiting: number | null;
+		oldestWaitingAt: string | null;
+		/** Due for more than 15 minutes: background jobs are probably not running. */
+		overdue: number | null;
+		/** Live deliveries that failed or ended unknown in the last 24 hours. */
+		problemsLastDay: number | null;
+	};
 	scheduler: {
 		available: boolean;
 		watchdogScheduled: boolean | null;
@@ -281,10 +315,12 @@ export function parseHealth( raw: unknown ): Health {
 			previous: str( key.previous, 'unknown' ),
 		},
 		reencryption: nint( data.reencryption ),
-		sendGate: str( data.send_gate, 'unknown' ),
+		sendGate: sendGate( data.send_gate ),
 		queue: {
 			waiting: nint( queue.waiting ),
 			oldestWaitingAt: nstr( queue.oldest_waiting_at ),
+			overdue: nint( queue.overdue ),
+			problemsLastDay: nint( queue.problems_last_day ),
 		},
 		scheduler: {
 			available: bool( scheduler.available ),

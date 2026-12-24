@@ -59,19 +59,20 @@ export function issuesByTab(
 }
 
 /**
- * A new flow's starting definition: the first trigger, an empty object payload, an empty
- * destination URL and the catalog's default limits. It is a draft: it has issues (no URL)
- * until the administrator fills it in.
+ * A new flow's starting definition: no trigger chosen yet, an empty object payload, an empty
+ * destination URL and the catalog's default limits. It is a draft: it has issues (no trigger,
+ * no URL) until the administrator fills it in.
  *
  * @param catalog Catalog.
  */
 export function starterDefinition( catalog: Catalog ): JsonObject {
+	// The catalog only supplies the default limits: no trigger is preselected.
 	return new JsonObject( [
 		[ 'schema_version', catalog.schemaVersion ],
 		[
 			'trigger',
 			new JsonObject( [
-				[ 'id', catalog.triggers[ 0 ]?.id ?? '' ],
+				[ 'id', '' ],
 				[ 'options', new JsonObject() ],
 			] ),
 		],

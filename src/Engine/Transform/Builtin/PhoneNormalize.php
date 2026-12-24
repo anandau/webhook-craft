@@ -57,6 +57,34 @@ final class PhoneNormalize extends BuiltinTransformer {
 	}
 
 	/**
+	 * A phone number in E.164, read as dialled in `$region`; null when it is empty, too long,
+	 * not valid for the metadata, or the host cannot run the library. Never a guess.
+	 *
+	 * @param string $text   The number as typed.
+	 * @param string $region ISO 3166 country it is dialled in, such as `IN`.
+	 */
+	public static function e164( string $text, string $region ): ?string {
+		$text = trim( $text );
+		if ( '' === $text || strlen( $text ) > self::MAX_INPUT_BYTES || 1 !== preg_match( '//u', $text ) || ! self::host_supports() ) {
+			return null;
+		}
+
+		$util = PhoneNumberUtil::getInstance();
+		if ( ! in_array( $region, $util->getSupportedRegions(), true ) ) {
+			// Without a known country, only a number written with its country code is read.
+			$region = 'ZZ';
+		}
+
+		try {
+			$number = $util->parse( $text, $region );
+		} catch ( NumberParseException ) {
+			return null;
+		}
+
+		return $util->isValidNumber( $number ) ? $util->format( $number, PhoneNumberFormat::E164 ) : null;
+	}
+
+	/**
 	 * Definition.
 	 */
 	protected function build_definition(): TransformerDefinition {

@@ -25,6 +25,10 @@ use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
  * - Revoking is permanent and blocks use; the row stays for history.
  */
 final class CredentialRepository {
+	/**
+	 * Seconds a create waits for another create of this site to finish.
+	 */
+	public const NAME_LOCK_WAIT = 3;
 
 	/**
 	 * Constructor.
@@ -48,13 +52,63 @@ final class CredentialRepository {
 	 * @param array<string, mixed> $public_config Public configuration.
 	 * @param array<string, mixed> $secret        Secret members.
 	 * @param int                  $user_id       Acting user.
-	 * @throws PersistenceException When a part is invalid or the insert fails.
+	 * @throws PersistenceException When a part is invalid, an active credential already has the
+	 *                              name (`webhook_craft_credential_name_taken`), another create
+	 *                              holds the name lock too long (`webhook_craft_credential_busy`)
+	 *                              or the insert fails.
 	 */
 	public function create( string $name, CredentialType $type, array $public_config, array $secret, int $user_id ): CredentialRecord {
 		$name = RecordName::normalize( $name );
 		self::check( CredentialRules::public_config_error( $type, $public_config ) );
 		self::check( CredentialRules::secret_error( $type, $secret ) );
 
+		$wpdb = $this->wpdb;
+		// Flows pick credentials by name, so two active credentials may not share one: the
+		// wrong one could be revoked or chosen. A revoked credential's name may be used again.
+		// Creates take one session lock in turn, and the insert itself checks the name and that
+		// this session still holds the lock, so two creates with the same name cannot both pass.
+		$lock = $this->name_lock();
+		if ( '1' !== Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock, self::NAME_LOCK_WAIT ) ) ) ) {
+			throw new PersistenceException( 'webhook_craft_credential_busy' );
+		}
+
+		try {
+			return $this->insert_locked( $name, $type, $public_config, $secret, $user_id, $lock );
+		} finally {
+			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+		}
+	}
+
+	/**
+	 * The session lock name that serializes credential creates for this database and table
+	 * prefix (at most 64 characters).
+	 *
+	 * @throws PersistenceException When the query fails.
+	 */
+	public function name_lock(): string {
+		$wpdb = $this->wpdb;
+		$name = Database::read( $wpdb, $wpdb->get_var( $wpdb->prepare( "SELECT CONCAT('webhook_craft_credname_', LEFT(SHA2(CONCAT(DATABASE(), '.', %s), 256), 32))", $wpdb->prefix ) ) );
+		if ( ! is_string( $name ) || '' === $name ) {
+			throw new PersistenceException( 'webhook_craft_database_error' );
+		}
+
+		return $name;
+	}
+
+	/**
+	 * Stores the credential if this session still holds the name lock and no active credential
+	 * has the name, both checked by the insert itself. wpdb reconnects and replays a statement
+	 * after the server went away, and the new session holds no lock: then nothing is stored.
+	 *
+	 * @param string               $name          Normalized name.
+	 * @param CredentialType       $type          Type.
+	 * @param array<string, mixed> $public_config Public configuration.
+	 * @param array<string, mixed> $secret        Secret members.
+	 * @param int                  $user_id       Acting user.
+	 * @param string               $lock          Name lock this session took.
+	 * @throws PersistenceException When the name is taken, the lock was lost or the insert fails.
+	 */
+	private function insert_locked( string $name, CredentialType $type, array $public_config, array $secret, int $user_id, string $lock ): CredentialRecord {
 		$wpdb   = $this->wpdb;
 		$uuid   = wp_generate_uuid4();
 		$now    = $this->now();
@@ -63,23 +117,37 @@ final class CredentialRepository {
 			$public[ (string) $member ] = (string) $value;
 		}
 
-		$inserted = $wpdb->insert(
-			$this->table(),
-			array(
-				'uuid'               => $uuid,
-				'name'               => $name,
-				'type'               => $type->value,
-				'public_config_json' => (string) wp_json_encode( (object) $public ),
-				'secret_cipher'      => $this->vault->encrypt( (string) wp_json_encode( $secret ), self::context( $uuid ) ),
-				'key_version'        => (string) $this->vault->current_key_id(),
-				'created_by'         => $user_id,
-				'created_at'         => $now,
-				'updated_at'         => $now,
-			),
-			array( '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s' )
+		$inserted = Database::rows(
+			$wpdb,
+			$wpdb->query(
+				(string) $wpdb->prepare(
+					'INSERT INTO %i (uuid, name, type, public_config_json, secret_cipher, key_version, created_by, created_at, updated_at) SELECT %s, %s, %s, %s, %s, %s, %d, %s, %s FROM DUAL WHERE IS_USED_LOCK(%s) = CONNECTION_ID() AND NOT EXISTS (SELECT 1 FROM %i WHERE name = %s AND revoked_at IS NULL)',
+					$this->table(),
+					$uuid,
+					$name,
+					$type->value,
+					(string) wp_json_encode( (object) $public ),
+					$this->vault->encrypt( (string) wp_json_encode( $secret ), self::context( $uuid ) ),
+					(string) $this->vault->current_key_id(),
+					$user_id,
+					$now,
+					$now,
+					$lock,
+					$this->table(),
+					$name
+				)
+			)
 		);
 
-		if ( 1 !== Database::rows( $wpdb, $inserted ) || $wpdb->insert_id < 1 ) {
+		if ( 0 === $inserted ) {
+			// Nothing stored: the name is taken, or this session no longer holds the lock.
+			$taken = Database::count(
+				$wpdb,
+				$wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE name = %s AND revoked_at IS NULL', $this->table(), $name ) )
+			);
+			throw new PersistenceException( $taken > 0 ? 'webhook_craft_credential_name_taken' : 'webhook_craft_database_error' );
+		}
+		if ( 1 !== $inserted || $wpdb->insert_id < 1 ) {
 			throw new PersistenceException( 'webhook_craft_database_error' );
 		}
 

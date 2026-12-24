@@ -33,6 +33,12 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	);
 	await expectAccessible( page );
 
+	// A new flow starts with no trigger chosen (UX-08); triggers are grouped by source.
+	await expect( app( page ) ).toContainText( 'Choose a trigger' );
+	await page
+		.getByLabel( 'When this happens' )
+		.selectOption( 'wp.post.published' );
+
 	// Saved without a destination: the server lists the problem on its tab, and Publish stays
 	// unavailable until the draft has none.
 	await page.getByRole( 'button', { name: 'Save draft' } ).click();

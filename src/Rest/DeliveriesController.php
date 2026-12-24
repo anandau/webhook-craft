@@ -88,6 +88,8 @@ final class DeliveriesController {
 		$detail['revision_id'] = $delivery->revision_id;
 		$detail['event_uuid']  = $delivery->event_uuid;
 		$detail['has_request'] = $delivery->has_request;
+		$detail['retry_mode']  = $delivery->retry_mode;
+		$detail['flow_name']   = $this->services->flows->find( $delivery->flow_id )?->name;
 		$detail['request']     = $this->request( $delivery );
 		$detail['attempts']    = array_map( array( self::class, 'attempt' ), $this->services->history->attempts( $id ) );
 		$detail['replay']      = array(
