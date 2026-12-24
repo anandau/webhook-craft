@@ -31,15 +31,43 @@ final class OutputPolicy {
 	private const PATTERN = '~[a-z][a-z0-9+.\-]*://|//[a-z0-9\-]+\.[a-z]|\bwww\.[a-z0-9\-]|[^\s"\'<>@]+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)+~i';
 
 	/**
-	 * Whether a text holds a URL or an email address. JSON escapes (`\/`, `\u0040`) are read
-	 * as the characters they stand for.
+	 * Whether a text holds a URL or an email address. JSON escapes (`\/`, `\u0040`) and JSON
+	 * Pointer escapes (`~1`) are read as the characters they stand for.
 	 *
 	 * @param string $text Text.
 	 */
 	public static function exposes( string $text ): bool {
-		$plain = str_ireplace( array( '\\/', '\\u002f', '\\u0040' ), array( '/', '/', '@' ), $text );
+		$plain = str_ireplace( array( '\\/', '\\u002f', '\\u0040', '~1' ), array( '/', '/', '@', '/' ), $text );
 
 		return 1 === preg_match( self::PATTERN, $plain );
+	}
+
+	/**
+	 * Validation issues safe for an agent: each JSON Pointer segment that holds a URL or an
+	 * email address, read without its pointer escapes, is replaced by `[withheld]`. The rest of
+	 * the location stays, so the issue can still be found. A draft may hold any object key, and
+	 * a key is part of the pointer.
+	 *
+	 * @param list<array<string, mixed>> $issues Issues as `FlowValidationError::to_array()` gives them.
+	 * @return list<array<string, mixed>>
+	 */
+	public static function issues( array $issues ): array {
+		$safe = array();
+		foreach ( $issues as $issue ) {
+			$pointer = $issue['pointer'] ?? null;
+			if ( is_string( $pointer ) && '' !== $pointer ) {
+				$segments = explode( '/', $pointer );
+				foreach ( $segments as $index => $segment ) {
+					if ( self::exposes( str_replace( array( '~1', '~0' ), array( '/', '~' ), $segment ) ) ) {
+						$segments[ $index ] = self::WITHHELD;
+					}
+				}
+				$issue['pointer'] = implode( '/', $segments );
+			}
+			$safe[] = $issue;
+		}
+
+		return $safe;
 	}
 
 	/**

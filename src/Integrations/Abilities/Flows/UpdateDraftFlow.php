@@ -10,12 +10,13 @@ declare(strict_types=1);
 namespace WPVibes\WebhookCraft\Integrations\Abilities\Flows;
 
 use Throwable;
-use WP_Error;
 use WPVibes\WebhookCraft\Engine\Json\JsonSerializer;
 use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
 use WPVibes\WebhookCraft\Integrations\Abilities\AgentError;
+use WPVibes\WebhookCraft\Integrations\Abilities\OutputPolicy;
 use WPVibes\WebhookCraft\Integrations\Abilities\Schemas;
 use WPVibes\WebhookCraft\Rest\RestServices;
+use WP_Error;
 
 /**
  * `webhook-craft/update-draft-flow`: replaces a flow's draft, renames it, or both, with the
@@ -134,7 +135,7 @@ final class UpdateDraftFlow extends DraftAbility {
 
 		return self::summary( $saved, $revision ) + array(
 			'destination_configured' => $kept,
-			'issues'                 => $issues,
+			'issues'                 => OutputPolicy::issues( $issues ),
 		);
 	}
 }

@@ -10,11 +10,12 @@ declare(strict_types=1);
 namespace WPVibes\WebhookCraft\Integrations\Abilities\Flows;
 
 use Throwable;
-use WP_Error;
 use WPVibes\WebhookCraft\Engine\Json\JsonSerializer;
 use WPVibes\WebhookCraft\Integrations\Abilities\AgentError;
+use WPVibes\WebhookCraft\Integrations\Abilities\OutputPolicy;
 use WPVibes\WebhookCraft\Integrations\Abilities\Schemas;
 use WPVibes\WebhookCraft\Rest\RestServices;
+use WP_Error;
 
 /**
  * `webhook-craft/create-draft-flow`: a new flow, disabled and unpublished, with no destination
@@ -123,7 +124,7 @@ final class CreateDraftFlow extends DraftAbility {
 
 		return self::summary( $flow, null ) + array(
 			'destination_configured' => false,
-			'issues'                 => $issues,
+			'issues'                 => OutputPolicy::issues( $issues ),
 		);
 	}
 }

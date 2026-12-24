@@ -10,12 +10,13 @@ declare(strict_types=1);
 namespace WPVibes\WebhookCraft\Integrations\Abilities\Flows;
 
 use Throwable;
-use WP_Error;
 use WPVibes\WebhookCraft\Application\Settings\AgentSettings;
 use WPVibes\WebhookCraft\Engine\Json\StrictJsonDecoder;
 use WPVibes\WebhookCraft\Integrations\Abilities\AgentError;
+use WPVibes\WebhookCraft\Integrations\Abilities\OutputPolicy;
 use WPVibes\WebhookCraft\Integrations\Abilities\Schemas;
 use WPVibes\WebhookCraft\Rest\RestServices;
+use WP_Error;
 
 /**
  * `webhook-craft/get-flow`: one flow with its draft, or else its published definition, as an
@@ -114,7 +115,7 @@ final class GetFlow extends FlowAbility {
 			'definition_source' => null === $draft ? ( null === $revision ? 'none' : 'active' ) : 'draft',
 			'definition_json'   => null === $view ? null : $view[0],
 			'destination'       => null === $view ? array( 'configured' => false ) : $view[1],
-			'issues'            => $issues,
+			'issues'            => OutputPolicy::issues( $issues ),
 		);
 	}
 }

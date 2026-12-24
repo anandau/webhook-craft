@@ -149,13 +149,22 @@ final class DefinitionView {
 			return $value;
 		}
 
-		$entries = array();
-		$used    = array();
-		foreach ( $value->object_entries() as list( $key, $member ) ) {
-			$key = OutputPolicy::exposes( $key ) ? self::free_key( $used ) : $key;
+		// Every key that stays is reserved first, so a placeholder never takes a later key's
+		// name, such as a literal `[withheld]` or `[withheld] 2`.
+		$used = array();
+		foreach ( $value->object_entries() as list( $key ) ) {
+			if ( ! OutputPolicy::exposes( $key ) ) {
+				$used[ $key ] = true;
+			}
+		}
 
-			$used[ $key ] = true;
-			$entries[]    = array( $key, self::withhold( $member ) );
+		$entries = array();
+		foreach ( $value->object_entries() as list( $key, $member ) ) {
+			if ( OutputPolicy::exposes( $key ) ) {
+				$key          = self::free_key( $used );
+				$used[ $key ] = true;
+			}
+			$entries[] = array( $key, self::withhold( $member ) );
 		}
 
 		return DataValue::object_from_entries( $entries );

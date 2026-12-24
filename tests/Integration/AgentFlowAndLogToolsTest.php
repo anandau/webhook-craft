@@ -277,6 +277,67 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 		self::assertSame( self::definition( $changed, self::DESTINATION ), $this->flows()->draft( $this->flows()->find( $flow->id ) ?? $after ) );
 	}
 
+	public function test_issue_locations_that_hold_a_url_or_an_email_are_withheld(): void {
+		$this->register_groups( array( AgentSettings::READ, AgentSettings::DRAFTS ), $this->clock, $this->vault );
+		$flow = $this->live_flow( 'Half-finished draft' );
+
+		// A person saved a draft whose destination and payload hold unknown members named by a
+		// URL and an email; drafts may be invalid, and an unknown member is named in its issue.
+		$destination = substr( self::DESTINATION, 0, -1 ) . ',"https://receiver.shop.test/private-path":1}';
+		$payload     = '{"kind":"literal","value":"x","ops@shop.test":1}';
+		$current     = $this->flows()->find( $flow->id );
+		self::assertNotNull( $current );
+		$this->flows()->save_draft( $flow->id, self::definition( $payload, $destination ), $current->lock_version, get_current_user_id() );
+
+		foreach ( array( 'direct', 'rest' ) as $channel ) {
+			$read = 'direct' === $channel ? self::tool( 'get-flow', array( 'id' => $flow->id ) ) : self::rest( 'get-flow', array( 'id' => $flow->id ) )->get_data();
+			self::assertIsArray( $read, $channel );
+			self::assertSame( 'draft', $read['definition_source'] );
+			$pointers = array_column( $read['issues'], 'pointer' );
+			self::assertContains( '/destination/[withheld]', $pointers, $channel );
+			self::assertContains( '/payload/[withheld]', $pointers, $channel );
+			self::assert_nothing_secret( $read, $channel );
+		}
+
+		// A draft update keeps that destination, so its issues come back too: withheld the same way.
+		$after = $this->flows()->find( $flow->id );
+		self::assertNotNull( $after );
+		$updated = self::rest(
+			'update-draft-flow',
+			array(
+				'id'              => $flow->id,
+				'lock_version'    => $after->lock_version,
+				'definition_json' => self::definition( '{"kind":"literal","value":"x"}', null ),
+			)
+		);
+		self::assertSame( 200, $updated->get_status(), self::code( $updated ) );
+		$data = $updated->get_data();
+		self::assertIsArray( $data );
+		self::assertContains( '/destination/[withheld]', array_column( $data['issues'], 'pointer' ) );
+		self::assert_nothing_secret( $data, 'update' );
+	}
+
+	public function test_object_keys_withheld_next_to_placeholder_like_keys_never_collide(): void {
+		$this->register_groups( array( AgentSettings::READ ), $this->clock, $this->vault );
+		$cases = array(
+			'URL key first'         => array( '{"jane@shop.test":1,"[withheld]":2}', '{"[withheld] 2":1,"[withheld]":2}' ),
+			'placeholder key first' => array( '{"[withheld]":2,"jane@shop.test":1}', '{"[withheld]":2,"[withheld] 2":1}' ),
+			'several and numbered'  => array( '{"a@shop.test":1,"[withheld] 2":2,"https://x.shop.test":3,"[withheld]":4,"keep":5}', '{"[withheld] 3":1,"[withheld] 2":2,"[withheld] 4":3,"[withheld]":4,"keep":5}' ),
+		);
+
+		foreach ( $cases as $label => list( $object, $seen ) ) {
+			$flows   = $this->flows();
+			$flow    = $flows->create( $label, get_current_user_id() );
+			$payload = '{"kind":"literal","value":' . $object . '}';
+			$flows->save_draft( $flow->id, self::definition( $payload, null ), $flow->lock_version, get_current_user_id() );
+
+			$read = self::tool( 'get-flow', array( 'id' => $flow->id ) );
+			self::assertIsArray( $read, $label . ': the read succeeds.' );
+			self::assertSame( self::definition( '{"kind":"literal","value":' . $seen . '}', null ), $read['definition_json'], $label . ': every kept member is exact; each withheld key is unique.' );
+			self::assert_nothing_secret( $read, $label );
+		}
+	}
+
 	public function test_log_tools_need_view_logs_and_show_codes_only(): void {
 		$this->register_groups( array( AgentSettings::LOGS ), $this->clock, $this->vault );
 		$flow    = $this->live_flow( 'Logged flow' );
@@ -480,7 +541,8 @@ final class AgentFlowAndLogToolsTest extends IntegrationTestCase {
 	 * @param string $label   Label.
 	 */
 	private static function assert_nothing_secret( mixed $answers, string $label ): void {
-		$json = str_replace( '\/', '/', (string) wp_json_encode( $answers ) );
+		// JSON escapes and JSON Pointer escapes are read as the characters they stand for.
+		$json = str_replace( array( '\/', '~1' ), '/', (string) wp_json_encode( $answers ) );
 		self::assertStringNotContainsString( '://', $json, $label . ': no URL.' );
 		self::assertDoesNotMatchRegularExpression( '/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/', $json, $label . ': no email.' );
 		foreach ( self::SECRETS as $secret ) {

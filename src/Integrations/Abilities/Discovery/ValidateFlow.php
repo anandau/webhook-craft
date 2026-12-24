@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Integrations\Abilities\Discovery;
 
+use WPVibes\WebhookCraft\Integrations\Abilities\OutputPolicy;
 use WPVibes\WebhookCraft\Integrations\Abilities\Schemas;
 use WPVibes\WebhookCraft\Rest\RestServices;
 
@@ -75,7 +76,7 @@ final class ValidateFlow extends DiscoveryAbility {
 
 		return array(
 			'valid'  => array() === $errors,
-			'errors' => $errors,
+			'errors' => OutputPolicy::issues( $errors ),
 		);
 	}
 }
