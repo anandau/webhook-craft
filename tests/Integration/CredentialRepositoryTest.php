@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace WPVibes\WebhookCraft\Tests\Integration;
 
 use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\PersistenceException;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
@@ -134,6 +135,33 @@ final class CredentialRepositoryTest extends IntegrationTestCase {
 		// Every create releases the lock, whether it stored a credential or refused.
 		$this->credentials->create( 'Unshared', CredentialType::BEARER, array(), array( 'token' => self::TOKEN ), 1 );
 		self::assertSame( '1', (string) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT IS_FREE_LOCK(%s)', $lock ) ) );
+	}
+
+	public function test_a_create_whose_session_is_replaced_stores_nothing(): void {
+		// The server goes away just before the insert; wpdb reconnects and replays it. Another
+		// create takes the released lock and stores the same name first.
+		$connection         = $this->connection();
+		$faulty             = new CredentialRepository( $connection, $this->vault, new FixedClock() );
+		$competitor         = null;
+		$connection->before = array(
+			'/^INSERT INTO /' => function () use ( $connection, &$competitor ): void {
+				$connection->reconnect();
+				$competitor = $this->credentials->create( 'Shared', CredentialType::BEARER, array(), array( 'token' => self::TOKEN ), 1 );
+			},
+		);
+
+		self::assertSame( 'webhook_craft_credential_name_taken', self::failure( fn () => $faulty->create( 'Shared', CredentialType::BEARER, array(), array( 'token' => self::TOKEN ), 1 ) ) );
+		self::assertInstanceOf( CredentialRecord::class, $competitor );
+		self::assertSame( array( $competitor->uuid ), self::column( Schema::CREDENTIALS, 'uuid' ), 'Only the competing create stored the name.' );
+
+		// Without a competitor, the replayed insert on a session without the lock stores nothing.
+		$connection         = $this->connection();
+		$faulty             = new CredentialRepository( $connection, $this->vault, new FixedClock() );
+		$connection->before = array( '/^INSERT INTO /' => array( $connection, 'reconnect' ) );
+
+		self::assertSame( 'webhook_craft_database_error', self::failure( fn () => $faulty->create( 'Alone', CredentialType::BEARER, array(), array( 'token' => self::TOKEN ), 1 ) ) );
+		self::assertCount( 1, self::column( Schema::CREDENTIALS, 'id' ), 'Nothing more was stored.' );
+		self::assertSame( '1', (string) self::wpdb()->get_var( self::wpdb()->prepare( 'SELECT IS_FREE_LOCK(%s)', $this->credentials->name_lock() ) ) );
 	}
 
 	public function test_rotation_and_revocation(): void {
