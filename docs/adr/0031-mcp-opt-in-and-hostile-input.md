@@ -1,6 +1,6 @@
 # ADR-0031: MCP opt-in, hostile-input tests and the core beta review (checkpoint 6C)
 
-- Status: **Proposed (decision D91, PR for issue #7)**. It applies D79 (the fifth switch) and D82 (the MCP job) of the Phase 6 plan (PR #43), and builds on ADR-0029 and ADR-0030.
+- Status: **Accepted (D91: A, product owner, 2026-12-24, PR #47)**. It applies D79 (the fifth switch) and D82 (the MCP job) of the Phase 6 plan (PR #43), and builds on ADR-0029 and ADR-0030.
 - Date: 2026-12-24
 - Relates to:
   - ARCHITECTURE.md §12 (security and privacy), §17 (tests), §18 (Phase 6 gate), §21 (AI readiness).

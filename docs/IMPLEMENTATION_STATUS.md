@@ -34,7 +34,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 6A Abilities adapter: discovery and synthetic preview tools, switches, quota and audit (ADR-0029 accepted, D83: A; PR #44, `a96f054`)
   - [x] 6B Read, draft and log tools (ADR-0030 accepted, D85: A, D86: A; PR #45, `ffc374e`)
   - [x] Usability fixes from the 2026-12-23 test on a dummy site (31 findings; D87–D90; PR #46, `ca0ed0e`)
-  - [ ] 6C MCP switch, MCP Adapter test job, hostile-input tests, agent access guide and the core beta review (ADR-0031 proposed, D91; PR #47, in review)
+  - [ ] 6C MCP switch, MCP Adapter test job, hostile-input tests, agent access guide and the core beta review (ADR-0031 accepted, D91: A; D92: A; PR #47, in review)
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
@@ -52,25 +52,30 @@ Each gate of ARCHITECTURE.md §17 and the §18 / `docs/ROADMAP.md` phase gates f
 | Gate | Result |
 |---|---|
 | §17.1 Unit tests (resolver, AST, transforms, conditions, compiler, planner, classification) | Met, except: no test registers an extension from inside a registration callback (duplicate IDs and registration after freeze are tested) |
-| §17.2 WordPress integration | Met for: WooCommerce absent, migrations and reactivation, post/user/comment semantics, source permissions, classic and block checkout, HPOS on and off, guest and registered, deleted product, Unicode, dedupe, repeated transitions, independent flows, concurrent dedupe and claims, watchdog, lease fencing, frozen retries, credential rotation and revocation, erased requests, encryption and wrong key, nothing plain in tables or job arguments, privacy export and erasure, unauthorized REST, missing nonce, capability combinations, PII redaction, SSRF, invalid scheme and userinfo, CRLF, oversized input, fake DNS and HTTP. Met as changed by decisions: pause holds rather than cancels (D36); response excerpts never stored (D67). **Gaps:** see below |
-| §17.3 Admin browser tests | Met (seeded deliveries instead of sends in the browser site, D50; Publish disabled with the problem on its tab, UX-15). **Gap:** localization only covers dates and WordPress's language; no translated run |
+| §17.2 WordPress integration | Met for: WooCommerce absent, migrations and reactivation, post/user/comment semantics, source permissions, classic and block checkout, HPOS on and off, guest and registered, deleted product, Unicode, dedupe, repeated transitions, independent flows, concurrent dedupe and claims, watchdog, lease fencing, frozen retries, credential rotation and revocation, erased requests, encryption and wrong key, nothing plain in tables or job arguments, privacy export and erasure, unauthorized REST, missing nonce, capability combinations, PII redaction, SSRF, invalid scheme and userinfo, CRLF, oversized input, fake DNS and HTTP. Met as changed by decisions: pause holds rather than cancels (D36); response excerpts never stored (D67). **Gaps:** see below, settled by D92 |
+| §17.3 Admin browser tests | Met (seeded deliveries instead of sends in the browser site, D50; Publish disabled with the problem on its tab, UX-15). **Gap:** localization only covers dates and WordPress's language; no translated run (accepted for the beta, D92) |
 | §17.4 Performance and release | Met: no HTTP on source hooks; p95 capture 6–16 ms (target 100 ms); bounded queues and screens on 10,000 rows; retention batches; no fatals; no external HTTP in CI; every trigger tested; zip installs on clean WordPress; Plugin Check; HPOS declared after both modes; versions recorded. **Open:** a release-level security review before public submission (ROADMAP); CI green on the final 6C head |
 | §18 Phases 0–5 | Met. Phase 5 "install on staging" was done as a clean-WordPress zip install in CI (D70) and the local dummy-site usability test; no live site (D65) |
 | §18 Phase 6 | Met once PR #47 is green and approved: discovery, read, draft and log tools; permissions; output redaction; no network and no send; MCP opt-in with the adapter tested; works without the adapter |
 
-**Gaps found by the review** (decision D92 on PR #47):
+**Gaps found by the review, and how D92: A settled them** (product owner, 2026-12-24, PR #47):
 
-1. No test of the WooCommerce `failed` order status (paid, cancelled and completed are tested).
-2. No test of a variable product's line item (only a simple product).
-3. No test that the plugin registers its hooks and routes only once when booted twice.
-4. No test of extension registration from inside a registration callback.
-5. No test asserting that no transaction or lock is open while a request is sent (the design commits the claim first, ADR-0017).
-6. No test that a test send does not block the live event's delivery for the same record.
-7. No test of the network-activation refusal.
-8. No stored-XSS test (markup in a flow name, credential name or payload text rendered as text).
-9. Multisite: no CI job runs a network.
-10. Localization: no translated run; there are no translation files yet.
-11. A release-level security review is planned before public submission and not yet done.
+Covered by new tests in this checkpoint:
+1. The WooCommerce `failed` status: a status change only, never paid, cancelled or completed; repeated moves count (`OrderTriggersTest`).
+2. A variable product's line item: the parent's product ID, the variation's ID, its own SKU and exact money (`OrderProviderTest`).
+3. Booting twice adds no hook callback and no route (`BootAndActivationTest`).
+4. Registration from inside a registration: the same ID nested is a duplicate; another ID is fine; an entry that freezes the registry while it registers is not added (`RegistryTest`). Writing this test found that last case was possible; the registry now checks after the entry's code has run.
+5. While a request is sent, another session sees the committed claim and can lock the row at once (`DeliveryWorkerTest`).
+6. Test sends of a record, before and after its live event, never block or replace the live delivery (`EventDispatcherTest`).
+7. Network activation is refused only on a multisite network (`BootAndActivationTest`).
+8. Markup saved in a flow name, destination host, credential name or error code is shown as text in the flow list, delivery history and credentials list (`admin/tests/stored-markup.test.tsx`).
+
+Accepted for the beta only:
+9. Multisite: no CI job runs a network; documented in `docs/COMPATIBILITY.md`.
+10. Localization: checked once translation files exist.
+11. A release-level security review before any public submission.
+
+The Phase 5 "install on staging" gate is met by the clean-WordPress zip install in CI (D70) and the dummy-site usability test, as there is no live site (D65).
 
 ## Phase 6, checkpoint 6B: what exists (merged)
 

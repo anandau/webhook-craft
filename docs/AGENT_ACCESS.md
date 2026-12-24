@@ -27,6 +27,8 @@ Design records: ADR-0029 (discovery tools), ADR-0030 (read, draft and log tools)
    | Also offer to MCP clients | Offers the discovery, read-flow and delivery-log tools that are on to MCP clients too. Never the draft tools. It turns no tool on by itself | — |
 
    Each switch is independent: turning one on turns on nothing else.
+
+   Before turning on *Read flows*, check that no flow has a secret or personal data typed into its payload or conditions: agents see that text. Secrets belong under **Credentials** (see [what the tools return](#the-tools-and-what-each-cannot-do)).
 2. Choose **Save agent access**. Saving changes a local setting only; it sends nothing.
 3. Give the agent a way to sign in (below).
 
@@ -65,7 +67,12 @@ Nothing an agent did needs undoing beyond drafts it wrote: a draft never changes
 
 ## The tools, and what each cannot do
 
-All tools work with made-up data or with codes, never send a request, and never return a web address, an email address, a secret or a delivery's contents. Any text that looks like a web address or an email address comes back as `[withheld]`.
+No tool sends a request. What the tools return:
+
+- **Always withheld:** flow destinations (address, headers, query and credential; only the method, body format, timeout and authentication type are shown), stored credentials, delivery requests and responses, and the customer a delivery concerned. Any text that looks like a web address or an email address comes back as `[withheld]`.
+- **Shown:** the discovery tools work only with the plugin's made-up samples and the values the agent sends. The read-flow tools return your real flow names and the text typed into a flow's payload and conditions, except text holding a web address or an email address (decision D85). The delivery-log tools return states, times and codes.
+
+So **never type a secret or personal data into a payload or condition**. An agent with *Read flows* on can see it. Store API keys and tokens under **Credentials**, where no tool can read them.
 
 | Tool | Group | What it does | What it cannot do |
 |---|---|---|---|

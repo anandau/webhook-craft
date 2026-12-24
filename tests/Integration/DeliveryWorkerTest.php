@@ -487,6 +487,29 @@ final class DeliveryWorkerTest extends IntegrationTestCase {
 		self::assertSame( array(), self::attempts( $delivery->id ) );
 	}
 
+	public function test_no_transaction_or_row_lock_is_held_while_a_request_is_sent(): void {
+		list( , $delivery ) = $this->queued( self::flow() );
+		$transport          = new FakeTransport( array( TransportResult::response( 202, null, 5 ) ) );
+		$other              = $this->connection();
+		$seen               = array();
+		$table              = self::wpdb()->prefix . Schema::DELIVERIES;
+
+		// While the request is "on the wire", another session sees the committed claim and can
+		// lock the row at once: the worker holds no transaction or row lock across the send.
+		$transport->during = static function () use ( $other, $table, $delivery, &$seen ): void {
+			$seen[] = (string) $other->get_var( (string) $other->prepare( 'SELECT status FROM %i WHERE id = %d', $table, $delivery->id ) );
+			$other->query( 'START TRANSACTION' );
+			$seen[] = (string) $other->get_var( (string) $other->prepare( 'SELECT id FROM %i WHERE id = %d FOR UPDATE NOWAIT', $table, $delivery->id ) );
+			$seen[] = $other->last_error;
+			$other->query( 'ROLLBACK' );
+		};
+		$this->worker( $transport )->run( $delivery->id );
+
+		self::assertCount( 1, $transport->requests, 'Sent once.' );
+		self::assertSame( array( DeliveryRecord::SENDING, (string) $delivery->id, '' ), $seen, 'The claim was committed before the send, and the row was free to lock.' );
+		self::assertSame( DeliveryRecord::DELIVERED, $this->reread( $delivery->id )->status );
+	}
+
 	public function test_a_delivery_erased_after_its_claim_is_blocked_and_never_sent(): void {
 		list( , $delivery ) = $this->queued( self::flow() );
 		self::wpdb()->update( self::wpdb()->prefix . Schema::DELIVERIES, array( 'data_subject_ref' => $this->vault->subject_ref( 'user:9' ) ), array( 'id' => $delivery->id ) );
