@@ -631,9 +631,67 @@ describe( 'agent access', () => {
 		);
 		expect( patches ).toHaveLength( 1 );
 		expect( patches[ 0 ]?.body ).toEqual( {
-			agent_access: { discovery: true },
+			agent_access: {
+				discovery: true,
+				read: false,
+				drafts: false,
+				logs: false,
+			},
 		} );
 		expect( container.textContent ).toContain( 'Agent access saved.' );
+		unmount();
+	} );
+
+	it( 'shows each group with its own switch, all off by default', async () => {
+		const client = fakeClient( {
+			'GET settings': settings( {
+				agent_access: { available: true },
+			} ),
+			'PATCH settings': settings( {
+				agent_access: { available: true, drafts: true },
+			} ),
+		} );
+		const { container, unmount } = await render(
+			<AgentControls client={ client } />
+		);
+		await flush();
+
+		const labels = [
+			'Discovery and synthetic preview tools',
+			'Read flows',
+			'Write drafts',
+			'Delivery logs',
+		];
+		for ( const label of labels ) {
+			const toggle = field( container, label ) as HTMLInputElement | null;
+			expect( toggle?.checked ).toBe( false );
+		}
+		expect( container.textContent ).toContain(
+			'An agent cannot set a destination, publish, enable or send'
+		);
+
+		await click( field( container, 'Write drafts' ) );
+		await click( button( container, 'Save agent access' ) );
+
+		const patches = client.sent.filter(
+			( sent ) => sent.method === 'PATCH'
+		);
+		expect( patches[ 0 ]?.body ).toEqual( {
+			agent_access: {
+				discovery: false,
+				read: false,
+				drafts: true,
+				logs: false,
+			},
+		} );
+		expect(
+			( field( container, 'Write drafts' ) as HTMLInputElement | null )
+				?.checked
+		).toBe( true );
+		expect(
+			( field( container, 'Read flows' ) as HTMLInputElement | null )
+				?.checked
+		).toBe( false );
 		unmount();
 	} );
 

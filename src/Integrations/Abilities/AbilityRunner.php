@@ -53,14 +53,15 @@ final class AbilityRunner {
 	 * The permission callback.
 	 *
 	 * @param AbilityInterface $ability Tool.
+	 * @param mixed            $input   Input, valid for the tool's input schema.
 	 */
-	public function permission( AbilityInterface $ability ): bool {
+	public function permission( AbilityInterface $ability, mixed $input = null ): bool {
 		$refusal = self::refusal( $ability );
 		if ( null === $refusal ) {
 			return true;
 		}
 
-		$this->audit( $ability, $refusal );
+		$this->audit( $ability, $refusal, $ability->target( is_array( $input ) ? $input : array() ) );
 
 		return false;
 	}
@@ -73,11 +74,14 @@ final class AbilityRunner {
 	 * @return array<string, mixed>|WP_Error
 	 */
 	public function execute( AbilityInterface $ability, mixed $input ): array|WP_Error {
+		$input  = is_array( $input ) ? $input : array();
+		$target = $ability->target( $input );
+
 		// WordPress checks permission before calling this; checked again in case a switch or a
 		// capability changed in between.
 		$refusal = self::refusal( $ability );
 		if ( null !== $refusal ) {
-			$this->audit( $ability, $refusal );
+			$this->audit( $ability, $refusal, $target );
 
 			return AgentError::of( $refusal, 403 );
 		}
@@ -85,27 +89,35 @@ final class AbilityRunner {
 		try {
 			$number = $this->records->charge( get_current_user_id() );
 		} catch ( PersistenceException ) {
-			$this->audit( $ability, 'webhook_craft_agent_quota_unavailable' );
+			$this->audit( $ability, 'webhook_craft_agent_quota_unavailable', $target );
 
 			return AgentError::of( 'webhook_craft_agent_quota_unavailable', 503 );
 		}
 
 		if ( $number > AgentRecords::LIMIT_PER_MINUTE ) {
-			$this->audit( $ability, 'webhook_craft_agent_rate_limited' );
+			$this->audit( $ability, 'webhook_craft_agent_rate_limited', $target );
 
 			return AgentError::of( 'webhook_craft_agent_rate_limited', 429 );
 		}
 
 		try {
-			$result = $ability->execute( is_array( $input ) ? $input : array(), ( $this->services )() );
+			$result = $ability->execute( $input, ( $this->services )() );
 		} catch ( Throwable $failure ) {
 			$result = AgentError::of( AgentError::code( $failure, 'webhook_craft_agent_failed' ), 500 );
 		}
 
 		try {
-			$this->records->audit( get_current_user_id(), self::full_name( $ability ), $result instanceof WP_Error ? (string) $result->get_error_code() : AgentRecords::OK );
+			$this->records->audit( get_current_user_id(), self::full_name( $ability ), $result instanceof WP_Error ? (string) $result->get_error_code() : AgentRecords::OK, $ability->target( $input, $result ) );
 		} catch ( PersistenceException ) {
 			return AgentError::of( 'webhook_craft_agent_audit_failed', 503 );
+		}
+
+		// The last check on every answer: no URL or email address leaves through any tool
+		// (ADR-0029, ADR-0030). Tools already withhold such values themselves.
+		if ( is_array( $result ) ) {
+			$clean = OutputPolicy::scrub( $result );
+
+			return is_array( $clean ) ? $clean : array();
 		}
 
 		return $result;
@@ -143,10 +155,11 @@ final class AbilityRunner {
 	 *
 	 * @param AbilityInterface $ability Tool.
 	 * @param string           $code    Reason.
+	 * @param int|null         $target  Target object ID.
 	 */
-	private function audit( AbilityInterface $ability, string $code ): void {
+	private function audit( AbilityInterface $ability, string $code, ?int $target ): void {
 		try {
-			$this->records->audit( get_current_user_id(), self::full_name( $ability ), $code );
+			$this->records->audit( get_current_user_id(), self::full_name( $ability ), $code, $target );
 		} catch ( PersistenceException ) {
 			// The call is refused either way.
 			return;

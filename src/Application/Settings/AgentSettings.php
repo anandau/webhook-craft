@@ -18,8 +18,9 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\PersistenceException;
  *
  * - The setting is one option holding `'1'` for each group switched on. Anything else stored,
  *   including a damaged option, reads as off.
- * - Only the groups that have tools can be switched: `discovery` in checkpoint 6A. The read,
- *   draft, log and MCP switches arrive with their tools in 6B and 6C, so no switch does nothing.
+ * - Only the groups that have tools can be switched: `discovery` (6A), and `read`, `drafts` and
+ *   `logs` (6B). The MCP switch arrives with its job in 6C, so no switch does nothing.
+ * - The switches are independent: turning one on turns on nothing else.
  *
  * Saving sends nothing and changes no flow or delivery.
  */
@@ -33,9 +34,24 @@ final class AgentSettings {
 	public const DISCOVERY = 'discovery';
 
 	/**
+	 * Reading flows: safe summaries and definitions without the destination.
+	 */
+	public const READ = 'read';
+
+	/**
+	 * Creating and changing drafts only; never publishing, enabling or the destination.
+	 */
+	public const DRAFTS = 'drafts';
+
+	/**
+	 * Delivery logs: summaries, attempts and codes; never a request, response, URL or header.
+	 */
+	public const LOGS = 'logs';
+
+	/**
 	 * Groups that can be switched on now.
 	 */
-	public const GROUPS = array( self::DISCOVERY );
+	public const GROUPS = array( self::DISCOVERY, self::READ, self::DRAFTS, self::LOGS );
 
 	/**
 	 * Whether a group is switched on.
@@ -107,15 +123,15 @@ final class AgentSettings {
 	/**
 	 * The switches for the REST answer, with whether this WordPress offers the Abilities API.
 	 *
-	 * @return array{agent_access: array{available: bool, discovery: bool}}
+	 * @return array{agent_access: array<string, bool>}
 	 */
 	public static function state(): array {
-		return array(
-			'agent_access' => array(
-				'available' => self::api_available(),
-				'discovery' => self::enabled( self::DISCOVERY ),
-			),
-		);
+		$state = array( 'available' => self::api_available() );
+		foreach ( self::GROUPS as $group ) {
+			$state[ $group ] = self::enabled( $group );
+		}
+
+		return array( 'agent_access' => $state );
 	}
 
 	/**

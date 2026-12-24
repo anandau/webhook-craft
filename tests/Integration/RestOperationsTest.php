@@ -492,11 +492,15 @@ final class RestOperationsTest extends IntegrationTestCase {
 				array(
 					'available' => AgentSettings::api_available(),
 					'discovery' => false,
+					'read'      => false,
+					'drafts'    => false,
+					'logs'      => false,
 				),
 				$state['agent_access']
 			);
 
-			foreach ( array( array( 'drafts' => true ), array( 'discovery' => 'yes' ) ) as $invalid ) {
+			// MCP arrives with its job in 6C, so there is no switch for it yet.
+			foreach ( array( array( 'mcp' => true ), array( 'discovery' => 'yes' ) ) as $invalid ) {
 				$response = self::call(
 					'PATCH',
 					'/settings',
@@ -516,6 +520,13 @@ final class RestOperationsTest extends IntegrationTestCase {
 
 			$kept = self::data( self::call( 'PATCH', '/settings', array( 'retention_days' => 30 ) ) );
 			self::assertTrue( $kept['agent_access']['discovery'], 'A switch left out is kept.' );
+
+			$drafts = self::data( self::call( 'PATCH', '/settings', array( 'agent_access' => array( 'drafts' => true ) ) ) );
+			self::assertSame(
+				array( true, false, true, false ),
+				array( $drafts['agent_access']['discovery'], $drafts['agent_access']['read'], $drafts['agent_access']['drafts'], $drafts['agent_access']['logs'] ),
+				'Each switch is independent: drafts turn on neither reading flows nor logs.'
+			);
 
 			wp_set_current_user( self::user( 'editor' ) );
 			self::assertContains( self::call( 'PATCH', '/settings', array( 'agent_access' => array( 'discovery' => false ) ) )->get_status(), array( 401, 403 ) );
