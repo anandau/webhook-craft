@@ -48,25 +48,25 @@ Checking the state never contacts the provider, so opening the screen costs noth
 
 ## What is sent to the AI provider
 
-Only when an administrator presses **Propose**, one request goes through the WordPress AI Client to the provider set up in Connectors. It contains:
+Only when an administrator presses **Propose**, the plugin calls the provider set up in Connectors through the WordPress AI Client: once, and a second time if the first reply was not in the expected format (see *Limits*). Each call contains:
 
-- the request text the administrator typed;
+- the request text the administrator typed, **exactly as typed**;
 - a description of the plugin's triggers, fields, conditions and formatting steps, with made-up examples;
-- for an existing flow, its setup without the destination address, headers, query values, credentials, and any web address or email address (shown to the model as `[withheld]`). Other text typed into the payload is sent.
+- for an existing flow, its setup without the destination address, headers, query values and authentication, and with any web address or email address replaced by `[withheld]`. Other text typed into the flow's payload is sent as it is.
 
-It never contains orders, users, comments, posts or delivery contents, credentials, destination addresses, the site address, or user names or emails.
+The plugin adds nothing else: it does not look up orders, users, comments, posts, delivery contents, stored credentials, the site address or user accounts for the prompt.
 
-**Do not keep secrets in payload text.** A value typed into a payload is sent to the model when you ask about that flow. Keep secrets in **Credentials**, which is never sent.
+**Do not type personal data or secrets into the request or into payload text.** Whatever you type in the request box, and any text typed into a payload that is not a web or email address, reaches the provider. Keep secrets in **Credentials**, which is never sent.
 
 ## What is kept
 
-One row per request in the AI request log: who asked, when, the kind of request, the flow if any, the outcome, the provider and model, and the token counts. **Never the request text or the reply.** Rows are removed after the retention period under **Settings** (30 days by default), and with all plugin data on uninstall if that is turned on.
+One row per proposal in the AI request log: who asked, when, the kind of request, the flow if any, the outcome, the provider and model, and the token counts. **Never the request text or the reply.** Rows are removed after the retention period under **Settings** (30 days by default), and with all plugin data on uninstall if that is turned on.
 
 ## Limits
 
-- 10 requests per administrator per hour. The 11th says to try again later.
-- At most 4,000 tokens in each reply and a 60-second timeout.
-- If a reply is not in the expected format, the plugin asks once more; if it still is not, the panel says the answer could not be used.
+- 10 proposals per administrator per hour. The 11th says to try again later.
+- If a reply is not in the expected format, the plugin asks once more; if it still is not, the panel says the answer could not be used. So one proposal can make two provider calls, and **the provider may charge for both**. The hourly limit counts proposals; the token counts in the log add up both calls.
+- Each call is limited to 4,000 output tokens and a 60-second timeout.
 
 ## What the model cannot do
 

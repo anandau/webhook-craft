@@ -813,7 +813,9 @@ describe( 'AI assistant', () => {
 
 		expect( container.textContent ).toContain( 'Off. Provider set up' );
 		expect( container.textContent ).toContain( 'Anthropic' );
-		expect( container.textContent ).toContain( 'No orders, customers' );
+		expect( container.textContent ).toContain(
+			'The plugin adds no orders, customers'
+		);
 		const toggle = field(
 			container,
 			'Let administrators use the AI assistant'

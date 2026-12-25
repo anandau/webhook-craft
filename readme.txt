@@ -36,7 +36,7 @@ Webhook Craft sends an HTTP request to an address you choose when something happ
 
 Webhook Craft connects only to the addresses that administrators enter as flow destinations, and sends them the data their flows define, when the flow's trigger fires or when an administrator sends a test or a replay. It collects no usage data. Check the terms and privacy policy of each service you send data to.
 
-**AI provider (optional).** If an administrator turns on the AI assistant under **Webhook Craft › Status**, each press of *Propose* sends one request, through the WordPress AI Client, to the AI provider the site set up in **Settings › Connectors** (for example OpenAI, Anthropic or Google, chosen by the site, not by this plugin). It sends the administrator's request text, a description of the plugin's triggers, fields and formatting steps, and for an existing flow its setup without destination addresses, headers, credentials, web addresses or email addresses. It never sends orders, users, comments, posts, delivery contents, the site address or user details. The provider may charge for each request under its own terms. Nothing is sent while the assistant is off, which is the default. Read the terms and privacy policy of the provider you connect.
+**AI provider (optional).** If an administrator turns on the AI assistant under **Webhook Craft › Status**, each press of *Propose* calls, through the WordPress AI Client, the AI provider the site set up in **Settings › Connectors** (for example OpenAI, Anthropic or Google, chosen by the site, not by this plugin): once, and once more if the first reply is not in the expected format. Each call sends the administrator's request text exactly as typed, a description of the plugin's triggers, fields and formatting steps, and for an existing flow its setup without its destination, headers and authentication, with web and email addresses withheld; other text typed into the payload is sent as it is. The plugin does not look up orders, users, comments, posts, delivery contents, stored credentials or the site address for the request, so do not type personal data or secrets into the request or into payload text. The provider may charge for each call under its own terms. Nothing is sent while the assistant is off, which is the default. Read the terms and privacy policy of the provider you connect.
 
 == Installation ==
 
@@ -74,7 +74,7 @@ On WordPress 6.9 or later, yes, if you allow it. Under **Status > Agent access**
 
 = What does the AI assistant need, and what does it send? =
 
-WordPress 7.0 or later, an AI provider set up in **Settings › Connectors**, and the switch under **Webhook Craft › Status › AI assistant**, which is off by default. Only administrators can use it. What it sends is listed under *External services* above; the plugin keeps a record of each request (who, when, the outcome and token counts), never its text. A proposal is only ever saved as a draft: you enter the destination and publish yourself.
+WordPress 7.0 or later, an AI provider set up in **Settings › Connectors**, and the switch under **Webhook Craft › Status › AI assistant**, which is off by default. Only administrators can use it. What it sends is listed under *External services* above; the plugin keeps a record of each proposal (who, when, the outcome and token counts), never its text. A proposal is only ever saved as a draft: you enter the destination and publish yourself.
 
 = What happens to my data when I delete the plugin? =
 

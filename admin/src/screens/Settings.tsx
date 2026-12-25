@@ -934,7 +934,7 @@ export function AiControls( {
 						</p>
 						<p>
 							{ __(
-								'When you ask, your description, the list of available fields and formatters, and the flow’s draft without its destination, web addresses or emails are sent to your AI provider, which may charge for it. No orders, customers, deliveries or credentials are sent. Each administrator can ask 10 times an hour; only the outcome and token counts are kept, never the text.',
+								'When you ask, your description, the list of available fields and formatters, and the flow’s draft without its destination, web addresses or emails are sent to your AI provider, which may charge for it. The plugin adds no orders, customers, deliveries or credentials, so do not type personal data or secrets into your description or the payload. An unusable reply is retried once, and the provider may charge for both calls. Each administrator can ask 10 times an hour; only the outcome and token counts are kept, never the text.',
 								'webhook-craft'
 							) }
 						</p>
