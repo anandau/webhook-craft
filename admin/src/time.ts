@@ -107,6 +107,49 @@ export function timeLabel( value: string | null ): string {
 	return minutes === 0 ? `${ text } UTC` : `${ text } UTC${ site.timeZone }`;
 }
 
+/**
+ * How long ago a time was, in the user's WordPress language: "just now", "6 minutes ago",
+ * "3 days ago". After a week it is the full date and time in the site's timezone
+ * (`timeLabel`), so a relative label never hides which day it was.
+ *
+ * @param value ISO 8601 time, or null.
+ * @param now   Current time in milliseconds.
+ */
+export function relativeTimeLabel(
+	value: string | null,
+	now: number = Date.now()
+): string {
+	if ( value === null ) {
+		return '—';
+	}
+
+	const date = new Date( value );
+	if ( Number.isNaN( date.getTime() ) ) {
+		return value;
+	}
+
+	const seconds = Math.round( ( date.getTime() - now ) / 1000 );
+	const ago = Math.abs( seconds );
+	if ( ago >= 7 * 86400 || typeof Intl.RelativeTimeFormat !== 'function' ) {
+		return timeLabel( value );
+	}
+
+	const format = new Intl.RelativeTimeFormat( site.locale, {
+		numeric: 'auto',
+	} );
+	if ( ago < 45 ) {
+		return format.format( 0, 'second' );
+	}
+	if ( ago < 3600 ) {
+		return format.format( Math.round( seconds / 60 ), 'minute' );
+	}
+	if ( ago < 86400 ) {
+		return format.format( Math.round( seconds / 3600 ), 'hour' );
+	}
+
+	return format.format( Math.round( seconds / 86400 ), 'day' );
+}
+
 function zoneName( date: Date, timeZone: string ): string | undefined {
 	return new Intl.DateTimeFormat( 'en-US', {
 		timeZone,

@@ -32,4 +32,23 @@ final class RecordName {
 
 		return $name;
 	}
+
+	/**
+	 * A name shortened to at most a number of bytes, on a whole character.
+	 *
+	 * @param string $name      Valid UTF-8 name.
+	 * @param int    $max_bytes Most bytes kept.
+	 */
+	public static function fit( string $name, int $max_bytes ): string {
+		$cut = substr( $name, 0, max( 0, $max_bytes ) );
+
+		// A cut inside a character leaves at most three bytes of it.
+		$tries = 0;
+		while ( $tries < 3 && '' !== $cut && 1 !== preg_match( '//u', $cut ) ) {
+			$cut = substr( $cut, 0, -1 );
+			++$tries;
+		}
+
+		return rtrim( $cut );
+	}
 }

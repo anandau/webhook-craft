@@ -18,6 +18,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryHistory;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\PersistenceException;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\RecordName;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\RevisionRecord;
 
 /**
@@ -51,8 +52,13 @@ final class FlowsController {
 		$per_page = self::integer( $request->get_param( 'per_page' ), 20 );
 		$search   = $request->get_param( 'search' );
 		$enabled  = $request->get_param( 'enabled' );
+		$view     = $request->get_param( 'view' );
 		$trigger  = $request->get_param( 'trigger' );
 		$order    = $request->get_param( 'orderby' );
+
+		// Drafts kept from before unpublished edits were tracked are removed once, so the list
+		// and its counts do not show them as edits. A failure leaves them for the next request.
+		$this->services->lifecycle->drop_published_drafts();
 
 		list( $rows, $total ) = $this->services->flows->page(
 			is_string( $search ) ? $search : '',
@@ -60,7 +66,8 @@ final class FlowsController {
 			is_string( $trigger ) && '' !== $trigger ? $trigger : null,
 			is_string( $order ) ? $order : 'updated',
 			$page,
-			$per_page
+			$per_page,
+			is_string( $view ) ? $view : null
 		);
 
 		// Recent delivery counts are one bounded query for the page; when it fails they are
@@ -83,12 +90,32 @@ final class FlowsController {
 				'recent_days' => DeliveryHistory::RECENT_DAYS,
 				'counts'      => (object) $activity[ $flow->id ]['counts'],
 				'last_at'     => RestResponse::time( $activity[ $flow->id ]['last_at'] ),
+				'last'        => null === $activity[ $flow->id ]['last'] ? null : array(
+					'status'      => $activity[ $flow->id ]['last']['status'],
+					'http_status' => $activity[ $flow->id ]['last']['http_status'],
+					'at'          => RestResponse::time( $activity[ $flow->id ]['last']['at'] ),
+				),
 			);
 
 			$items[] = $item;
 		}
 
-		return self::paged( $items, $total, $page, $per_page );
+		$response = self::paged( $items, $total, $page, $per_page );
+
+		// How many flows each tab of the list holds; unknown (null) when the count fails.
+		try {
+			$counts = $this->services->flows->view_counts();
+		} catch ( Throwable ) {
+			$counts = null;
+		}
+
+		$data = $response->get_data();
+		if ( is_array( $data ) ) {
+			$data['views'] = $counts;
+			$response->set_data( $data );
+		}
+
+		return $response;
 	}
 
 	/**
@@ -150,6 +177,34 @@ final class FlowsController {
 		}
 
 		return new WP_REST_Response( self::summary( $this->services->flows->create( $name, get_current_user_id() ), null ), 201 );
+	}
+
+	/**
+	 * `POST /flows/{id}/duplicate`: a disabled copy whose draft is the flow's draft, or its
+	 * published revision when it has no draft. The copy has no revision, so it sends nothing
+	 * until it is published and enabled. Credentials are referenced, never copied.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function duplicate( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$flow = $this->flow( $request );
+		if ( $flow instanceof WP_Error ) {
+			return $flow;
+		}
+
+		$draft = $flow->has_draft ? $this->services->flows->draft( $flow ) : null;
+		if ( null === $draft && null !== $flow->active_revision_id ) {
+			$draft = $this->services->flows->definition( $this->services->flows->active_revision( $flow ) );
+		}
+
+		/* translators: %s: name of the flow that was copied. */
+		$format = __( '%s (copy)', 'webhook-craft' );
+		$name   = sprintf( $format, RecordName::fit( $flow->name, RecordName::MAX_BYTES - strlen( sprintf( $format, '' ) ) ) );
+		$user   = get_current_user_id();
+		$copy   = null === $draft ? $this->services->flows->create( $name, $user ) : $this->services->flows->create_with_draft( $name, $draft, $user );
+
+		return new WP_REST_Response( self::summary( $copy, null ), 201 );
 	}
 
 	/**
@@ -240,7 +295,9 @@ final class FlowsController {
 		// further read can turn it into a failure (ADR-0015 §4, ADR-0019).
 		$revision = $this->services->lifecycle->publish( $flow->id, $draft, $lock, get_current_user_id() );
 
-		return new WP_REST_Response( self::summary( FlowRepository::published( $flow, $revision ), $revision ) );
+		// The repository removes the draft when it is exactly what was published, which is
+		// the canonical text of this draft.
+		return new WP_REST_Response( self::summary( FlowRepository::published( $flow, $revision, $draft !== $this->services->lifecycle->canonical( $draft ) ), $revision ) );
 	}
 
 	/**

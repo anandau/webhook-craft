@@ -1042,8 +1042,8 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		// Both queries name the asked flows and no range around them.
 		$ids        = '\\(' . $first . ', ' . $last . '\\)';
 		$connection = $this->connection();
-		$connection->before[ '/COUNT\\(\\*\\) AS n FROM \\S+ WHERE flow_id IN ' . $ids . ' AND /' ]            = static function (): void {};
-		$connection->before[ '/MAX\\(created_at\\) AS last_at FROM \\S+ WHERE flow_id IN ' . $ids . ' AND /' ] = static function (): void {};
+		$connection->before[ '/COUNT\\(\\*\\) AS n FROM \\S+ WHERE flow_id IN ' . $ids . ' AND /' ] = static function (): void {};
+		$connection->before[ '/ WHERE f\\.id IN ' . $ids . '$/' ]                                   = static function (): void {};
 		$connection->fail[] = '/BETWEEN/';
 
 		$activity = Plugin::rest_services( self::$test_vault, $connection )->history->activity( array( $first, $last ), gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS ) );
@@ -1051,5 +1051,46 @@ final class RestDeliveriesTest extends IntegrationTestCase {
 		self::assertSame( array( $first, $last ), array_keys( $activity ) );
 		self::assertSame( array( DeliveryRecord::DELIVERED => 1 ), $activity[ $first ]['counts'] );
 		self::assertSame( array( DeliveryRecord::FAILED => 1 ), $activity[ $last ]['counts'] );
+		self::assertSame( DeliveryRecord::FAILED, $activity[ $last ]['last']['status'] ?? null );
+	}
+
+	public function test_the_flow_list_names_each_last_live_delivery_and_which_flows_are_failing(): void {
+		$healthy = self::flow( true );
+		self::live( $healthy, DeliveryRecord::FAILED );
+		self::live( $healthy, DeliveryRecord::DELIVERED );
+
+		$failing = self::flow( true );
+		self::live( $failing, DeliveryRecord::DELIVERED );
+		$last = self::live( $failing, DeliveryRecord::FAILED );
+		self::wpdb()->update( self::wpdb()->prefix . Schema::DELIVERIES, array( 'last_http_status' => 503 ), array( 'id' => $last->id ) );
+		self::test_send( $failing );
+
+		// Disabled flows and deliveries still being retried are not failing.
+		$disabled = self::flow( false );
+		self::live( $disabled, DeliveryRecord::FAILED );
+		$retrying = self::flow( true );
+		self::live( $retrying, DeliveryRecord::RETRY_WAIT );
+		$quiet = self::flow( true );
+
+		$page  = self::data( self::call( 'GET', '/flows', array( 'per_page' => 100 ) ) );
+		$items = array_column( $page['items'], null, 'id' );
+
+		self::assertSame( array( DeliveryRecord::FAILED, 503 ), array( $items[ $failing ]['deliveries']['last']['status'], $items[ $failing ]['deliveries']['last']['http_status'] ), 'A newer test send is not the last live delivery.' );
+		self::assertIsString( $items[ $failing ]['deliveries']['last']['at'] );
+		self::assertSame( array( DeliveryRecord::DELIVERED, null ), array( $items[ $healthy ]['deliveries']['last']['status'], $items[ $healthy ]['deliveries']['last']['http_status'] ) );
+		self::assertNull( $items[ $quiet ]['deliveries']['last'] );
+
+		self::assertSame( array( $failing ), array_column( self::data( self::call( 'GET', '/flows', array( 'view' => 'failing' ) ) )['items'], 'id' ) );
+		self::assertSame(
+			array(
+				'all'         => 5,
+				'enabled'     => 4,
+				'disabled'    => 1,
+				'failing'     => 1,
+				'unpublished' => 0,
+			),
+			$page['views']
+		);
+		self::assertSame( DeliveryRecord::RETRY_WAIT, $items[ $retrying ]['deliveries']['last']['status'] );
 	}
 }

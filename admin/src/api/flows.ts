@@ -7,7 +7,7 @@
  * Internal dependencies
  */
 import type { Client, ErrorDetail } from './client';
-import { int, list, nstr, obj, str } from './parse';
+import { int, list, nint, nstr, obj, str } from './parse';
 import type { Data } from './parse';
 
 export interface RevisionSummary {
@@ -31,7 +31,15 @@ export interface FlowSummary {
 		days: number;
 		counts: Record< string, number >;
 		lastAt: string | null;
+		/** The newest live delivery, whatever its age; null when there is none. */
+		last: LastDelivery | null;
 	} | null;
+}
+
+export interface LastDelivery {
+	status: string;
+	httpStatus: number | null;
+	at: string | null;
 }
 
 export interface FlowDetail extends FlowSummary {
@@ -42,10 +50,52 @@ export interface FlowDetail extends FlowSummary {
 	draftPublished: boolean;
 }
 
+/** Views of the flows list, besides all flows (the server's `view` parameter). */
+export type FlowView = 'enabled' | 'disabled' | 'failing' | 'unpublished';
+
+/** How many flows each view holds; search and filters do not apply. */
+export interface FlowViewCounts {
+	all: number;
+	enabled: number;
+	disabled: number;
+	failing: number;
+	unpublished: number;
+}
+
 export interface FlowPage {
 	items: FlowSummary[];
 	total: number;
 	totalPages: number;
+	/** Null when the server could not count them. */
+	views: FlowViewCounts | null;
+}
+
+function lastDelivery( raw: unknown ): LastDelivery | null {
+	const data = obj( raw );
+	if ( typeof data.status !== 'string' ) {
+		return null;
+	}
+
+	return {
+		status: data.status,
+		httpStatus: nint( data.http_status ),
+		at: nstr( data.at ),
+	};
+}
+
+function viewCounts( raw: unknown ): FlowViewCounts | null {
+	if ( raw === null || typeof raw !== 'object' ) {
+		return null;
+	}
+
+	const data = obj( raw );
+	return {
+		all: int( data.all ),
+		enabled: int( data.enabled ),
+		disabled: int( data.disabled ),
+		failing: int( data.failing ),
+		unpublished: int( data.unpublished ),
+	};
 }
 
 function revision( raw: unknown ): RevisionSummary | null {
@@ -97,6 +147,7 @@ export function parseFlowSummary( raw: unknown ): FlowSummary {
 						days: int( deliveries.recent_days, 7 ),
 						counts,
 						lastAt: nstr( deliveries.last_at ),
+						last: lastDelivery( deliveries.last ),
 					},
 	};
 }
@@ -120,6 +171,7 @@ export interface FlowQuery {
 	perPage: number;
 	search?: string;
 	enabled?: boolean;
+	view?: FlowView;
 	trigger?: string;
 	orderby?: 'updated' | 'name';
 }
@@ -133,6 +185,7 @@ export async function listFlows(
 		per_page: query.perPage,
 		search: query.search === '' ? undefined : query.search,
 		enabled: query.enabled,
+		view: query.view,
 		trigger: query.trigger,
 		orderby: query.orderby,
 	} );
@@ -142,6 +195,7 @@ export async function listFlows(
 		items: list( page.items ).map( parseFlowSummary ),
 		total: int( page.total ),
 		totalPages: int( page.total_pages, 1 ),
+		views: viewCounts( page.views ),
 	};
 }
 
@@ -150,6 +204,22 @@ export async function getFlow(
 	id: number
 ): Promise< FlowDetail > {
 	return parseFlowDetail( ( await client.get( `flows/${ id }` ) ).data );
+}
+
+/**
+ * Copies a flow as a new, disabled flow that is not published (its draft is the original's
+ * draft or published revision).
+ *
+ * @param client Client.
+ * @param id     Flow to copy.
+ */
+export async function duplicateFlow(
+	client: Client,
+	id: number
+): Promise< FlowSummary > {
+	return parseFlowSummary(
+		( await client.send( 'POST', `flows/${ id }/duplicate` ) ).data
+	);
 }
 
 export async function createFlow(

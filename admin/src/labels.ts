@@ -67,7 +67,7 @@ export function attemptOutcomeLabel( outcome: string ): string {
 	}
 }
 
-export { timeLabel } from './time';
+export { relativeTimeLabel, timeLabel } from './time';
 
 /**
  * The usual meaning of an HTTP status a receiver answers with, in a few words.
