@@ -1,6 +1,6 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-25 by Claude (Phase 7A, round 0)_
+_Last updated: 2026-12-26 by Claude (Phase 7A, round 0)_
 
 ## Now
 - **Milestone:** Core beta (Phases 0–6) and the admin UX redesign (issue #48, PRs #49–#53, `6622511`) are complete. Phase 7 (issue #8) is under way: plan decisions D93–D97 all A (2026-12-25; decision log row D19).
@@ -9,12 +9,13 @@ _Last updated: 2026-12-25 by Claude (Phase 7A, round 0)_
 - **Follow-ups:** The admin menu still uses the `dashicons-randomize` icon (`src/Admin/AdminPage.php`); WordPress 7.2 deprecates Dashicons, to be replaced once the 7.2 menu-icon guidance is confirmed. Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`.
 
 ## Next step
-- The product owner answers D101 (accept ADR-0032); Codex reviews PR #54 once CI passes.
+- Codex reviews PR #54 once CI passes; the product owner merges.
 
 ## Open decisions
-- D101: accept ADR-0032 (the AI proposal service).
+- None.
 
 ## Recently done
+- 2026-12-26 D101: A: ADR-0032 accepted.
 - 2026-12-25 Phase 7A handed over (round 0, PR #54): AI Client adapter, availability, switch and Settings card, `POST /ai/proposals`, schema v7 request log and hourly limit, WordPress 7.0 CI job.
 - 2026-12-25 Phase 7 plan decided: D93–D97 all A.
 - 2026-12-25 Admin UX redesign complete: part 4 merged (PR #53, `6622511`); issue #48 closed.

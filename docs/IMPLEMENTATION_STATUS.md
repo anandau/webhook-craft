@@ -37,7 +37,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 6C MCP switch, MCP Adapter test job, hostile-input tests, agent access guide and the core beta review (ADR-0031 accepted, D91: A; D92: A; PR #47, `445eed4`)
 - [x] Admin UX redesign (issue #48; D98–D100; PRs #49–#53, `6622511`)
 - [ ] Phase 7: AI-assisted launch (plan: `docs/PHASE_7_PLAN.md`; D93–D97)
-  - [ ] 7A Proposal service: AI Client adapter, availability, settings switch, request log and hourly limit, `POST /ai/proposals` (ADR-0032 proposed, D101; in review)
+  - [ ] 7A Proposal service: AI Client adapter, availability, settings switch, request log and hourly limit, `POST /ai/proposals` (ADR-0032 accepted, D101: A; PR #54, in review)
   - [ ] 7B Admin assistant: Create with AI, Ask AI on a field, review and Apply to draft
   - [ ] 7C Hardening, privacy and readme disclosure, the real-provider try (D97) and the launch candidate review
 - [ ] Phase 8: Expansion (separately approved)

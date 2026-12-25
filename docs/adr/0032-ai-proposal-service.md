@@ -1,6 +1,6 @@
 # ADR-0032: The AI proposal service (checkpoint 7A)
 
-- Status: **Proposed (decision D101, PR for issue #8)**. It applies the Phase 7 plan decisions D93–D97 (product owner, 2026-12-25).
+- Status: **Accepted (D101: A, product owner, 2026-12-26, PR #54)**. It applies the Phase 7 plan decisions D93–D97 (product owner, 2026-12-25).
 - Date: 2026-12-25
 - Relates to:
   - ARCHITECTURE.md §12 (security and privacy), §18 (Phase 7 gate), §21.2 (service boundary and draft proposal).
