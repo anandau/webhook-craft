@@ -1778,7 +1778,7 @@ interface ConditionsBuilderProps extends Context {
 /**
  * The flow's conditions: none (every event sends), or a group of rules.
  *
- * @param props          Props.
+ * @param props            Props.
  * @param props.value
  * @param props.onChange
  * @param props.catalog
