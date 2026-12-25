@@ -99,12 +99,28 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	await expectAccessible( page );
 	await review.getByRole( 'button', { name: 'Keep editing' } ).click();
 
+	// The published revisions, and one of them, are read-only.
+	await page.getByRole( 'button', { name: 'More actions' } ).click();
+	await page.getByRole( 'menuitem', { name: 'Revisions (1)' } ).click();
+	const revisions = page.getByRole( 'dialog', { name: 'Revisions' } );
+	await expect( revisions ).toContainText( 'Revision 1' );
+	await expectAccessible( page );
+	await revisions.getByRole( 'button', { name: 'View' } ).click();
+	const live = page.getByRole( 'dialog', {
+		name: 'Live version (revision 1)',
+	} );
+	await expect( live ).toContainText( 'Up to 5 attempts' );
+	await expectAccessible( page );
+	await live.getByRole( 'button', { name: 'Close' } ).last().click();
+
 	await page.getByRole( 'button', { name: 'More actions' } ).click();
 	await page.getByRole( 'menuitem', { name: 'Discard edits…' } ).click();
-	await page
-		.getByRole( 'dialog', { name: 'Discard unpublished edits?' } )
-		.getByRole( 'button', { name: 'Discard edits' } )
-		.click();
+	const discard = page.getByRole( 'dialog', {
+		name: 'Discard unpublished edits?',
+	} );
+	await expect( discard ).toBeVisible();
+	await expectAccessible( page );
+	await discard.getByRole( 'button', { name: 'Discard edits' } ).click();
 	await expect(
 		page.getByRole( 'button', { name: 'Status: Live', exact: true } )
 	).toBeVisible();
