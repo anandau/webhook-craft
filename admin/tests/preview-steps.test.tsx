@@ -175,6 +175,12 @@ describe( 'preview marks on the builder rows', () => {
 			</PreviewMarksContext.Provider>
 		);
 
+		// The field holding the failed step opens by itself; the other stays a card.
+		expect(
+			container.querySelectorAll( '.webhook-craft-entry.is-folded' )
+		).toHaveLength( 1 );
+		await click( button( container, 'Edit email' ) );
+
 		const steps = container.querySelectorAll(
 			'.webhook-craft-transform-list > li'
 		);
