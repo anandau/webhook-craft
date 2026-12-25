@@ -181,7 +181,13 @@ export interface AiAssistant {
 	providers: { id: string; name: string }[];
 }
 
-function aiAssistant( raw: unknown ): AiAssistant {
+/**
+ * The AI assistant's switch, state and set-up providers, as the settings route and the page's
+ * boot data give them. An unknown state reads as not available.
+ *
+ * @param raw Raw value.
+ */
+export function aiAssistant( raw: unknown ): AiAssistant {
 	const data = obj( raw );
 	const state = AI_STATES.find( ( known ) => known === data.state );
 	return {

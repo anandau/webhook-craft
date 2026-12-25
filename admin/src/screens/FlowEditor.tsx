@@ -65,6 +65,9 @@ import { payloadPreviewDefinition } from '../editor/wizard';
 import type { PreviewMarks } from '../editor/trace';
 import type { TabName } from '../editor/model';
 import { PreviewPanel } from './PreviewPanel';
+import type { AssistantSetup } from './FlowsList';
+import { FieldAssistantContext } from '../assistant/context';
+import type { FieldAssistant } from '../assistant/context';
 import { sectionSummaries, sectionTitle } from '../editor/sections';
 import {
 	DiscardConfirm,
@@ -81,6 +84,8 @@ interface Props {
 	id: number;
 	/** Whether to open the preview and test panel at once, as the add-flow wizard asks. */
 	openTest?: boolean;
+	/** Offers Ask AI on payload fields; null when the assistant is not ready. */
+	assistant?: AssistantSetup | null;
 }
 
 type Dialog =
@@ -120,6 +125,7 @@ export function FlowEditor( {
 	capabilities,
 	id,
 	openTest = false,
+	assistant = null,
 }: Props ) {
 	const [ state, setState ] = useState< Loaded | null >( null );
 	const [ error, setError ] = useState< string | null >( null );
@@ -139,6 +145,10 @@ export function FlowEditor( {
 	// The conditions set aside while "every event" is chosen, for the flow as loaded; cleared
 	// whenever the flow is read again.
 	const keptConditions = useRef< JsonValue >( null );
+	// The latest summary updater, for callbacks made before it is defined.
+	const applySummaryRef = useRef<
+		( summary: FlowSummary, issues?: ErrorDetail[], saved?: string ) => void
+	>( () => undefined );
 	// The tab shown first when the tabs are drawn again, such as the one holding the first
 	// problem after publishing was refused.
 	const [ openTab, setOpenTab ] = useState< TabName >( 'trigger' );
@@ -229,6 +239,63 @@ export function FlowEditor( {
 	// Text that is not accepted is an unsaved change too: it is on screen but in no definition.
 	const unsaved = dirty || blocked;
 	const guard = useLeaveGuard( unsaved );
+	const lockVersion = state?.flow.lockVersion ?? null;
+	// Applying AI formatting saves the draft at once, at the proposal's lock version (D102).
+	// Ask AI is only offered without unsaved changes, so the saved draft is what is on screen.
+	const savedRoot = state?.root ?? null;
+	const applyField = useCallback(
+		async ( index: number, value: JsonObject, lock: number ) => {
+			const payload =
+				savedRoot === null ? undefined : savedRoot.get( 'payload' );
+			const entries =
+				payload instanceof JsonObject ? payload.get( 'entries' ) : null;
+			const entry = Array.isArray( entries ) ? entries[ index ] : null;
+			if (
+				savedRoot === null ||
+				! ( payload instanceof JsonObject ) ||
+				! Array.isArray( entries ) ||
+				! ( entry instanceof JsonObject )
+			) {
+				throw new ApiError( 'webhook_craft_ai_target_invalid', 400 );
+			}
+			const next = savedRoot.with(
+				'payload',
+				payload.with(
+					'entries',
+					entries.map( ( other, at ) =>
+						at === index ? entry.with( 'value', value ) : other
+					)
+				)
+			);
+			const definition = stringifyJson( next );
+			const result = await saveFlow( client, id, lock, { definition } );
+			setState( ( previous ) =>
+				previous === null ? previous : { ...previous, root: next }
+			);
+			applySummaryRef.current( result, result.issues, definition );
+			setNotice(
+				__(
+					'Draft saved with the formatting from the AI assistant.',
+					'webhook-craft'
+				)
+			);
+		},
+		[ client, id, savedRoot ]
+	);
+	const fieldAssistant = useMemo< FieldAssistant | null >(
+		() =>
+			assistant === null || lockVersion === null || stale
+				? null
+				: {
+						client,
+						flowId: id,
+						lockVersion,
+						unsaved,
+						providers: assistant.providers,
+						applyField,
+					},
+		[ assistant, applyField, client, id, lockVersion, stale, unsaved ]
+	);
 
 	useEffect( () => {
 		if ( ! unsaved ) {
@@ -308,6 +375,7 @@ export function FlowEditor( {
 					}
 		);
 	};
+	applySummaryRef.current = applySummary;
 
 	const run = async ( label: string, action: () => Promise< void > ) => {
 		setBusy( label );
@@ -870,60 +938,46 @@ export function FlowEditor( {
 								<SamplePreviewContext.Provider
 									value={ samplePreview }
 								>
-									<div
-										key={ generation }
-										id="webhook-craft-section-panel"
-										role="tabpanel"
-										aria-labelledby={ `webhook-craft-section-${ openTab }-title` }
-										className="webhook-craft-tab"
+									<FieldAssistantContext.Provider
+										value={ fieldAssistant }
 									>
-										<h2 className="webhook-craft-section-heading">
-											{ sectionTitle( openTab ) }
-										</h2>
-										<IssueList
-											issues={ grouped[ openTab ] }
-										/>
-										{ openTab === 'trigger' && (
-											<TriggerTab
-												root={ root }
-												catalog={ catalog }
-												onChange={ update }
-												published={ published }
+										<div
+											key={ generation }
+											id="webhook-craft-section-panel"
+											role="tabpanel"
+											aria-labelledby={ `webhook-craft-section-${ openTab }-title` }
+											className="webhook-craft-tab"
+										>
+											<h2 className="webhook-craft-section-heading">
+												{ sectionTitle( openTab ) }
+											</h2>
+											<IssueList
+												issues={ grouped[ openTab ] }
 											/>
-										) }
-										{ openTab === 'conditions' && (
-											<BuilderOrJson
-												member="conditions"
-												jsonLabel={ __(
-													'Conditions (JSON)',
-													'webhook-craft'
-												) }
-												jsonHelp={ __(
-													'null sends for every event; a condition group limits which events send.',
-													'webhook-craft'
-												) }
-												rows={ 16 }
-												value={
-													root.get( 'conditions' ) ??
-													null
-												}
-												onChange={ ( value ) =>
-													setPart(
-														'conditions',
-														value
-													)
-												}
-											>
-												<ConditionsBuilder
+											{ openTab === 'trigger' && (
+												<TriggerTab
+													root={ root }
+													catalog={ catalog }
+													onChange={ update }
+													published={ published }
+												/>
+											) }
+											{ openTab === 'conditions' && (
+												<BuilderOrJson
+													member="conditions"
+													jsonLabel={ __(
+														'Conditions (JSON)',
+														'webhook-craft'
+													) }
+													jsonHelp={ __(
+														'null sends for every event; a condition group limits which events send.',
+														'webhook-craft'
+													) }
+													rows={ 16 }
 													value={
 														root.get(
 															'conditions'
 														) ?? null
-													}
-													catalog={ catalog }
-													scope={ scope }
-													remembered={
-														keptConditions
 													}
 													onChange={ ( value ) =>
 														setPart(
@@ -931,65 +985,88 @@ export function FlowEditor( {
 															value
 														)
 													}
-												/>
-											</BuilderOrJson>
-										) }
-										{ openTab === 'payload' && (
-											<BuilderOrJson
-												member="payload"
-												jsonLabel={ __(
-													'Payload (JSON)',
-													'webhook-craft'
-												) }
-												jsonHelp={ __(
-													'The payload tree the flow builds. Use Preview to see the JSON it produces.',
-													'webhook-craft'
-												) }
-												rows={ 24 }
-												value={
-													root.get( 'payload' ) ??
-													null
-												}
-												onChange={ ( value ) =>
-													setPart( 'payload', value )
-												}
-											>
-												<PayloadBuilder
+												>
+													<ConditionsBuilder
+														value={
+															root.get(
+																'conditions'
+															) ?? null
+														}
+														catalog={ catalog }
+														scope={ scope }
+														remembered={
+															keptConditions
+														}
+														onChange={ ( value ) =>
+															setPart(
+																'conditions',
+																value
+															)
+														}
+													/>
+												</BuilderOrJson>
+											) }
+											{ openTab === 'payload' && (
+												<BuilderOrJson
+													member="payload"
+													jsonLabel={ __(
+														'Payload (JSON)',
+														'webhook-craft'
+													) }
+													jsonHelp={ __(
+														'The payload tree the flow builds. Use Preview to see the JSON it produces.',
+														'webhook-craft'
+													) }
+													rows={ 24 }
 													value={
 														root.get( 'payload' ) ??
 														null
 													}
-													catalog={ catalog }
-													scope={ scope }
 													onChange={ ( value ) =>
 														setPart(
 															'payload',
 															value
 														)
 													}
+												>
+													<PayloadBuilder
+														value={
+															root.get(
+																'payload'
+															) ?? null
+														}
+														catalog={ catalog }
+														scope={ scope }
+														onChange={ ( value ) =>
+															setPart(
+																'payload',
+																value
+															)
+														}
+													/>
+												</BuilderOrJson>
+											) }
+											{ openTab === 'destination' && (
+												<DestinationTab
+													root={ root }
+													catalog={ catalog }
+													client={ client }
+													canListCredentials={
+														capabilities.manageCredentials
+													}
+													scope={ scope }
+													onChange={ update }
 												/>
-											</BuilderOrJson>
-										) }
-										{ openTab === 'destination' && (
-											<DestinationTab
-												root={ root }
-												catalog={ catalog }
-												client={ client }
-												canListCredentials={
-													capabilities.manageCredentials
-												}
-												scope={ scope }
-												onChange={ update }
-											/>
-										) }
-										{ openTab === 'delivery' && (
-											<DeliveryTab
-												root={ root }
-												catalog={ catalog }
-												onChange={ update }
-											/>
-										) }
-									</div>
+											) }
+											{ openTab === 'delivery' && (
+												<DeliveryTab
+													root={ root }
+													catalog={ catalog }
+													onChange={ update }
+												/>
+											) }
+										</div>
+									</FieldAssistantContext.Provider>
 								</SamplePreviewContext.Provider>
 							</PreviewMarksContext.Provider>
 						</DraftsContext.Provider>

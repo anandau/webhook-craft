@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace WPVibes\WebhookCraft\Admin;
 
+use WPVibes\WebhookCraft\Integrations\Ai\AiAvailability;
 use WPVibes\WebhookCraft\Rest\Routes;
 
 /**
@@ -234,6 +235,9 @@ final class AdminPage {
 				// Times are shown in the site's timezone and the user's language (F4).
 				'timeZone'     => wp_timezone_string(),
 				'locale'       => get_user_locale(),
+				// Whether the AI assistant can be offered, for the users its route admits. Read
+				// from settings and registries only: no provider is contacted (ADR-0032 §1).
+				'aiAssistant'  => $capabilities['manageFlows'] && $capabilities['manageSettings'] ? AiAvailability::summary() : null,
 			)
 		);
 	}

@@ -104,6 +104,12 @@ export function App( { boot, client }: Props ) {
 	const can = boot.capabilities;
 	const [ catalog, setCatalog ] = useState< Catalog | null >( null );
 	const [ error, setError ] = useState< string | null >( null );
+	// The AI assistant as the page opened, kept up to date when its switch is saved.
+	const [ ai, setAi ] = useState( boot.aiAssistant );
+	const assistant =
+		ai !== null && ai.state === 'ready' && catalog !== null
+			? { catalog, providers: ai.providers }
+			: null;
 
 	useEffect( () => {
 		if ( ! can.manageFlows ) {
@@ -140,7 +146,13 @@ export function App( { boot, client }: Props ) {
 			</Notice>
 		);
 	} else if ( route.view === 'status' ) {
-		screen = <StatusScreen status={ boot.status } client={ client } />;
+		screen = (
+			<StatusScreen
+				status={ boot.status }
+				client={ client }
+				onAiChange={ boot.aiAssistant === null ? undefined : setAi }
+			/>
+		);
 	} else if ( route.view === 'deliveries' ) {
 		screen = (
 			<Deliveries
@@ -182,6 +194,7 @@ export function App( { boot, client }: Props ) {
 				capabilities={ can }
 				id={ route.id }
 				openTest={ route.test === true }
+				assistant={ assistant }
 			/>
 		);
 	} else if ( route.view === 'new' ) {
@@ -195,7 +208,13 @@ export function App( { boot, client }: Props ) {
 			/>
 		);
 	} else {
-		screen = <FlowsList client={ client } triggers={ catalog.triggers } />;
+		screen = (
+			<FlowsList
+				client={ client }
+				triggers={ catalog.triggers }
+				assistant={ assistant }
+			/>
+		);
 	}
 
 	const labels: Record< string, string > = {

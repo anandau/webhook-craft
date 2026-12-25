@@ -1408,3 +1408,51 @@
 	flex-wrap: wrap;
 	justify-content: flex-start;
 }
+
+/* AI assistant (Phase 7B). Its dialog renders outside the admin root. */
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-screen-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+
+.components-modal__frame.webhook-craft-assistant {
+	width: min( 720px, 100vw );
+}
+
+.webhook-craft-assistant .webhook-craft-assistant-section {
+	margin: 16px 0;
+}
+
+.webhook-craft-assistant .webhook-craft-assistant-section h3 {
+	margin: 0 0 8px;
+	font-size: 14px;
+}
+
+.webhook-craft-assistant .webhook-craft-assistant-section ul,
+.webhook-craft-assistant .webhook-craft-assistant-section ol {
+	margin: 0 0 0 20px;
+	list-style: disc;
+}
+
+.webhook-craft-assistant .webhook-craft-assistant-section ol {
+	list-style: decimal;
+}
+
+.webhook-craft-assistant .webhook-craft-assistant-source {
+	color: #50575e;
+}
+
+.webhook-craft-assistant .components-base-control {
+	margin-bottom: 12px;
+}
+
+.webhook-craft-drawer .webhook-craft-ask-ai {
+	margin: 8px 0 16px;
+}
+
+.webhook-craft-assistant .webhook-craft-assistant-settings {
+	margin: 4px 0 4px 20px;
+	list-style: circle;
+}

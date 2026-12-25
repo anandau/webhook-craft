@@ -50,6 +50,7 @@ import {
 	useStepValues,
 } from './stepValues';
 import type { SamplePreview, StepValues } from './stepValues';
+import { AskAiField } from '../assistant/AskAiField';
 import { codeMessage, failureMessage } from '../messages';
 import {
 	itemScope,
@@ -1714,6 +1715,17 @@ function FieldDrawer( {
 							onChange( entry.with( 'key', next ) )
 						}
 					/>
+					{ value instanceof JsonObject &&
+						typeof value.get( 'kind' ) === 'string' &&
+						/^payload\/tree\/entries\/[0-9]+$/.test( path ) && (
+							<AskAiField
+								index={ index }
+								name={ name }
+								node={ value }
+								catalog={ catalog }
+								scope={ scope }
+							/>
+						) }
 					<StepValuesContext.Provider value={ sample.values }>
 						<NodeEditor
 							label={ name }

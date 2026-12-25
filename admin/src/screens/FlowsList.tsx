@@ -19,6 +19,7 @@ import {
 	listFlows,
 } from '../api/flows';
 import type {
+	Catalog,
 	FlowDetail,
 	FlowPage,
 	FlowQuery,
@@ -27,6 +28,7 @@ import type {
 	FlowViewCounts,
 	TriggerInfo,
 } from '../api/flows';
+import { CreateWithAi } from '../assistant/CreateWithAi';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import {
 	deliveryStateLabel,
@@ -261,12 +263,21 @@ export function queryOf( view: View, tab: FlowTab = 'all' ): FlowQuery {
 	return query;
 }
 
+/** The AI assistant, when it is ready for this user. */
+export interface AssistantSetup {
+	catalog: Catalog;
+	providers: { id: string; name: string }[];
+}
+
 interface Props {
 	client: Client;
 	triggers: readonly TriggerInfo[];
+	/** Offers Create with AI; null when the assistant is not ready. */
+	assistant?: AssistantSetup | null;
 }
 
-export function FlowsList( { client, triggers }: Props ) {
+export function FlowsList( { client, triggers, assistant = null }: Props ) {
+	const [ creating, setCreating ] = useState( false );
 	const [ view, setView ] = useState< View >( DEFAULT_VIEW );
 	const [ tab, setTab ] = useState< FlowTab >( 'all' );
 	const [ page, setPage ] = useState< FlowPage | null >( null );
@@ -558,13 +569,31 @@ export function FlowsList( { client, triggers }: Props ) {
 		<div className="webhook-craft-flows">
 			<div className="webhook-craft-screen-header">
 				<h1>{ __( 'Flows', 'webhook-craft' ) }</h1>
-				<Button
-					variant="primary"
-					onClick={ () => navigate( { view: 'new' } ) }
-				>
-					{ __( 'Add flow', 'webhook-craft' ) }
-				</Button>
+				<div className="webhook-craft-screen-actions">
+					{ assistant !== null && (
+						<Button
+							variant="secondary"
+							onClick={ () => setCreating( true ) }
+						>
+							{ __( 'Create with AI', 'webhook-craft' ) }
+						</Button>
+					) }
+					<Button
+						variant="primary"
+						onClick={ () => navigate( { view: 'new' } ) }
+					>
+						{ __( 'Add flow', 'webhook-craft' ) }
+					</Button>
+				</div>
 			</div>
+			{ creating && assistant !== null && (
+				<CreateWithAi
+					client={ client }
+					catalog={ assistant.catalog }
+					providers={ assistant.providers }
+					onClose={ () => setCreating( false ) }
+				/>
+			) }
 			{ error !== null && (
 				<Notice status="error" onRemove={ () => setError( null ) }>
 					{ error }
@@ -576,7 +605,12 @@ export function FlowsList( { client, triggers }: Props ) {
 				</Notice>
 			) }
 			{ ! loading && page !== null && page.total === 0 && ! filtered ? (
-				<EmptyState triggers={ triggers } />
+				<EmptyState
+					triggers={ triggers }
+					onCreateWithAi={
+						assistant === null ? null : () => setCreating( true )
+					}
+				/>
 			) : (
 				<>
 					{ counts !== null && counts.all > 0 && (
@@ -932,7 +966,13 @@ function starters(): Starter[] {
 	];
 }
 
-function EmptyState( { triggers }: { triggers: readonly TriggerInfo[] } ) {
+function EmptyState( {
+	triggers,
+	onCreateWithAi,
+}: {
+	triggers: readonly TriggerInfo[];
+	onCreateWithAi: ( () => void ) | null;
+} ) {
 	const examples = availableStarters( { triggers }, starters() );
 	return (
 		<div className="webhook-craft-empty">
@@ -949,6 +989,17 @@ function EmptyState( { triggers }: { triggers: readonly TriggerInfo[] } ) {
 			>
 				{ __( 'Add your first flow', 'webhook-craft' ) }
 			</Button>
+			{ onCreateWithAi !== null && (
+				<>
+					{ ' ' }
+					<Button variant="secondary" onClick={ onCreateWithAi }>
+						{ __(
+							'Describe it to the AI assistant',
+							'webhook-craft'
+						) }
+					</Button>
+				</>
+			) }
 			{ examples.length > 0 && (
 				<>
 					<h3>

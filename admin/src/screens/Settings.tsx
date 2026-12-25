@@ -31,6 +31,7 @@ import {
 import type {
 	AgentSwitch,
 	AgentSwitches,
+	AiAssistant,
 	AiState,
 	Health,
 	Settings,
@@ -844,17 +845,34 @@ export function aiStateText( state: AiState, providers: string[] ): string {
  * @param props        Props.
  * @param props.client REST client.
  */
-export function AiControls( { client }: { client: Client } ) {
+/**
+ * The AI assistant card: its disclosure, its state and its switch.
+ *
+ * @param props          Props.
+ * @param props.client   Client.
+ * @param props.onChange Told the assistant's state whenever it is read or saved.
+ */
+export function AiControls( {
+	client,
+	onChange,
+}: {
+	client: Client;
+	onChange?: ( ( assistant: AiAssistant ) => void ) | undefined;
+} ) {
 	const [ settings, setSettings ] = useState< Settings | null >( null );
 	const [ on, setOn ] = useState( false );
 	const [ error, setError ] = useState< string | null >( null );
 	const [ notice, setNotice ] = useState< string | null >( null );
 	const [ busy, setBusy ] = useState( false );
 
-	const show = useCallback( ( result: Settings ) => {
-		setSettings( result );
-		setOn( result.aiAssistant.enabled );
-	}, [] );
+	const show = useCallback(
+		( result: Settings ) => {
+			setSettings( result );
+			setOn( result.aiAssistant.enabled );
+			onChange?.( result.aiAssistant );
+		},
+		[ onChange ]
+	);
 
 	useEffect( () => {
 		let current = true;

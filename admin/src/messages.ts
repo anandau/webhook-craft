@@ -16,6 +16,56 @@ import { JsonError } from './json/strict';
 
 function known( code: string ): string | null {
 	switch ( code ) {
+		case 'webhook_craft_ai_unavailable':
+			return __(
+				'The AI assistant is not available. An administrator can check it under Status › AI assistant.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_ai_blocked':
+			return __(
+				'This site does not allow AI requests right now.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_ai_timeout':
+			return __(
+				'The AI provider did not answer in time. Try again.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_ai_provider_error':
+			return __(
+				'The AI provider could not answer. Try again later, or check the provider under Settings › Connectors.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_ai_quota_reached':
+			return __(
+				'You have asked the AI assistant 10 times in the last hour. Try again later.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_ai_output_invalid':
+			return __(
+				'The AI provider’s answer could not be used. Try again, or describe what you want differently.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_ai_target_invalid':
+			return __(
+				'The AI assistant cannot work on this. Save the flow and try again.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_ai_destination_ignored':
+			return __(
+				'A destination from the proposal was left out. You enter the destination yourself.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_ai_address_removed':
+			return __(
+				'A web address or email address was removed from the proposal.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_ai_withheld_removed':
+			return __(
+				'A hidden value was removed from the proposal; enter it yourself if it is needed.',
+				'webhook-craft'
+			);
 		case 'webhook_craft_flow_conflict':
 			return __(
 				'This flow was changed somewhere else since you opened it. Reload it to see the latest version; your unsaved changes here are kept until you reload.',

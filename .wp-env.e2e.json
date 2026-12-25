@@ -3,6 +3,9 @@
 	"core": "https://wordpress.org/wordpress-6.6.2.zip",
 	"phpVersion": "8.1",
 	"plugins": [ "." ],
+	"mappings": {
+		"wp-content/mu-plugins/webhook-craft-e2e-ai.php": "./tests/E2E/ai-provider.php"
+	},
 	"port": 8892,
 	"testsEnvironment": false,
 	"config": {
