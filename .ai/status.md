@@ -4,7 +4,7 @@ _Last updated: 2026-12-25 by Claude (admin UX redesign part 3, round 0)_
 
 ## Now
 - **Milestone:** Core beta (Phases 0–6) complete: 6C merged 2026-12-24 (PR #47, `445eed4`); issue #7 closed. Phase 7 (issue #8) is paused: its plan draft is parked on the local branch `docs/8-phase-7-plan` (not pushed); D93–D97 not yet asked.
-- **Active task:** Admin UX redesign (issue #48). Part 1 (flows list) merged as PR #49 (`82155d0`). Part 2a (editor shell) merged as PR #50 (`b57a9a3`). Part 2b (section contents) merged as PR #51 (`b2d8e8a`). Part 3 (add-flow wizard): branch `feat/48-ux-add-flow-wizard`, draft PR (round 0). Then 4 (field formatting).
+- **Active task:** Admin UX redesign (issue #48). Part 1 (flows list) merged as PR #49 (`82155d0`). Part 2a (editor shell) merged as PR #50 (`b57a9a3`). Part 2b (section contents) merged as PR #51 (`b2d8e8a`). Part 3 (add-flow wizard): branch `feat/48-ux-add-flow-wizard`, draft PR #52 (round 0). Then 4 (field formatting).
 - **Product-owner decision (2026-12-25):** the formatting drawer shows each step's value for synthetic samples only; with a real record, only the type (amends ADR-0014 D8; recorded in part 4).
 - **CI:** GitHub Actions on the exact head is required.
 - **Follow-ups:** The admin menu still uses the `dashicons-randomize` icon (`src/Admin/AdminPage.php`); WordPress 7.2 deprecates Dashicons, to be replaced once the 7.2 menu-icon guidance is confirmed. Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`.
@@ -16,7 +16,7 @@ _Last updated: 2026-12-25 by Claude (admin UX redesign part 3, round 0)_
 - None.
 
 ## Recently done
-- 2026-12-25 Redesign part 3 handed over (round 0): add-flow wizard, starter examples, `POST /flows` with an optional definition.
+- 2026-12-25 Redesign part 3 handed over (round 0, PR #52): add-flow wizard, starter examples, `POST /flows` with an optional definition.
 - 2026-12-25 Redesign part 2b merged (PR #51, `b2d8e8a`) after the round-1 Codex review approved `0d64bde`; CI 28/28.
 - 2026-12-25 PR #51 round 1: the conditions set aside for "every event" are kept by the editor, so leaving the section or the JSON view no longer loses them (F1).
 - 2026-12-25 Redesign part 2b handed over (round 0, PR #51): trigger card and picker, every-event or matching-events choice, payload field cards.
