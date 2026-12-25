@@ -12,7 +12,9 @@ namespace WPVibes\WebhookCraft\Rest;
 use WP_REST_Request;
 use WP_REST_Response;
 use WPVibes\WebhookCraft\Application\Settings\AgentSettings;
+use WPVibes\WebhookCraft\Application\Settings\AiSettings;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
+use WPVibes\WebhookCraft\Integrations\Ai\AiAvailability;
 
 /**
  * `/settings` (ARCHITECTURE.md §11.2, §12, §13, §15; D36; ADR-0020): the global pause, the
@@ -33,7 +35,7 @@ final class SettingsController {
 	 * `GET /settings`.
 	 */
 	public function get(): WP_REST_Response {
-		return new WP_REST_Response( $this->services->control->state() + DataSettings::state() + AgentSettings::state() );
+		return new WP_REST_Response( $this->services->control->state() + DataSettings::state() + AgentSettings::state() + array( 'ai_assistant' => AiAvailability::summary() ) );
 	}
 
 	/**
@@ -63,10 +65,12 @@ final class SettingsController {
 
 		DataSettings::save( $retention, is_bool( $delete ) ? $delete : null );
 		AgentSettings::save( $agents );
+		$ai = $request->get_param( 'ai_assistant' );
+		AiSettings::save( is_bool( $ai ) ? $ai : null );
 
 		// The change is made: the answer reads only settings, and a waiting count that cannot
 		// be read is null rather than a failure (ADR-0020 §3).
-		return new WP_REST_Response( $this->services->control->state( true ) + DataSettings::state() + AgentSettings::state() );
+		return new WP_REST_Response( $this->services->control->state( true ) + DataSettings::state() + AgentSettings::state() + array( 'ai_assistant' => AiAvailability::summary() ) );
 	}
 
 	/**

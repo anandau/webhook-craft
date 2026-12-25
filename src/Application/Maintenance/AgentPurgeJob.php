@@ -13,6 +13,7 @@ use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\SchedulerInterface;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\AgentRecords;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\AiRequests;
 
 /**
  * Deletes agent audit rows past the retention period and quota rows of past minutes
@@ -41,11 +42,13 @@ final class AgentPurgeJob {
 	 * Constructor.
 	 *
 	 * @param AgentRecords       $records   Audit and quota records.
+	 * @param AiRequests         $ai        AI request log.
 	 * @param SchedulerInterface $scheduler Scheduler, for the continuation.
 	 * @param DispatchHealth     $health    Failure record.
 	 */
 	public function __construct(
 		private readonly AgentRecords $records,
+		private readonly AiRequests $ai,
 		private readonly SchedulerInterface $scheduler,
 		private readonly DispatchHealth $health
 	) {
@@ -61,8 +64,9 @@ final class AgentPurgeJob {
 		$deleted = 0;
 		for ( $batch = 0; $batch < self::BATCHES; $batch++ ) {
 			$pass     = $this->records->purge( DataSettings::retention_days(), RetentionJob::BATCH );
-			$deleted += $pass['audit'] + $pass['quota'];
-			if ( $pass['audit'] < RetentionJob::BATCH && $pass['quota'] < RetentionJob::BATCH ) {
+			$ai       = $this->ai->purge( DataSettings::retention_days(), RetentionJob::BATCH );
+			$deleted += $pass['audit'] + $pass['quota'] + $ai;
+			if ( $pass['audit'] < RetentionJob::BATCH && $pass['quota'] < RetentionJob::BATCH && $ai < RetentionJob::BATCH ) {
 				return array(
 					'deleted'   => $deleted,
 					'continued' => false,

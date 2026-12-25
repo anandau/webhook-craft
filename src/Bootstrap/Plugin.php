@@ -36,6 +36,7 @@ use WPVibes\WebhookCraft\Engine\Payload\FlowCompiler;
 use WPVibes\WebhookCraft\Infrastructure\Http\SystemResolver;
 use WPVibes\WebhookCraft\Infrastructure\Http\WordPressTransport;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\AgentRecords;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\AiRequests;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\CredentialRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryHistory;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryQueue;
@@ -254,7 +255,7 @@ final class Plugin {
 		global $wpdb;
 
 		try {
-			( new AgentPurgeJob( new AgentRecords( $wpdb, $clock ), new ActionSchedulerQueue(), $health ) )->run();
+			( new AgentPurgeJob( new AgentRecords( $wpdb, $clock ), new AiRequests( $wpdb, $clock ), new ActionSchedulerQueue(), $health ) )->run();
 		} catch ( Throwable ) {
 			$health->record( 'webhook_craft_agent_purge_failed' );
 		}

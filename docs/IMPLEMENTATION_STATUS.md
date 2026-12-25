@@ -30,15 +30,28 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
   - [x] 5B Privacy exporter and eraser, and delivery reveal (D68, D38, D74; ADR-0028 accepted with corrections; PR #40, `50d974e`)
   - [x] 5C Operations and scale: WP-CLI, diagnostic export, bounded queries (D69, D75; PR #41, `4842834`)
   - [x] 5D Release readiness: zip, LICENSE, readme.txt, Plugin Check (D70, D76; PR #42, `d3d892b`)
-- [ ] Phase 6: Agent-ready core beta (plan: `docs/PHASE_6_PLAN.md`; D77–D82; PR #43, `f6f9899`)
+- [x] Phase 6: Agent-ready core beta (plan: `docs/PHASE_6_PLAN.md`; D77–D82; PR #43, `f6f9899`)
   - [x] 6A Abilities adapter: discovery and synthetic preview tools, switches, quota and audit (ADR-0029 accepted, D83: A; PR #44, `a96f054`)
   - [x] 6B Read, draft and log tools (ADR-0030 accepted, D85: A, D86: A; PR #45, `ffc374e`)
   - [x] Usability fixes from the 2026-12-23 test on a dummy site (31 findings; D87–D90; PR #46, `ca0ed0e`)
-  - [ ] 6C MCP switch, MCP Adapter test job, hostile-input tests, agent access guide and the core beta review (ADR-0031 accepted, D91: A; D92: A; PR #47, in review)
-- [ ] Phase 7: AI-assisted launch
+  - [x] 6C MCP switch, MCP Adapter test job, hostile-input tests, agent access guide and the core beta review (ADR-0031 accepted, D91: A; D92: A; PR #47, `445eed4`)
+- [x] Admin UX redesign (issue #48; D98–D100; PRs #49–#53, `6622511`)
+- [ ] Phase 7: AI-assisted launch (plan: `docs/PHASE_7_PLAN.md`; D93–D97)
+  - [ ] 7A Proposal service: AI Client adapter, availability, settings switch, request log and hourly limit, `POST /ai/proposals` (ADR-0032 accepted, D101: A; PR #54, in review)
+  - [ ] 7B Admin assistant: Create with AI, Ask AI on a field, review and Apply to draft
+  - [ ] 7C Hardening, privacy and readme disclosure, the real-provider try (D97) and the launch candidate review
 - [ ] Phase 8: Expansion (separately approved)
 
-## Admin UX redesign, part 4: payload field formatting drawer (in review)
+## Phase 7, checkpoint 7A: what exists (in review)
+
+- **Availability and switch:** `AiAvailability` gives one state (WordPress 7.0+, site AI support, a provider set up in Settings › Connectors, the switch) without contacting a provider. The `ai_assistant` switch is off by default (`PATCH /settings`); `GET /settings` returns the state and the providers' names. Settings has an *AI assistant* card with the disclosure.
+- **Adapter:** `WpAiClientGateway` is the only caller of `wp_ai_client_prompt()`: system instruction, JSON reply schema, 4,000 output tokens, 60-second timeout, no tools. Core errors become stable codes; provider messages are never passed on.
+- **Proposals:** `POST /webhook-craft/v1/ai/proposals` (flows and settings capabilities, `ready` state) for a new flow, an existing draft at its lock version, or one payload field's transform chain. The reply is read strictly with one corrective retry; destinations, URLs, emails and `[withheld]` placeholders are removed with warnings; the candidate is validated like manual input and diffed by JSON Pointer. It never writes a flow.
+- **Sent to the provider:** the request text, the flow schema without destination, the catalog subset, and an existing draft through the agent projection (D95). Never records, deliveries, credentials, destination URLs, the site URL or user details.
+- **Log and limit:** schema v7 `webhook_craft_ai_requests`, one row per request with outcome, provider, model and token counts, never text; 10 per administrator per hour (D96); purged with the agent records.
+- **CI:** an integration job on WordPress 7.0 (D93).
+
+## Admin UX redesign, part 4: payload field formatting drawer (merged, PR #53)
 
 - **Drawer:** Edit and + Add field open a payload field in a drawer on the right: key, source, formatting steps, missing-value choice and "Sent as". The drawer previews the field alone on the trigger's first synthetic sample (debounced; never sends) and shows each step's result.
 - **Steps:** + Add a step lists the steps that take the value so far, grouped (Text, Number, Date, List, Convert, Other), with search, a short example each, and a count of those needing another type. A step that cannot take its input is marked with the reason and a one-click conversion to insert before it; the card says "Not sent: fix its formatting" until then.

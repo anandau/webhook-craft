@@ -277,12 +277,34 @@ final class MigratorTest extends IntegrationTestCase {
 		$migrator = new Migrator( self::wpdb() );
 		self::assertSame( Migrator::PENDING, $migrator->status() );
 		self::assertSame( Migrator::MIGRATED, $migrator->migrate() );
-		self::assertSame( 6, $migrator->installed_version() );
+		self::assertSame( Schema::VERSION, $migrator->installed_version() );
 		self::assertTrue( self::table_exists( Schema::AGENT_AUDIT ) );
 		self::assertTrue( self::table_exists( Schema::AGENT_QUOTA ) );
 		$unique = self::unique_indexes( Schema::AGENT_QUOTA );
 		self::assertSame( array( 'PRIMARY' ), $unique, 'One row per user and minute.' );
 		self::assertSame( '1', (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::REVEALS ) ), 'Existing data is kept.' );
+	}
+
+	public function test_a_version_6_site_gains_the_ai_request_table_keeping_its_data(): void {
+		self::wpdb()->query( (string) self::wpdb()->prepare( 'DROP TABLE IF EXISTS %i', self::wpdb()->prefix . Schema::AI_REQUESTS ) );
+		update_option( Migrator::VERSION_OPTION, '6', true );
+		self::wpdb()->insert(
+			self::wpdb()->prefix . Schema::AGENT_AUDIT,
+			array(
+				'user_id'    => 1,
+				'ability'    => 'webhook-craft/list-flows',
+				'outcome'    => 'ok',
+				'created_at' => '2026-12-01 00:00:00',
+			)
+		);
+
+		$migrator = new Migrator( self::wpdb() );
+		self::assertSame( Migrator::PENDING, $migrator->status() );
+		self::assertSame( Migrator::MIGRATED, $migrator->migrate() );
+		self::assertSame( 7, $migrator->installed_version() );
+		self::assertTrue( self::table_exists( Schema::AI_REQUESTS ) );
+		self::assertSame( array( 'PRIMARY' ), self::unique_indexes( Schema::AI_REQUESTS ) );
+		self::assertSame( '1', (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::AGENT_AUDIT ) ), 'Existing data is kept.' );
 	}
 
 	public function test_a_version_4_site_gains_the_subject_column_and_the_reveal_table_keeping_its_deliveries(): void {

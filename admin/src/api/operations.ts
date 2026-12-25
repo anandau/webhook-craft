@@ -160,6 +160,41 @@ export interface Settings {
 	deleteDataOnUninstall: boolean;
 	/** Agent tools (ADR-0029, ADR-0030): whether WordPress offers them, and the switches. */
 	agentAccess: { available: boolean } & AgentSwitches;
+	/** The AI assistant (D94; ADR-0032): the switch, its state and the providers set up. */
+	aiAssistant: AiAssistant;
+}
+
+/** Why the AI assistant can or cannot be used, checked in this order (ADR-0032 §1). */
+export const AI_STATES = [
+	'unsupported_wordpress',
+	'disabled_by_site',
+	'no_provider',
+	'switched_off',
+	'ready',
+] as const;
+
+export type AiState = ( typeof AI_STATES )[ number ];
+
+export interface AiAssistant {
+	enabled: boolean;
+	state: AiState;
+	providers: { id: string; name: string }[];
+}
+
+function aiAssistant( raw: unknown ): AiAssistant {
+	const data = obj( raw );
+	const state = AI_STATES.find( ( known ) => known === data.state );
+	return {
+		enabled: bool( data.enabled ),
+		state: state ?? 'unsupported_wordpress',
+		providers: ( Array.isArray( data.providers ) ? data.providers : [] )
+			.map( ( provider: unknown ) => obj( provider ) )
+			.map( ( provider ) => ( {
+				id: str( provider.id ),
+				name: str( provider.name ),
+			} ) )
+			.filter( ( provider ) => provider.id !== '' ),
+	};
 }
 
 /** The agent tool groups, each with its own switch (D79). */
@@ -203,6 +238,7 @@ export function parseSettings( raw: unknown ): Settings {
 			logs: bool( obj( data.agent_access ).logs ),
 			mcp: bool( obj( data.agent_access ).mcp ),
 		},
+		aiAssistant: aiAssistant( data.ai_assistant ),
 	};
 }
 
@@ -233,6 +269,8 @@ export interface SettingsChange {
 	deleteDataOnUninstall?: boolean;
 	/** Agent tool switches to change; the others are kept. */
 	agentAccess?: Partial< AgentSwitches >;
+	/** The AI assistant switch. */
+	aiAssistant?: boolean;
 }
 
 export async function updateSettings(
@@ -260,6 +298,9 @@ export async function updateSettings(
 	}
 	if ( change.agentAccess !== undefined ) {
 		body.agent_access = { ...change.agentAccess };
+	}
+	if ( change.aiAssistant !== undefined ) {
+		body.ai_assistant = change.aiAssistant;
 	}
 
 	return parseSettings(

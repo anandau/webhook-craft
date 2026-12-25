@@ -126,7 +126,7 @@ jobs:
       fail-fast: false
       matrix:
         # The agent tools need the Abilities API (WordPress 6.9 and later; D82, ADR-0029): 6.6 runs
-        # the group that checks they are absent, 6.9 (the tools' floor) and latest run the tools.
+        # the group that checks they are absent, 6.9 (the tools' floor) and later run the tools.
         include:
           - label: '6.6 / PHP 8.1'
             core: 'https://wordpress.org/wordpress-6.6.2.zip'
@@ -134,6 +134,11 @@ jobs:
             exclude_group: 'abilities'
           - label: '6.9 / PHP 8.1'
             core: 'https://wordpress.org/wordpress-6.9.zip'
+            php: '8.1'
+            exclude_group: 'abilities-absent'
+          # The AI assistant needs the AI Client (WordPress 7.0 and later; D93, ADR-0032).
+          - label: '7.0 / PHP 8.1'
+            core: 'https://wordpress.org/wordpress-7.0.zip'
             php: '8.1'
             exclude_group: 'abilities-absent'
           - label: 'latest / PHP 8.3'

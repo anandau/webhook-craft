@@ -20,6 +20,7 @@ use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Settings\AgentSettings;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\AgentRecords;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\AiRequests;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Schema;
 use WPVibes\WebhookCraft\Integrations\Abilities\AbilitiesAdapter;
 use WPVibes\WebhookCraft\Integrations\Abilities\AbilityRunner;
@@ -566,7 +567,7 @@ final class AbilitiesTest extends IntegrationTestCase {
 		self::audit_rows( $per_pass * 2 + 150, '2026-10-01 00:00:00' );
 		self::audit_rows( 40, '2026-12-22 10:00:00' );
 		$scheduler = new RecordingScheduler();
-		$job       = new AgentPurgeJob( new AgentRecords( self::wpdb(), $this->clock ), $scheduler, new DispatchHealth() );
+		$job       = new AgentPurgeJob( new AgentRecords( self::wpdb(), $this->clock ), new AiRequests( self::wpdb(), $this->clock ), $scheduler, new DispatchHealth() );
 
 		self::assertSame(
 			array(
@@ -600,10 +601,39 @@ final class AbilitiesTest extends IntegrationTestCase {
 		self::assertSame( '0', (string) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i WHERE created_at < %s', self::wpdb()->prefix . Schema::AGENT_AUDIT, '2026-11-22 10:15:20' ) ) );
 	}
 
+	public function test_the_purge_also_deletes_ai_requests_past_the_retention_period(): void {
+		foreach ( array( '2026-10-01 00:00:00', '2026-10-02 00:00:00', '2026-12-22 09:00:00' ) as $time ) {
+			self::wpdb()->insert(
+				self::wpdb()->prefix . Schema::AI_REQUESTS,
+				array(
+					'user_id'           => 1,
+					'target'            => 'new_flow',
+					'outcome'           => 'ok',
+					'provider'          => 'fake',
+					'model'             => 'fake-model-1',
+					'prompt_tokens'     => 100,
+					'completion_tokens' => 50,
+					'created_at'        => $time,
+				)
+			);
+		}
+
+		$job = new AgentPurgeJob( new AgentRecords( self::wpdb(), $this->clock ), new AiRequests( self::wpdb(), $this->clock ), new RecordingScheduler(), new DispatchHealth() );
+
+		self::assertSame(
+			array(
+				'deleted'   => 2,
+				'continued' => false,
+			),
+			$job->run()
+		);
+		self::assertSame( 1, self::rows( Schema::AI_REQUESTS ), 'A request inside the retention period is kept.' );
+	}
+
 	public function test_a_purge_whose_continuation_cannot_be_scheduled_is_reported(): void {
 		self::audit_rows( AgentPurgeJob::BATCHES * RetentionJob::BATCH + 1, '2026-10-01 00:00:00' );
 		delete_option( DispatchHealth::OPTION );
-		$job = new AgentPurgeJob( new AgentRecords( self::wpdb(), $this->clock ), new RecordingScheduler( false ), new DispatchHealth() );
+		$job = new AgentPurgeJob( new AgentRecords( self::wpdb(), $this->clock ), new AiRequests( self::wpdb(), $this->clock ), new RecordingScheduler( false ), new DispatchHealth() );
 
 		self::assertTrue( $job->run()['continued'] );
 		self::assertStringContainsString( 'webhook_craft_schedule_failed', (string) wp_json_encode( get_option( DispatchHealth::OPTION ) ) );

@@ -32,6 +32,9 @@ namespace WPVibes\WebhookCraft\Infrastructure\Persistence;
  *   vault-encrypted data subject identity, the same way, and the reveal audit table.
  * - Version 6 (checkpoint 6A, ADR-0029) adds the agent audit table and the agent quota table,
  *   whose primary key is the user and the calendar minute, so one statement counts a call.
+ * - Version 7 (checkpoint 7A, ADR-0032) adds the AI request table: one row per assistant
+ *   request, with the outcome, provider and token counts, never the prompt or the reply. The
+ *   hourly limit (D96) counts these rows.
  */
 final class Schema {
 
@@ -43,11 +46,12 @@ final class Schema {
 	public const REVEALS     = 'webhook_craft_reveals';
 	public const AGENT_AUDIT = 'webhook_craft_agent_audit';
 	public const AGENT_QUOTA = 'webhook_craft_agent_quota';
+	public const AI_REQUESTS = 'webhook_craft_ai_requests';
 
 	/**
 	 * The schema version this code needs.
 	 */
-	public const VERSION = 6;
+	public const VERSION = 7;
 
 	/**
 	 * Tables that must exist once each version is applied.
@@ -62,6 +66,7 @@ final class Schema {
 			4 => array(),
 			5 => array( self::REVEALS ),
 			6 => array( self::AGENT_AUDIT, self::AGENT_QUOTA ),
+			7 => array( self::AI_REQUESTS ),
 		);
 	}
 
@@ -229,6 +234,26 @@ final class Schema {
 					'window_start' => self::index( false, 'window_start' ),
 				),
 			),
+			self::AI_REQUESTS => array(
+				'columns' => array(
+					'id'                => $id,
+					'user_id'           => $bigint,
+					'target'            => self::column( 'varchar', 20 ),
+					'flow_id'           => self::column( 'bigint', null, 'unsigned', 'null' ),
+					'outcome'           => self::column( 'varchar', 100 ),
+					'provider'          => self::column( 'varchar', 100 ),
+					'model'             => self::column( 'varchar', 191 ),
+					'prompt_tokens'     => self::column( 'int', null, 'unsigned' ),
+					'completion_tokens' => self::column( 'int', null, 'unsigned' ),
+					'created_at'        => $datetime,
+				),
+				'binary'  => array(),
+				'indexes' => array(
+					'PRIMARY'      => self::index( true, 'id' ),
+					'user_created' => self::index( false, 'user_id', 'created_at' ),
+					'created'      => self::index( false, 'created_at' ),
+				),
+			),
 			self::ATTEMPTS    => array(
 				'columns' => array(
 					'id'                      => $id,
@@ -294,6 +319,28 @@ final class Schema {
 	 * @return list<string>
 	 */
 	public static function migration( int $version, string $prefix, string $charset_collate ): array {
+		if ( 7 === $version ) {
+			$requests = $prefix . self::AI_REQUESTS;
+
+			return array(
+				"CREATE TABLE {$requests} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  user_id bigint(20) unsigned NOT NULL,
+  target varchar(20) NOT NULL,
+  flow_id bigint(20) unsigned DEFAULT NULL,
+  outcome varchar(100) NOT NULL,
+  provider varchar(100) NOT NULL,
+  model varchar(191) NOT NULL,
+  prompt_tokens int(10) unsigned NOT NULL,
+  completion_tokens int(10) unsigned NOT NULL,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY user_created (user_id,created_at),
+  KEY created (created_at)
+) ENGINE=InnoDB {$charset_collate};",
+			);
+		}
+
 		if ( 6 === $version ) {
 			$audit = $prefix . self::AGENT_AUDIT;
 			$quota = $prefix . self::AGENT_QUOTA;
