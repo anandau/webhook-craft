@@ -33,6 +33,21 @@ function known( code: string ): string | null {
 				'There is no saved draft to publish. Save the draft first.',
 				'webhook-craft'
 			);
+		case 'webhook_craft_never_published':
+			return __(
+				'This flow was never published, so there is no live version to go back to.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_nothing_to_discard':
+			return __(
+				'There are no unpublished edits to discard.',
+				'webhook-craft'
+			);
+		case 'webhook_craft_revision_not_found':
+			return __(
+				'This revision does not belong to this flow.',
+				'webhook-craft'
+			);
 		case 'webhook_craft_definition_invalid':
 			return __(
 				'The draft has problems that must be fixed before it can be published.',

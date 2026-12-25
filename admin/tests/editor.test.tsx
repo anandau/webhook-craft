@@ -17,6 +17,7 @@ import {
 	flowSummary,
 	flush,
 	render,
+	section,
 	type,
 } from './support';
 
@@ -97,7 +98,7 @@ describe( 'flow editor', () => {
 		await flush();
 
 		expect( button( container, 'Save draft' )?.disabled ).toBe( true );
-		await click( button( container, 'Destination' ) );
+		await click( section( container, 'Destination' ) );
 		await type(
 			field( container, 'Send to (HTTPS address)' ),
 			'https://hooks.example.com/v2'
@@ -134,7 +135,7 @@ describe( 'flow editor', () => {
 		await flush();
 		expect( button( container, 'Publish' )?.disabled ).toBe( false );
 
-		await click( button( container, 'Payload' ) );
+		await click( section( container, 'Payload' ) );
 		await click( button( container, 'Edit as JSON' ) );
 		const payload = container.querySelector( 'textarea' );
 		await type( payload, '{"kind":"literal","value":12.50}' );
@@ -142,10 +143,10 @@ describe( 'flow editor', () => {
 			'numbers must be whole numbers'
 		);
 		expect( container.textContent ).toContain(
-			'Fix the fields marked on the tabs with ! before saving or publishing.'
+			'Fix the fields marked with ! before saving or publishing.'
 		);
 		expect( container.textContent ).toContain( 'Unsaved changes' );
-		expect( button( container, 'Payload !' ) ).not.toBeNull();
+		expect( section( container, 'Payload !' ) ).not.toBeNull();
 		expect( button( container, 'Save draft' )?.disabled ).toBe( true );
 		expect( button( container, 'Publish' )?.disabled ).toBe( true );
 
@@ -188,7 +189,7 @@ describe( 'flow editor', () => {
 		);
 		await flush();
 
-		await click( button( container, 'Conditions' ) );
+		await click( section( container, 'Conditions' ) );
 		await click( button( container, 'Edit as JSON' ) );
 		await type( container.querySelector( 'textarea' ), 'null' );
 		expect( button( container, 'Save draft' )?.disabled ).toBe( false );
@@ -214,21 +215,21 @@ describe( 'flow editor', () => {
 		);
 		await flush();
 
-		await click( button( container, 'Payload' ) );
+		await click( section( container, 'Payload' ) );
 		await click( button( container, 'Edit as JSON' ) );
 		await type( container.querySelector( 'textarea' ), '{"kind":' );
-		await click( button( container, 'Destination' ) );
+		await click( section( container, 'Destination' ) );
 		await type( field( container, 'Timeout (seconds)' ), '1.5' );
 		expect( container.textContent ).toContain( 'Enter a whole number.' );
 
-		await click( button( container, 'Delivery' ) );
-		await click( button( container, 'Payload !' ) );
+		await click( section( container, 'Delivery' ) );
+		await click( section( container, 'Payload !' ) );
 		expect( container.querySelector( 'textarea' )?.value ).toBe(
 			'{"kind":'
 		);
 		expect( container.textContent ).toContain( 'Invalid JSON' );
 
-		await click( button( container, 'Destination !' ) );
+		await click( section( container, 'Destination !' ) );
 		expect( field( container, 'Timeout (seconds)' )?.value ).toBe( '1.5' );
 		expect( container.textContent ).toContain( 'Enter a whole number.' );
 		expect( button( container, 'Save draft' )?.disabled ).toBe( true );
@@ -263,7 +264,7 @@ describe( 'flow editor', () => {
 			/>
 		);
 		await flush();
-		await click( button( rendered.container, 'Destination' ) );
+		await click( section( rendered.container, 'Destination' ) );
 		return rendered;
 	}
 
@@ -328,7 +329,7 @@ describe( 'flow editor', () => {
 
 		await type( field( container, 'Flow name' ), 'Renamed' );
 		await click( button( container, 'Preview' ) );
-		await click( button( container, 'Destination' ) );
+		await click( section( container, 'Destination' ) );
 		for ( const text of [ '-0', '-00' ] ) {
 			await type( field( container, 'Timeout (seconds)' ), text );
 			expect( field( container, 'Timeout (seconds)' )?.value ).toBe(
@@ -380,11 +381,11 @@ describe( 'flow editor', () => {
 
 		await type( field( container, 'limit' ), '-0' );
 		expect( container.textContent ).toContain( 'Enter a whole number.' );
-		expect( button( container, 'Trigger !' ) ).not.toBeNull();
+		expect( section( container, 'Trigger !' ) ).not.toBeNull();
 		expect( button( container, 'Publish' )?.disabled ).toBe( true );
 
 		await type( field( container, 'limit' ), '' );
-		expect( button( container, 'Trigger' ) ).not.toBeNull();
+		expect( section( container, 'Trigger' ) ).not.toBeNull();
 		expect( button( container, 'Publish' )?.disabled ).toBe( false );
 		unmount();
 	} );
@@ -410,6 +411,15 @@ describe( 'flow editor', () => {
 					},
 				],
 			},
+			// The live revision, for "Review edits": the draft raises the attempts from 3 to 5.
+			'GET flows/7/revisions/1': {
+				...revision( 1 ),
+				active: true,
+				definition: DEFINITION.replace(
+					'"max_attempts":5',
+					'"max_attempts":3'
+				),
+			},
 			// Like the server, an action answers with the summary only: no destination host.
 			'POST flows/7/publish': () => {
 				current = detail( {
@@ -433,7 +443,18 @@ describe( 'flow editor', () => {
 		);
 		await flush();
 
-		await click( button( container, 'Publish' ) );
+		// A published flow's changes are reviewed before they go live.
+		await click( button( container, 'Publish changes' ) );
+		await flush();
+		const review = document.querySelector(
+			'.webhook-craft-version-modal'
+		) as HTMLElement;
+		expect( review.textContent ).toContain( 'Attempts: 3 → 5' );
+		expect( review.textContent ).toContain(
+			'This flow is not sending. Publishing does not turn it on.'
+		);
+		await click( button( review, 'Publish changes' ) );
+		await flush();
 		await click( button( container, 'Preview' ) );
 		await flush();
 		await click( button( container, 'Send test…' ) );
@@ -492,7 +513,7 @@ describe( 'flow editor', () => {
 		await flush();
 		await click( button( container, 'Preview' ) );
 		await flush();
-		await click( button( container, 'Destination' ) );
+		await click( section( container, 'Destination' ) );
 
 		await click( button( container, 'Run preview' ) );
 		held.resolve( answer );
@@ -543,7 +564,7 @@ describe( 'flow editor', () => {
 		await flush();
 
 		await type( field( container, 'Flow name' ), 'Renamed' );
-		await click( button( container, 'Enable' ) );
+		await click( button( container, 'Sending' ) );
 		expect( container.textContent ).toContain( 'Enabled. The flow sends' );
 		expect( field( container, 'Flow name' )?.value ).toBe( 'Renamed' );
 		expect( container.textContent ).toContain( 'Unsaved changes' );
@@ -598,7 +619,7 @@ describe( 'flow editor', () => {
 		const { container, unmount } = await render( <Shell /> );
 		await flush();
 
-		await click( button( container, 'Payload' ) );
+		await click( section( container, 'Payload' ) );
 		await click( button( container, 'Edit as JSON' ) );
 		await type( container.querySelector( 'textarea' ), '{"kind":' );
 
@@ -659,9 +680,9 @@ describe( 'flow editor', () => {
 		);
 		await flush();
 
-		expect( button( container, 'Destination (1)' ) ).not.toBeNull();
+		expect( section( container, 'Destination (1)' ) ).not.toBeNull();
 		expect( button( container, 'Publish' )?.disabled ).toBe( true );
-		await click( button( container, 'Destination (1)' ) );
+		await click( section( container, 'Destination (1)' ) );
 		expect( container.textContent ).toContain(
 			'webhook_craft_url_not_https'
 		);
@@ -703,12 +724,12 @@ describe( 'flow editor', () => {
 		await flush();
 
 		expect( button( container, 'Save draft' )?.disabled ).toBe( false );
-		expect( button( container, 'Enable' )?.disabled ).toBe( true );
+		expect( button( container, 'Sending' )?.disabled ).toBe( true );
 		await click( button( container, 'Save draft' ) );
 		expect(
 			String( client.sent[ client.sent.length - 1 ]?.body?.definition )
 		).toContain( '"url":""' );
-		expect( button( container, 'Destination (1)' ) ).not.toBeNull();
+		expect( section( container, 'Destination (1)' ) ).not.toBeNull();
 		unmount();
 	} );
 } );

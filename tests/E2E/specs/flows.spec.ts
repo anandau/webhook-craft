@@ -47,10 +47,15 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 		page.getByRole( 'button', { name: 'Publish', exact: true } )
 	).toBeDisabled();
 	const destination = page.getByRole( 'tab', {
-		name: /^Destination \(\d+\)$/,
+		name: /^Destination \(\d+\) /,
 	} );
 	await expect( destination ).toBeVisible();
-	await expect( app( page ) ).toContainText( 'Never published' );
+	await expect(
+		page.getByRole( 'button', { name: 'Status: Draft' } )
+	).toBeVisible();
+	await expect(
+		page.getByRole( 'switch', { name: 'Sending' } )
+	).toBeDisabled();
 
 	await destination.click();
 	await expectAccessible( page );
@@ -62,10 +67,65 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	await page.getByRole( 'button', { name: 'Publish', exact: true } ).click();
 	await expect( app( page ).getByText( /^Published\./ ) ).toBeVisible();
 
-	// Publishing does not start sending; enabling is a separate, explicit step.
-	await page.getByRole( 'button', { name: 'Enable', exact: true } ).click();
+	await expect(
+		page.getByRole( 'button', { name: 'Status: Live', exact: true } )
+	).toBeVisible();
+
+	// Publishing does not start sending; turning sending on is a separate, explicit step.
+	const sending = page.getByRole( 'switch', { name: 'Sending' } );
+	await expect( sending ).not.toBeChecked();
+	await sending.click();
 	await expect(
 		app( page ).getByText( /^Enabled\. The flow sends/ )
+	).toBeVisible();
+
+	// An edit to the live flow is reviewed before it goes live, and can be discarded.
+	await page.getByRole( 'tab', { name: /^Delivery / } ).click();
+	await page.getByLabel( 'Attempts', { exact: true } ).selectOption( '3' );
+	await page.getByRole( 'button', { name: 'Save draft' } ).click();
+	await expect(
+		page.getByRole( 'button', {
+			name: 'Status: Live · edited',
+		} )
+	).toBeVisible();
+	await expect(
+		page.getByRole( 'tab', { name: 'Delivery Up to 3 attempts' } )
+	).toBeVisible();
+
+	await page.getByRole( 'button', { name: 'Publish changes' } ).click();
+	const review = page.getByRole( 'dialog', { name: 'Review edits' } );
+	await expect( review ).toContainText( 'Attempts: 5 → 3' );
+	await expect( review ).toContainText( 'This flow is sending' );
+	await expectAccessible( page );
+	await review.getByRole( 'button', { name: 'Keep editing' } ).click();
+
+	// The published revisions, and one of them, are read-only.
+	await page.getByRole( 'button', { name: 'More actions' } ).click();
+	await page.getByRole( 'menuitem', { name: 'Revisions (1)' } ).click();
+	const revisions = page.getByRole( 'dialog', { name: 'Revisions' } );
+	await expect( revisions ).toContainText( 'Revision 1' );
+	await expectAccessible( page );
+	await revisions.getByRole( 'button', { name: 'View' } ).click();
+	const live = page.getByRole( 'dialog', {
+		name: 'Live version (revision 1)',
+	} );
+	await expect( live ).toContainText( 'Up to 5 attempts' );
+	await expectAccessible( page );
+	await live.getByRole( 'button', { name: 'Close' } ).last().click();
+
+	await page.getByRole( 'button', { name: 'More actions' } ).click();
+	await page.getByRole( 'menuitem', { name: 'Discard edits…' } ).click();
+	const discard = page.getByRole( 'dialog', {
+		name: 'Discard unpublished edits?',
+	} );
+	await expect( discard ).toBeVisible();
+	await expectAccessible( page );
+	await discard.getByRole( 'button', { name: 'Discard edits' } ).click();
+	await expect(
+		page.getByRole( 'button', { name: 'Status: Live', exact: true } )
+	).toBeVisible();
+	await expect(
+		page.getByRole( 'tab', { name: 'Delivery Up to 5 attempts' } )
 	).toBeVisible();
 } );
 

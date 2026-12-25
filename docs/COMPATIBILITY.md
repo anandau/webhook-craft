@@ -39,7 +39,7 @@ What each release is tested on. The source is the lockfiles and the CI matrix in
 | `giggsey/libphonenumber-for-php-lite` | 9.0.45 | Apache-2.0 | `vendor-prefixed/`, under `WPVibes\WebhookCraft\Vendor\` (D54) |
 | `symfony/polyfill-mbstring` | 1.44.1 | MIT | `vendor/`, used only where `mbstring` is missing |
 
-The admin bundle (`assets/build/`) uses WordPress's own React and packages, plus the bundled `@wordpress/dataviews` (ADR-0022). Nothing else is loaded from a CDN.
+The admin bundle (`assets/build/`) uses WordPress's own React and packages, plus the bundled `@wordpress/dataviews` (ADR-0022) and `@wordpress/icons` (bundled by the build; only the icons used are included). Nothing else is loaded from a CDN.
 
 ## Not supported or not tested
 

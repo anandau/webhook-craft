@@ -22,7 +22,7 @@ use WPVibes\WebhookCraft\Infrastructure\Persistence\RecordName;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\RevisionRecord;
 
 /**
- * Flows: list, create, read, save draft, publish, enable, disable, delete and revisions
+ * Flows: list, create, read, save draft, publish, discard draft, enable, disable, delete and revisions
  * (ARCHITECTURE.md §13; ADR-0019).
  *
  * - Every change names the `lock_version` it read; a stale one is a 409, and nothing changes.
@@ -369,6 +369,64 @@ final class FlowsController {
 			array(
 				'deleted' => true,
 				'id'      => $flow->id,
+			)
+		);
+	}
+
+	/**
+	 * `POST /flows/{id}/discard`: drops the saved draft of a published flow, so the editor
+	 * shows the published revision again. Nothing is sent, and the flow keeps sending its
+	 * published revision. A flow that was never published has nothing to go back to.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function discard( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$flow = $this->flow( $request );
+		if ( $flow instanceof WP_Error ) {
+			return $flow;
+		}
+
+		$lock = self::lock( $request );
+		if ( $lock instanceof WP_Error ) {
+			return $lock;
+		}
+
+		$revision = $this->revision_before( $flow, $lock );
+		if ( null === $revision ) {
+			return RestResponse::error( 'webhook_craft_never_published', 409 );
+		}
+
+		if ( ! $flow->has_draft ) {
+			return RestResponse::error( 'webhook_craft_nothing_to_discard', 409 );
+		}
+
+		return new WP_REST_Response( self::summary( $this->services->flows->save_draft( $flow->id, null, $lock, get_current_user_id() ), $revision ) );
+	}
+
+	/**
+	 * `GET /flows/{id}/revisions/{revision}`: one revision of the flow and its definition,
+	 * read-only. Holds what the editor already shows to the same users.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function revision_detail( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$flow = $this->flow( $request );
+		if ( $flow instanceof WP_Error ) {
+			return $flow;
+		}
+
+		$id       = self::integer( $request->get_param( 'revision' ), 0 );
+		$revision = $id > 0 ? $this->services->flows->revision( $id ) : null;
+		if ( null === $revision || $revision->flow_id !== $flow->id ) {
+			return RestResponse::error( 'webhook_craft_revision_not_found', 404 );
+		}
+
+		return new WP_REST_Response(
+			array_merge(
+				self::revision( $revision, $flow ),
+				array( 'definition' => $this->services->flows->definition( $revision ) )
 			)
 		);
 	}

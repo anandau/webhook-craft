@@ -265,6 +265,8 @@ final class RestApiTest extends IntegrationTestCase {
 			array( 'POST', '/flows/1/disable', $lock ),
 			array( 'GET', '/flows/1/revisions', array() ),
 			array( 'POST', '/flows/1/duplicate', array() ),
+			array( 'POST', '/flows/1/discard', $lock ),
+			array( 'GET', '/flows/1/revisions/1', array() ),
 			array( 'GET', '/samples', array( 'trigger' => 'wp.post.published' ) ),
 			array( 'POST', '/preview', array( 'sample' => array( 'synthetic' => PostSamples::BASIC ) ) ),
 		);
@@ -546,6 +548,60 @@ final class RestApiTest extends IntegrationTestCase {
 
 		$detail = self::data( self::call( 'GET', '/flows/' . $flow['id'] ) );
 		self::assertSame( array( true, 'draft' ), array( $detail['has_draft'], $detail['definition_source'] ), 'A draft that differs from what was published is kept.' );
+	}
+
+	public function test_discarding_returns_the_editor_to_the_published_revision(): void {
+		$flow      = self::create();
+		$saved     = self::save( $flow, self::definition() );
+		$published = self::data( self::call( 'POST', '/flows/' . $flow['id'] . '/publish', array( 'lock_version' => $saved['lock_version'] ) ) );
+		$live      = self::data( self::call( 'GET', '/flows/' . $flow['id'] ) )['definition'];
+
+		// Nothing to discard yet.
+		$response = self::call( 'POST', '/flows/' . $flow['id'] . '/discard', array( 'lock_version' => $published['lock_version'] ) );
+		self::assertSame( array( 409, 'webhook_craft_nothing_to_discard' ), array( $response->get_status(), self::code( $response ) ) );
+
+		$edited = self::save( self::data( self::call( 'GET', '/flows/' . $flow['id'] ) ), self::edited() );
+
+		// A stale lock changes nothing.
+		$response = self::call( 'POST', '/flows/' . $flow['id'] . '/discard', array( 'lock_version' => $published['lock_version'] ) );
+		self::assertSame( 409, $response->get_status() );
+		self::assertTrue( self::data( self::call( 'GET', '/flows/' . $flow['id'] ) )['has_draft'] );
+
+		$response = self::call( 'POST', '/flows/' . $flow['id'] . '/discard', array( 'lock_version' => $edited['lock_version'] ) );
+		self::assertSame( 200, $response->get_status(), self::code( $response ) );
+		self::assertSame( array( false, $published['active_revision']['id'] ), array( self::data( $response )['has_draft'], self::data( $response )['active_revision']['id'] ) );
+
+		$detail = self::data( self::call( 'GET', '/flows/' . $flow['id'] ) );
+		self::assertSame( array( 'active', $live ), array( $detail['definition_source'], $detail['definition'] ) );
+	}
+
+	public function test_a_flow_never_published_has_no_draft_to_discard(): void {
+		$flow     = self::create();
+		$saved    = self::save( $flow, self::definition() );
+		$response = self::call( 'POST', '/flows/' . $flow['id'] . '/discard', array( 'lock_version' => $saved['lock_version'] ) );
+
+		self::assertSame( array( 409, 'webhook_craft_never_published' ), array( $response->get_status(), self::code( $response ) ) );
+		self::assertTrue( self::data( self::call( 'GET', '/flows/' . $flow['id'] ) )['has_draft'] );
+	}
+
+	public function test_a_revision_is_read_only_through_its_own_flow(): void {
+		$flow      = self::create();
+		$saved     = self::save( $flow, self::definition() );
+		$published = self::data( self::call( 'POST', '/flows/' . $flow['id'] . '/publish', array( 'lock_version' => $saved['lock_version'] ) ) );
+		$revision  = $published['active_revision']['id'];
+
+		$response = self::call( 'GET', '/flows/' . $flow['id'] . '/revisions/' . $revision );
+		self::assertSame( 200, $response->get_status(), self::code( $response ) );
+		$data = self::data( $response );
+		self::assertSame( array( $revision, 1, true ), array( $data['id'], $data['revision_no'], $data['active'] ) );
+		self::assertSame( self::data( self::call( 'GET', '/flows/' . $flow['id'] ) )['definition'], $data['definition'] );
+
+		// Another flow's revision, or one that does not exist, is not found.
+		$other = self::create( 'Other' );
+		foreach ( array( '/flows/' . $other['id'] . '/revisions/' . $revision, '/flows/' . $flow['id'] . '/revisions/999999' ) as $route ) {
+			$response = self::call( 'GET', $route );
+			self::assertSame( array( 404, 'webhook_craft_revision_not_found' ), array( $response->get_status(), self::code( $response ) ), $route );
+		}
 	}
 
 	public function test_the_list_filters_by_enabled_state_and_rejects_unknown_views(): void {

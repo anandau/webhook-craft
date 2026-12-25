@@ -38,7 +38,13 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Admin UX redesign, part 1: flows list (in review)
+## Admin UX redesign, part 2a: flow editor shell (in review)
+
+- **Editor:** a header bar with a status chip, a Sending switch, Publish or Publish changes and a menu (review edits, view live version, revisions, deliveries, discard edits); the five sections as a side list with one-line summaries. The section contents are unchanged; their redesign is part 2b.
+- **Server:** `POST /flows/{id}/discard` removes the saved draft of a published flow (409 `webhook_craft_never_published` before the first publish, `webhook_craft_nothing_to_discard` without a draft); `GET /flows/{id}/revisions/{revision}` returns one revision of that flow with its definition, read-only (404 `webhook_craft_revision_not_found` for another flow's).
+- **Dependency:** `@wordpress/icons` 21.2.1, pinned at the version the bundled components and DataViews already use (product owner, 2026-12-25), replacing Dashicons.
+
+## Admin UX redesign, part 1: flows list (merged, PR #49)
 
 Approved by the product owner on 2026-12-25 ("apply all these interface changes all approved from my side"), from the design previews. Four PRs: flows list, flow editor, add-flow wizard, payload field formatting.
 
