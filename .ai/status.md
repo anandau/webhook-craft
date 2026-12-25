@@ -4,18 +4,19 @@ _Last updated: 2026-12-25 by Claude (admin UX redesign part 1, round 0)_
 
 ## Now
 - **Milestone:** Core beta (Phases 0–6) complete: 6C merged 2026-12-24 (PR #47, `445eed4`); issue #7 closed. Phase 7 (issue #8) is paused: its plan draft is parked on the local branch `docs/8-phase-7-plan` (not pushed); D93–D97 not yet asked.
-- **Active task:** Admin UX redesign (issue #48), approved by the product owner on 2026-12-25 from the design previews. Part 1 of 4 (flows list): branch `feat/48-ux-flows-list`, draft PR #49, round 0. Parts 2–4 (editor, add-flow wizard, field formatting) follow one at a time.
+- **Active task:** Admin UX redesign (issue #48), approved by the product owner on 2026-12-25 from the design previews. Part 1 of 4 (flows list): branch `feat/48-ux-flows-list`, draft PR #49, round 1 (D98: A). Parts 2–4 (editor, add-flow wizard, field formatting) follow one at a time.
 - **Product-owner decision (2026-12-25):** the formatting drawer shows each step's value for synthetic samples only; with a real record, only the type (amends ADR-0014 D8; recorded in part 4).
 - **CI:** GitHub Actions on the exact head is required.
 - **Follow-ups:** Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`.
 
 ## Next step
-- Codex reviews PR #49 round 0; the product owner merges. Then part 2 (flow editor).
+- Codex reviews PR #49 round 1; the product owner merges. Then part 2 (flow editor).
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-25 PR #49 round 1: D98: A recorded; delivery totals no longer called "sent" (F1); unreadable history shows Unknown (F2).
 - 2026-12-25 Redesign part 1 handed over (round 0, PR #49): flows list with tabs and counts, last delivery, duplicate; drafts equal to the published revision no longer kept.
 - 2026-12-25 Phase 6 complete: PR #47 merged (`445eed4`), issue #7 closed; redesign previews approved (issue #48).
 - 2026-12-24 PR #47 round 1: D91: A, D92: A; agent guide states what read tools return (F1); tests for beta gaps 1–8; the registry refuses an entry that froze it while registering.

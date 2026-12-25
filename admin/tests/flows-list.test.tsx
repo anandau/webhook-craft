@@ -400,6 +400,67 @@ describe( 'flows list', () => {
 		unmount();
 	} );
 
+	it( 'counts deliveries in any state without calling them sent, and says when history is unknown', async () => {
+		const revision = {
+			id: 1,
+			revision_no: 1,
+			trigger_id: 'wp.post.published',
+		};
+		const client = fakeClient( {
+			'GET flows': {
+				items: [
+					flowSummary( {
+						active_revision: revision,
+						deliveries: {
+							recent_days: 7,
+							counts: {
+								queued: 1,
+								cancelled: 1,
+								preparation_failed: 1,
+							},
+							last_at: '2026-12-19T10:00:00Z',
+							last: {
+								status: 'queued',
+								http_status: null,
+								at: '2026-12-19T10:00:00Z',
+							},
+						},
+					} ),
+					flowSummary( {
+						id: 8,
+						name: 'Unread history',
+						active_revision: revision,
+						deliveries: null,
+					} ),
+					flowSummary( {
+						id: 9,
+						name: 'Quiet',
+						active_revision: revision,
+					} ),
+				],
+				total: 3,
+			},
+		} );
+		const { container, unmount } = await render(
+			<FlowsList client={ client } triggers={ triggers } />
+		);
+		await flush();
+
+		const rows = Array.from( container.querySelectorAll( 'tbody tr' ) );
+		const row = ( name: string ) =>
+			rows.find( ( each ) => each.textContent?.includes( name ) )
+				?.textContent ?? '';
+
+		expect( row( 'Order sync' ) ).toContain( '3 deliveries' );
+		expect( row( 'Order sync' ) ).toContain( '1 not delivered' );
+		expect( row( 'Order sync' ) ).toContain( 'Queued' );
+		expect( row( 'Order sync' ) ).not.toContain( 'sent' );
+		expect( row( 'Unread history' ) ).toContain( 'Unknown' );
+		expect( row( 'Unread history' ) ).not.toContain( 'Nothing sent yet' );
+		expect( row( 'Quiet' ) ).toContain( 'Nothing sent yet' );
+		unmount();
+	} );
+
 	it( 'shows the flows in DataViews and opens one', async () => {
 		const client = fakeClient( {
 			'GET flows': {

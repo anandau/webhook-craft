@@ -846,8 +846,13 @@ function Activity( { flow }: { flow: FlowSummary } ) {
 				}
 			>
 				{ sprintf(
-					/* translators: %d: number of deliveries. */
-					__( '%d sent', 'webhook-craft' ),
+					/* translators: %d: number of deliveries, in any state. */
+					_n(
+						'%d delivery',
+						'%d deliveries',
+						total,
+						'webhook-craft'
+					),
 					total
 				) }
 			</Button>
@@ -871,7 +876,12 @@ function Activity( { flow }: { flow: FlowSummary } ) {
 }
 
 function LastDelivery( { flow }: { flow: FlowSummary } ) {
-	const last = flow.deliveries?.last ?? null;
+	// Null when the history could not be read: unknown, not empty.
+	if ( flow.deliveries === null ) {
+		return <span>{ __( 'Unknown', 'webhook-craft' ) }</span>;
+	}
+
+	const last = flow.deliveries.last;
 	if ( last === null ) {
 		return (
 			<span className="webhook-craft-muted">
