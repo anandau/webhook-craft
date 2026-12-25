@@ -12,6 +12,7 @@ namespace WPVibes\WebhookCraft\Tests\Integration;
 use WPVibes\WebhookCraft\Admin\AdminPage;
 use WPVibes\WebhookCraft\Admin\Capabilities;
 use WPVibes\WebhookCraft\Admin\SystemStatus;
+use WPVibes\WebhookCraft\Integrations\Ai\AiAvailability;
 
 /**
  * The admin screen's boot data (ARCHITECTURE.md §5): the REST root, a REST nonce and the
@@ -84,6 +85,7 @@ final class AdminPageTest extends IntegrationTestCase {
 		);
 		self::assertSame( '0.1.0', $boot['pluginVersion'] );
 		self::assertSame( 'allowed', $boot['outboundDelivery'] );
+		self::assertSame( AiAvailability::summary(), $boot['aiAssistant'], 'The AI assistant as its route would see it.' );
 	}
 
 	public function test_the_boot_data_names_the_site_timezone_and_the_user_language(): void {
@@ -116,6 +118,7 @@ final class AdminPageTest extends IntegrationTestCase {
 		self::assertTrue( $boot['capabilities']['manageFlows'] );
 		self::assertFalse( $boot['capabilities']['manageSettings'] );
 		self::assertFalse( $boot['capabilities']['viewSensitive'] );
+		self::assertNull( $boot['aiAssistant'], 'The AI assistant needs both managing flows and managing settings.' );
 	}
 
 	public function test_the_menu_badge_counts_recent_problems_for_log_readers_only(): void {

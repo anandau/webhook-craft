@@ -8,6 +8,8 @@
 
 import { languageTag, siteTimeZone } from './time';
 import type { SiteTime } from './time';
+import { aiAssistant } from './api/operations';
+import type { AiAssistant } from './api/operations';
 
 export type MasterKeyStatus = 'ready' | 'missing' | 'malformed' | 'unknown';
 
@@ -134,6 +136,11 @@ export interface Boot {
 	capabilities: Capabilities;
 	/** Site timezone and the user's language, for every time shown. */
 	siteTime: SiteTime;
+	/**
+	 * The AI assistant as the page opened; null for a user who cannot use it (it needs both
+	 * managing flows and managing settings).
+	 */
+	aiAssistant: AiAssistant | null;
 }
 
 function record( raw: unknown ): Record< string, unknown > {
@@ -188,5 +195,9 @@ export function parseBoot( raw: unknown, origin: string ): Boot {
 			timeZone: siteTimeZone( data.timeZone ),
 			locale: languageTag( data.locale ),
 		},
+		aiAssistant:
+			typeof data.aiAssistant === 'object' && data.aiAssistant !== null
+				? aiAssistant( data.aiAssistant )
+				: null,
 	};
 }

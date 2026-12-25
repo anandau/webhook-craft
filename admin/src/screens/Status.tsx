@@ -16,6 +16,7 @@ import { __ } from '@wordpress/i18n';
  */
 import type { Client } from '../api/client';
 import { getDiagnostics } from '../api/operations';
+import type { AiAssistant } from '../api/operations';
 import type { SystemStatus } from '../boot';
 import { failureMessage } from '../messages';
 import {
@@ -108,16 +109,19 @@ export function DiagnosticsCard( { client }: { client: Client } ) {
  * controls and health need a REST client; without one (tests of the summary alone) only the
  * summary shows.
  *
- * @param props        Props.
- * @param props.status Boot status snapshot.
- * @param props.client REST client.
+ * @param props            Props.
+ * @param props.status     Boot status snapshot.
+ * @param props.client     REST client.
+ * @param props.onAiChange Told the AI assistant's state when it is read or saved.
  */
 export function StatusScreen( {
 	status,
 	client,
+	onAiChange,
 }: {
 	status: SystemStatus;
 	client?: Client;
+	onAiChange?: ( ( assistant: AiAssistant ) => void ) | undefined;
 } ) {
 	const rows: Row[] = [
 		{
@@ -162,7 +166,9 @@ export function StatusScreen( {
 			{ client !== undefined && <HealthPanel client={ client } /> }
 			{ client !== undefined && <DataControls client={ client } /> }
 			{ client !== undefined && <AgentControls client={ client } /> }
-			{ client !== undefined && <AiControls client={ client } /> }
+			{ client !== undefined && (
+				<AiControls client={ client } onChange={ onAiChange } />
+			) }
 			{ client !== undefined && <DiagnosticsCard client={ client } /> }
 			<Card className="webhook-craft-system">
 				<CardHeader>

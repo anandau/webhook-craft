@@ -12,6 +12,7 @@
 
 declare(strict_types=1);
 
+use WPVibes\WebhookCraft\Application\Settings\AiSettings;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Domain\Event\SampleReference;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliverySource;
@@ -38,9 +39,11 @@ function webhook_craft_e2e_written( int|bool $result, string $what ): void {
 	}
 }
 
-foreach ( array( Schema::ATTEMPTS, Schema::DELIVERIES, Schema::REVISIONS, Schema::FLOWS, Schema::CREDENTIALS ) as $webhook_craft_table ) {
+foreach ( array( Schema::ATTEMPTS, Schema::DELIVERIES, Schema::REVISIONS, Schema::FLOWS, Schema::CREDENTIALS, Schema::AI_REQUESTS ) as $webhook_craft_table ) {
 	webhook_craft_e2e_written( $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $wpdb->prefix . $webhook_craft_table ) ), 'emptying ' . $webhook_craft_table );
 }
+// The AI assistant starts switched off; its browser tests switch it on (Phase 7B).
+AiSettings::save( false );
 delete_option( 'timezone_string' );
 update_option( 'timezone_string', 'Asia/Kolkata' );
 
