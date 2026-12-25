@@ -81,25 +81,35 @@ export async function type(
 }
 
 /**
- * A button's name: its `aria-label`, or the element inside it that its `aria-labelledby`
- * names, such as a section's title without its summary, or else its text.
+ * A button's name: its `aria-label`, or else its text.
  *
  * @param element Button.
  */
 function nameOf( element: HTMLElement ): string | undefined {
-	const ariaLabel = element.getAttribute( 'aria-label' );
-	if ( ariaLabel !== null ) {
-		return ariaLabel;
-	}
+	return element.getAttribute( 'aria-label' ) ?? element.textContent?.trim();
+}
 
-	const labelledBy = element.getAttribute( 'aria-labelledby' );
-	// The label is inside the button; looking there keeps other screens' IDs out of it.
-	const label =
-		labelledBy === null
-			? null
-			: element.querySelector( `[id="${ labelledBy }"]` );
-
-	return ( label ?? element ).textContent?.trim();
+/**
+ * An editor section's tab, by its title as shown, such as "Payload" or "Destination (1)";
+ * the summary below the title is not part of it.
+ *
+ * @param container Container.
+ * @param title     Title.
+ */
+export function section(
+	container: HTMLElement,
+	title: string
+): HTMLButtonElement | null {
+	return (
+		Array.from(
+			container.querySelectorAll< HTMLButtonElement >( '[role="tab"]' )
+		).find(
+			( tab ) =>
+				tab
+					.querySelector( '.webhook-craft-section-title' )
+					?.textContent?.trim() === title
+		) ?? null
+	);
 }
 
 export function button(

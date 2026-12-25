@@ -491,22 +491,19 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 
 	let chip: { label: string; name: string; className: string } = {
 		label: __( 'Draft', 'webhook-craft' ),
-		name: __( 'Status: Draft, never published', 'webhook-craft' ),
+		name: __( 'Status: Draft', 'webhook-craft' ),
 		className: 'is-draft',
 	};
 	if ( published ) {
 		chip = edited
 			? {
 					label: __( 'Live · edited', 'webhook-craft' ),
-					name: __(
-						'Status: Live, with unpublished edits',
-						'webhook-craft'
-					),
+					name: __( 'Status: Live · edited', 'webhook-craft' ),
 					className: 'is-edited',
 				}
 			: {
 					label: __( 'Live', 'webhook-craft' ),
-					name: __( 'Status: Live, up to date', 'webhook-craft' ),
+					name: __( 'Status: Live', 'webhook-craft' ),
 					className: 'is-live',
 				};
 	}
@@ -755,8 +752,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 								id={ `webhook-craft-section-${ name }` }
 								aria-controls="webhook-craft-section-panel"
 								aria-selected={ openTab === name }
-								aria-labelledby={ `webhook-craft-section-${ name }-title` }
-								aria-describedby={ `webhook-craft-section-${ name }-summary` }
+								aria-labelledby={ `webhook-craft-section-${ name }-title webhook-craft-section-${ name }-summary` }
 								tabIndex={ openTab === name ? 0 : -1 }
 								className={ `webhook-craft-section${
 									openTab === name ? ' is-active' : ''
@@ -800,7 +796,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 										grouped[ name ].length,
 										invalidTabs.has( name )
 									) }
-								</span>
+								</span>{ ' ' }
 								<span
 									id={ `webhook-craft-section-${ name }-summary` }
 									className="webhook-craft-section-summary"

@@ -1,21 +1,22 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-25 by Claude (admin UX redesign part 2a, round 1)_
+_Last updated: 2026-12-25 by Claude (admin UX redesign part 2a, round 2)_
 
 ## Now
 - **Milestone:** Core beta (Phases 0–6) complete: 6C merged 2026-12-24 (PR #47, `445eed4`); issue #7 closed. Phase 7 (issue #8) is paused: its plan draft is parked on the local branch `docs/8-phase-7-plan` (not pushed); D93–D97 not yet asked.
-- **Active task:** Admin UX redesign (issue #48). Part 1 (flows list) merged as PR #49 (`82155d0`). Part 2a (flow editor shell): branch `feat/48-ux-flow-editor`, draft PR #50, round 1; D99 (`@wordpress/icons`) recorded. Then 2b (section contents), 3 (add-flow wizard) and 4 (field formatting), one at a time.
+- **Active task:** Admin UX redesign (issue #48). Part 1 (flows list) merged as PR #49 (`82155d0`). Part 2a (flow editor shell): branch `feat/48-ux-flow-editor`, draft PR #50, round 2; D99 (`@wordpress/icons`) recorded. Then 2b (section contents), 3 (add-flow wizard) and 4 (field formatting), one at a time.
 - **Product-owner decision (2026-12-25):** the formatting drawer shows each step's value for synthetic samples only; with a real record, only the type (amends ADR-0014 D8; recorded in part 4).
 - **CI:** GitHub Actions on the exact head is required.
 - **Follow-ups:** The admin menu still uses the `dashicons-randomize` icon (`src/Admin/AdminPage.php`); WordPress 7.2 deprecates Dashicons, to be replaced once the 7.2 menu-icon guidance is confirmed. Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`.
 
 ## Next step
-- Codex reviews PR #50 round 1; the product owner merges. Then part 2b.
+- Codex reviews PR #50 round 2; the product owner merges. Then part 2b.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-25 PR #50 round 2: each section's name is its title and summary, and the status chip's name holds its text, so axe's label-content-name-mismatch passes (F2).
 - 2026-12-25 PR #50 round 1: a discard that succeeded is kept when reading the live version fails; Reload only reads again, and saving, publishing and the switch wait for it (F1).
 - 2026-12-25 Redesign part 2a handed over (round 0, PR #50): editor header bar, status chip, sections with summaries, review edits, read-only revisions, discard; D99 (`@wordpress/icons`).
 - 2026-12-25 Redesign part 1 merged (PR #49, `82155d0`) after the round-1 Codex review approved `df28267`; CI 28/28.

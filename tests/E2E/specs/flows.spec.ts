@@ -47,11 +47,11 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 		page.getByRole( 'button', { name: 'Publish', exact: true } )
 	).toBeDisabled();
 	const destination = page.getByRole( 'tab', {
-		name: /^Destination \(\d+\)$/,
+		name: /^Destination \(\d+\) /,
 	} );
 	await expect( destination ).toBeVisible();
 	await expect(
-		page.getByRole( 'button', { name: 'Status: Draft, never published' } )
+		page.getByRole( 'button', { name: 'Status: Draft' } )
 	).toBeVisible();
 	await expect(
 		page.getByRole( 'switch', { name: 'Sending' } )
@@ -68,7 +68,7 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	await expect( app( page ).getByText( /^Published\./ ) ).toBeVisible();
 
 	await expect(
-		page.getByRole( 'button', { name: 'Status: Live, up to date' } )
+		page.getByRole( 'button', { name: 'Status: Live', exact: true } )
 	).toBeVisible();
 
 	// Publishing does not start sending; turning sending on is a separate, explicit step.
@@ -80,17 +80,17 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	).toBeVisible();
 
 	// An edit to the live flow is reviewed before it goes live, and can be discarded.
-	await page.getByRole( 'tab', { name: 'Delivery' } ).click();
+	await page.getByRole( 'tab', { name: /^Delivery / } ).click();
 	await page.getByLabel( 'Attempts' ).selectOption( '3' );
 	await page.getByRole( 'button', { name: 'Save draft' } ).click();
 	await expect(
 		page.getByRole( 'button', {
-			name: 'Status: Live, with unpublished edits',
+			name: 'Status: Live · edited',
 		} )
 	).toBeVisible();
 	await expect(
-		page.getByRole( 'tab', { name: 'Delivery' } )
-	).toHaveAccessibleDescription( 'Up to 3 attempts' );
+		page.getByRole( 'tab', { name: 'Delivery Up to 3 attempts' } )
+	).toBeVisible();
 
 	await page.getByRole( 'button', { name: 'Publish changes' } ).click();
 	const review = page.getByRole( 'dialog', { name: 'Review edits' } );
@@ -106,11 +106,11 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 		.getByRole( 'button', { name: 'Discard edits' } )
 		.click();
 	await expect(
-		page.getByRole( 'button', { name: 'Status: Live, up to date' } )
+		page.getByRole( 'button', { name: 'Status: Live', exact: true } )
 	).toBeVisible();
 	await expect(
-		page.getByRole( 'tab', { name: 'Delivery' } )
-	).toHaveAccessibleDescription( 'Up to 5 attempts' );
+		page.getByRole( 'tab', { name: 'Delivery Up to 5 attempts' } )
+	).toBeVisible();
 } );
 
 test( 'previews a flow against a sample and sends nothing', async ( {

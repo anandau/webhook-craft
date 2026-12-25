@@ -165,18 +165,17 @@ describe( 'editor versions', () => {
 		await flush();
 
 		expect(
-			button( container, 'Status: Live, with unpublished edits' )
-				?.textContent
+			button( container, 'Status: Live · edited' )?.textContent
 		).toBe( 'Live · edited' );
 		const sections = Array.from(
 			container.querySelectorAll( '[role="tab"]' )
 		).map( ( tab ) => tab.textContent );
 		expect( sections ).toEqual( [
-			'TriggerPost published',
-			'Conditions2 conditions, any can match',
-			'Payload3 fields',
-			'Destinationcrm.example.net',
-			'DeliveryUp to 5 attempts',
+			'Trigger Post published',
+			'Conditions 2 conditions, any can match',
+			'Payload 3 fields',
+			'Destination crm.example.net',
+			'Delivery Up to 5 attempts',
 		] );
 		expect(
 			container
@@ -237,9 +236,9 @@ describe( 'editor versions', () => {
 		expect( container.textContent ).toContain(
 			'Edits discarded. The draft is the live version again.'
 		);
-		expect(
-			button( container, 'Status: Live, up to date' )?.textContent
-		).toBe( 'Live' );
+		expect( button( container, 'Status: Live' )?.textContent ).toBe(
+			'Live'
+		);
 		expect( container.textContent ).toContain( 'Up to 3 attempts' );
 		unmount();
 	} );
@@ -307,9 +306,9 @@ describe( 'editor versions', () => {
 			client.sent.filter( ( each ) => each.method !== 'GET' )
 		).toHaveLength( 1 );
 		expect( container.textContent ).not.toContain( 'could not be loaded' );
-		expect(
-			button( container, 'Status: Live, up to date' )?.textContent
-		).toBe( 'Live' );
+		expect( button( container, 'Status: Live' )?.textContent ).toBe(
+			'Live'
+		);
 		expect( container.textContent ).toContain( 'Up to 3 attempts' );
 		expect( button( container, 'Sending' )?.disabled ).toBe( false );
 		unmount();
@@ -391,9 +390,7 @@ describe( 'editor versions', () => {
 		);
 		await flush();
 
-		expect(
-			button( container, 'Status: Draft, never published' )
-		).not.toBeNull();
+		expect( button( container, 'Status: Draft' ) ).not.toBeNull();
 		expect( button( container, 'More actions' ) ).toBeNull();
 		expect( button( container, 'Sending' )?.disabled ).toBe( true );
 		expect( button( container, 'Publish' )?.disabled ).toBe( false );
