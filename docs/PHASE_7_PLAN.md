@@ -54,11 +54,13 @@ The assistant calls these services, so no new engine is written (§21):
 
 ## Product-owner decisions for Phase 7
 
-- **D93:** accept this plan, including a CI job pinned to WordPress 7.0 (the AI feature floor) next to the existing 6.6, 6.9 and latest jobs.
-- **D94:** the AI assistant needs WordPress 7.0 or later and a provider set up in Settings › Connectors. It is off by default, behind a switch in Settings, and only administrators can use it.
-- **D95:** what is sent to the provider (see "What a request contains").
-- **D96:** usage limits, and what is kept after a request.
-- **D97:** whether a real provider is tried once before calling the launch candidate done, and how.
+All five were decided on 2026-12-25 with the recommended option (decision log row D19). The checkpoint ADRs record the design that applies them, starting with ADR-0032 for 7A.
+
+- **D93 (A):** accept this plan, including a CI job pinned to WordPress 7.0 (the AI feature floor) next to the existing 6.6, 6.9 and latest jobs.
+- **D94 (A):** the AI assistant needs WordPress 7.0 or later and a provider set up in Settings › Connectors. It is off by default, behind a switch in Settings, and only administrators can use it.
+- **D95 (A):** what is sent to the provider (see "What a request contains").
+- **D96 (A):** usage limits, and what is kept after a request.
+- **D97 (A):** a real provider is tried once before the launch candidate is called done: by the product owner, on the local test site, with synthetic data and their own key in Settings › Connectors.
 
 ## Checkpoints
 
@@ -110,6 +112,6 @@ Never sent: real records, delivery contents or responses, credentials, destinati
 ## Proposed technical choices (decided in the checkpoint ADRs)
 
 - **ADR-0032 (7A):** the AI Client adapter, availability states, proposal schema, the no-destination rule, and the error table.
-- **Limits (D96, recommended):** 10 proposals per administrator per hour, counted in the 6A quota table; at most 1 corrective retry; a 60-second timeout; at most 4,000 output tokens.
-- **Kept after a request (D96, recommended):** one audit row with user, time, target, outcome, provider ID and token counts. No prompt or reply text.
+- **Limits (D96):** 10 proposals per administrator per hour, counted in the AI request log (ADR-0032 §6; the 6A quota table keeps per-minute rows for only 10 minutes); at most 1 corrective retry; a 60-second timeout; at most 4,000 output tokens.
+- **Kept after a request (D96):** one row in the AI request log with user, time, target, outcome, provider and model IDs and token counts. No prompt or reply text.
 - **Versions:** the AI feature runs on WordPress 7.0 and later; CI tests 7.0 (pinned) and latest with a fake provider, and 6.6 and 6.9 with the feature absent.

@@ -23,7 +23,13 @@ use WPVibes\WebhookCraft\Domain\Credential\CredentialType;
 use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRecord;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\DeliveryRepository;
+use WPVibes\WebhookCraft\Infrastructure\Persistence\AiRequests;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
+use WPVibes\WebhookCraft\Infrastructure\System\SystemClock;
+use WPVibes\WebhookCraft\Integrations\Ai\AiAvailability;
+use WPVibes\WebhookCraft\Integrations\Ai\ProposalPrompt;
+use WPVibes\WebhookCraft\Integrations\Ai\ProposeFlow;
+use WPVibes\WebhookCraft\Integrations\Ai\WpAiClientGateway;
 
 /**
  * Registers `webhook-craft/v1` (ARCHITECTURE.md §13; ADR-0019).
@@ -43,12 +49,21 @@ final class Routes {
 	/**
 	 * Constructor.
 	 *
-	 * @param Closure $factory Builds the services, or returns null while unavailable.
-	 * @param string  $prefix  Route namespace; tests register the same routes under their own.
+	 * @param Closure      $factory      Builds the services, or returns null while unavailable.
+	 * @param string       $prefix       Route namespace; tests register the same routes under their own.
+	 * @param Closure|null $assistant    Builds the AI proposal service from the services; null for the WordPress AI Client.
+	 * @param Closure|null $availability The AI assistant's state; null for AiAvailability::state().
 	 * @phpstan-param Closure(): ?RestServices $factory
 	 * @phpstan-param non-falsy-string $prefix
+	 * @phpstan-param (Closure(RestServices): ProposeFlow)|null $assistant
+	 * @phpstan-param (Closure(): string)|null $availability
 	 */
-	public function __construct( private readonly Closure $factory, private readonly string $prefix = self::NAMESPACE ) {
+	public function __construct(
+		private readonly Closure $factory,
+		private readonly string $prefix = self::NAMESPACE,
+		private readonly ?Closure $assistant = null,
+		private readonly ?Closure $availability = null
+	) {
 	}
 
 	/**
@@ -332,6 +347,57 @@ final class Routes {
 
 		$this->operations( $id, $paging );
 		$this->deliveries( $id, $paging );
+		$this->assistant();
+	}
+
+	/**
+	 * Registers the AI proposal route (ADR-0032 §5). Only administrators hold both
+	 * capabilities by default (D94).
+	 */
+	private function assistant(): void {
+		$flows        = self::permission( Capabilities::MANAGE_FLOWS );
+		$settings     = self::permission( Capabilities::MANAGE_SETTINGS );
+		$availability = $this->availability ?? static fn (): string => AiAvailability::state();
+		$assistant    = $this->assistant ?? static function ( RestServices $services ): ProposeFlow {
+			global $wpdb;
+
+			return new ProposeFlow( $services->flows, $services->lifecycle, $services->catalog, new AiRequests( $wpdb, new SystemClock() ), new WpAiClientGateway() );
+		};
+
+		register_rest_route(
+			$this->prefix,
+			'/ai/proposals',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => static fn (): bool => $flows() && $settings(),
+				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new AssistantController( $availability, static fn (): ProposeFlow => $assistant( $services ) ) )->propose( $request ) ),
+				'args'                => array(
+					'text'         => array(
+						'type'      => 'string',
+						'minLength' => 1,
+						'maxLength' => ProposalPrompt::MAX_REQUEST_CHARS,
+						'required'  => true,
+					),
+					'target'       => array(
+						'type'     => 'string',
+						'enum'     => ProposalPrompt::TARGETS,
+						'required' => true,
+					),
+					'flow_id'      => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+					),
+					'lock_version' => array(
+						'type'    => 'integer',
+						'minimum' => 0,
+					),
+					'path'         => array(
+						'type'      => 'string',
+						'maxLength' => 1024,
+					),
+				),
+			)
+		);
 	}
 
 	/**
@@ -444,6 +510,7 @@ final class Routes {
 							'maximum' => DataSettings::MAX_RETENTION_DAYS,
 						),
 						'delete_data_on_uninstall' => array( 'type' => 'boolean' ),
+						'ai_assistant'             => array( 'type' => 'boolean' ),
 						'agent_access'             => array(
 							'type'                 => 'object',
 							'properties'           => array_fill_keys( AgentSettings::SWITCHES, array( 'type' => 'boolean' ) ),

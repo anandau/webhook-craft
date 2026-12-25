@@ -16,6 +16,7 @@ use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
 use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
 use WPVibes\WebhookCraft\Application\Maintenance\VaultResealJob;
 use WPVibes\WebhookCraft\Application\Settings\AgentSettings;
+use WPVibes\WebhookCraft\Application\Settings\AiSettings;
 use WPVibes\WebhookCraft\Application\Settings\DataSettings;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\PluginData;
@@ -53,6 +54,7 @@ final class Uninstaller {
 		DataSettings::RETENTION_OPTION,
 		DataSettings::UNINSTALL_OPTION,
 		AgentSettings::OPTION,
+		AiSettings::OPTION,
 		RetentionJob::HEALTH_OPTION,
 		RetentionJob::CURSOR_OPTION,
 		FlowLifecycle::DRAFTS_CHECKED_OPTION,

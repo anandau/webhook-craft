@@ -2,6 +2,7 @@ import { ApiError } from '../src/api/client';
 import { Credentials } from '../src/screens/Credentials';
 import {
 	AgentControls,
+	AiControls,
 	DataControls,
 	HealthPanel,
 	SendingControls,
@@ -761,6 +762,89 @@ describe( 'agent access', () => {
 
 		expect( container.textContent ).toContain(
 			'Agent tools need WordPress 6.9 or later.'
+		);
+		unmount();
+	} );
+} );
+
+describe( 'AI assistant', () => {
+	it( 'explains why it is unavailable and offers no switch', async () => {
+		for ( const [ state, text ] of [
+			[ 'unsupported_wordpress', 'needs WordPress 7.0 or later' ],
+			[ 'disabled_by_site', 'turned off for this whole site' ],
+			[ 'no_provider', 'No AI provider is set up' ],
+		] ) {
+			const client = fakeClient( {
+				'GET settings': settings( {
+					ai_assistant: { enabled: false, state, providers: [] },
+				} ),
+			} );
+			const { container, unmount } = await render(
+				<AiControls client={ client } />
+			);
+			await flush();
+
+			expect( container.textContent ).toContain( text );
+			expect(
+				field( container, 'Let administrators use the AI assistant' )
+			).toBeNull();
+			unmount();
+		}
+	} );
+
+	it( 'is off by default, names the provider and saves only the switch', async () => {
+		const providers = [ { id: 'anthropic', name: 'Anthropic' } ];
+		const client = fakeClient( {
+			'GET settings': settings( {
+				ai_assistant: {
+					enabled: false,
+					state: 'switched_off',
+					providers,
+				},
+			} ),
+			'PATCH settings': settings( {
+				ai_assistant: { enabled: true, state: 'ready', providers },
+			} ),
+		} );
+		const { container, unmount } = await render(
+			<AiControls client={ client } />
+		);
+		await flush();
+
+		expect( container.textContent ).toContain( 'Off. Provider set up' );
+		expect( container.textContent ).toContain( 'Anthropic' );
+		expect( container.textContent ).toContain( 'No orders, customers' );
+		const toggle = field(
+			container,
+			'Let administrators use the AI assistant'
+		) as HTMLInputElement | null;
+		expect( toggle?.checked ).toBe( false );
+
+		await click( toggle );
+		await click( button( container, 'Save AI assistant' ) );
+
+		const patches = client.sent.filter(
+			( sent ) => sent.method === 'PATCH'
+		);
+		expect( patches ).toHaveLength( 1 );
+		expect( patches[ 0 ]?.body ).toEqual( { ai_assistant: true } );
+		expect( container.textContent ).toContain( 'On. Requests go to' );
+		unmount();
+	} );
+
+	it( 'reads an unknown or missing state as unsupported', async () => {
+		const client = fakeClient( {
+			'GET settings': settings( {
+				ai_assistant: { state: 'something_new' },
+			} ),
+		} );
+		const { container, unmount } = await render(
+			<AiControls client={ client } />
+		);
+		await flush();
+
+		expect( container.textContent ).toContain(
+			'needs WordPress 7.0 or later'
 		);
 		unmount();
 	} );

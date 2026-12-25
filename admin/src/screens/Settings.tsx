@@ -31,6 +31,7 @@ import {
 import type {
 	AgentSwitch,
 	AgentSwitches,
+	AiState,
 	Health,
 	Settings,
 	SettingsChange,
@@ -785,6 +786,183 @@ export function AgentControls( { client }: { client: Client } ) {
 								{ __( 'Save agent access', 'webhook-craft' ) }
 							</FocusableButton>
 						</div>
+					</>
+				) }
+			</CardBody>
+		</Card>
+	);
+}
+
+/**
+ * Why the AI assistant can or cannot be used (ADR-0032 §1), in words.
+ *
+ * @param state     The state.
+ * @param providers Names of the providers set up.
+ */
+export function aiStateText( state: AiState, providers: string[] ): string {
+	switch ( state ) {
+		case 'unsupported_wordpress':
+			return __(
+				'The AI assistant needs WordPress 7.0 or later. On this site it is not available, and everything else works as usual.',
+				'webhook-craft'
+			);
+		case 'disabled_by_site':
+			return __(
+				'AI features are turned off for this whole site, by the WP_AI_SUPPORT setting or a plugin. The assistant is not available.',
+				'webhook-craft'
+			);
+		case 'no_provider':
+			return __(
+				'No AI provider is set up. An administrator can add one under Settings › Connectors. Webhook Craft never asks for or stores an AI key.',
+				'webhook-craft'
+			);
+		case 'switched_off':
+			return sprintf(
+				/* translators: %s: AI provider names, such as "Anthropic, OpenAI". */
+				__(
+					'Off. Provider set up in Settings › Connectors: %s.',
+					'webhook-craft'
+				),
+				providers.join( ', ' )
+			);
+		default:
+			return sprintf(
+				/* translators: %s: AI provider names, such as "Anthropic, OpenAI". */
+				__(
+					'On. Requests go to the provider set up in Settings › Connectors: %s.',
+					'webhook-craft'
+				),
+				providers.join( ', ' )
+			);
+	}
+}
+
+/**
+ * The AI assistant switch (D94; ADR-0032 §1). Off by default. Switching it on only lets
+ * administrators ask for proposals; saving never contacts a provider.
+ *
+ * @param props        Props.
+ * @param props.client REST client.
+ */
+export function AiControls( { client }: { client: Client } ) {
+	const [ settings, setSettings ] = useState< Settings | null >( null );
+	const [ on, setOn ] = useState( false );
+	const [ error, setError ] = useState< string | null >( null );
+	const [ notice, setNotice ] = useState< string | null >( null );
+	const [ busy, setBusy ] = useState( false );
+
+	const show = useCallback( ( result: Settings ) => {
+		setSettings( result );
+		setOn( result.aiAssistant.enabled );
+	}, [] );
+
+	useEffect( () => {
+		let current = true;
+		getSettings( client ).then(
+			( result ) => current && show( result ),
+			( failure ) => current && setError( failureMessage( failure ) )
+		);
+		return () => {
+			current = false;
+		};
+	}, [ client, show ] );
+
+	const assistant = settings?.aiAssistant;
+	// The switch can be changed once WordPress, the site and a provider allow the assistant.
+	const usable =
+		assistant !== undefined &&
+		( assistant.state === 'switched_off' || assistant.state === 'ready' );
+
+	const save = async () => {
+		setBusy( true );
+		setError( null );
+		setNotice( null );
+		try {
+			show( await updateSettings( client, { aiAssistant: on } ) );
+			setNotice( __( 'AI assistant setting saved.', 'webhook-craft' ) );
+		} catch ( failure ) {
+			setError( failureMessage( failure ) );
+		}
+		setBusy( false );
+	};
+
+	return (
+		<Card className="webhook-craft-ai">
+			<CardHeader>
+				<h2>{ __( 'AI assistant', 'webhook-craft' ) }</h2>
+			</CardHeader>
+			<CardBody>
+				{ error !== null && (
+					<Notice status="error" onRemove={ () => setError( null ) }>
+						{ error }
+					</Notice>
+				) }
+				{ notice !== null && (
+					<Notice
+						status="success"
+						onRemove={ () => setNotice( null ) }
+					>
+						{ notice }
+					</Notice>
+				) }
+				{ settings === null && error === null && <Spinner /> }
+				{ assistant !== undefined && (
+					<>
+						<p>
+							{ __(
+								'The assistant drafts flows and field formatting from a description you type. It only proposes: you review a proposal and choose whether to apply it to a draft. Publishing, switching on, test sends, destinations and credentials stay manual.',
+								'webhook-craft'
+							) }
+						</p>
+						<p>
+							{ __(
+								'When you ask, your description, the list of available fields and formatters, and the flow’s draft without its destination, web addresses or emails are sent to your AI provider, which may charge for it. No orders, customers, deliveries or credentials are sent. Each administrator can ask 10 times an hour; only the outcome and token counts are kept, never the text.',
+								'webhook-craft'
+							) }
+						</p>
+						<Notice
+							status={
+								assistant.state === 'ready' ? 'success' : 'info'
+							}
+							isDismissible={ false }
+						>
+							{ aiStateText(
+								assistant.state,
+								assistant.providers.map(
+									( provider ) => provider.name
+								)
+							) }
+						</Notice>
+						{ usable && (
+							<>
+								<CheckboxControl
+									__nextHasNoMarginBottom
+									label={ __(
+										'Let administrators use the AI assistant',
+										'webhook-craft'
+									) }
+									checked={ on }
+									onChange={ ( value: boolean ) =>
+										setOn( value )
+									}
+								/>
+								<div className="webhook-craft-data-actions">
+									<FocusableButton
+										variant="primary"
+										isBusy={ busy }
+										disabled={
+											busy || on === assistant.enabled
+										}
+										onClick={ save }
+									>
+										{ __(
+											'Save AI assistant',
+											'webhook-craft'
+										) }
+									</FocusableButton>
+								</div>
+							</>
+						) }
 					</>
 				) }
 			</CardBody>

@@ -20,6 +20,7 @@ import type { SystemStatus } from '../boot';
 import { failureMessage } from '../messages';
 import {
 	AgentControls,
+	AiControls,
 	DataControls,
 	HealthPanel,
 	SendingControls,
@@ -161,6 +162,7 @@ export function StatusScreen( {
 			{ client !== undefined && <HealthPanel client={ client } /> }
 			{ client !== undefined && <DataControls client={ client } /> }
 			{ client !== undefined && <AgentControls client={ client } /> }
+			{ client !== undefined && <AiControls client={ client } /> }
 			{ client !== undefined && <DiagnosticsCard client={ client } /> }
 			<Card className="webhook-craft-system">
 				<CardHeader>
