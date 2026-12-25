@@ -77,7 +77,7 @@ Then the candidate, with the current destination, is validated by `FlowLifecycle
 `POST /webhook-craft/v1/ai/proposals` needs `webhook_craft_manage_flows` and `webhook_craft_manage_settings` (administrators by default, D94), a nonce, and the `ready` state. Arguments: `text`, `target`, and `flow_id`, `lock_version` (existing draft and field chain) and `path` (field chain).
 
 - **It never writes a flow.** An existing flow is read at the given lock version; a different version is `webhook_craft_flow_conflict` and a missing flow `webhook_craft_flow_not_found`, both before any model call or count.
-- **The answer:** `schema_version` (1), `target`, `flow_id`, `base_lock_version`, `candidate_json` (without destination), `destination_configured`, `assumptions`, `unresolved`, `warnings`, `issues`, `diff` (`null` for a new flow), `field` (`path` and `transforms_json`, field chain only), `provider` (`id`, `name`) and `model`. 7B applies a proposal to the draft with the normal save route and the base lock version.
+- **The answer:** `schema_version` (1), `target`, `flow_id`, `base_lock_version`, `candidate_json` (without destination), `destination_configured`, `assumptions`, `unresolved`, `warnings`, `issues`, `diff` (`null` for a new flow), `field` (`path` and `transforms_json`, field chain only), `provider` (`id`, `name`) and `model`. When no destination is configured, `unresolved` starts with a reminder written by the plugin, not the model, to enter the destination URL (Phase 7 plan, 7A). 7B applies a proposal to the draft with the normal save route and the base lock version.
 
 | Code | Status | When |
 |---|---|---|

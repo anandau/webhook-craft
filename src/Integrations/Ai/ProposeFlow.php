@@ -177,8 +177,14 @@ final class ProposeFlow {
 			list( $candidate, $warnings ) = CandidateCleaner::definition( $read['candidate'], $current );
 		}
 
-		$merged = DefinitionView::with_destination( $candidate, $current );
-		$diff   = null === $current ? null : DefinitionDiff::between( self::without_destination( $current ), $candidate );
+		$merged     = DefinitionView::with_destination( $candidate, $current );
+		$diff       = null === $current ? null : DefinitionDiff::between( self::without_destination( $current ), $candidate );
+		$configured = DefinitionView::destination( $merged )['configured'];
+		$unresolved = $read['unresolved'];
+		if ( ! $configured ) {
+			// The destination always stays manual, whatever the model said (ADR-0032 §4).
+			array_unshift( $unresolved, __( 'Enter the destination URL, and its authentication if the receiver needs it.', 'webhook-craft' ) );
+		}
 
 		$proposal = array(
 			'schema_version'         => self::SCHEMA_VERSION,
@@ -186,9 +192,9 @@ final class ProposeFlow {
 			'flow_id'                => $flow_id,
 			'base_lock_version'      => $lock_version,
 			'candidate_json'         => $serializer->serialize( $candidate ),
-			'destination_configured' => DefinitionView::destination( $merged )['configured'],
+			'destination_configured' => $configured,
 			'assumptions'            => $read['assumptions'],
-			'unresolved'             => $read['unresolved'],
+			'unresolved'             => $unresolved,
 			'warnings'               => $warnings,
 			'issues'                 => $this->lifecycle->issues( $serializer->serialize( $merged ) ),
 			'diff'                   => $diff,

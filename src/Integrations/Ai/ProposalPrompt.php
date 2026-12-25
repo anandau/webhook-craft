@@ -183,7 +183,7 @@ final class ProposalPrompt {
 			if ( is_array( $provider ) ) {
 				$providers[] = array(
 					'id'     => $provider['id'] ?? null,
-					'fields' => self::pick( $provider['fields'] ?? array(), array( 'id', 'label', 'type', 'nullable', 'sensitivity' ) ),
+					'fields' => self::fields( $provider['fields'] ?? array() ),
 				);
 			}
 		}
@@ -194,6 +194,26 @@ final class ProposalPrompt {
 		) + $subset + array(
 			'operators' => self::pick( $catalog['operators'] ?? array(), array( 'id', 'left_types', 'relation', 'right_types' ) ),
 		);
+	}
+
+	/**
+	 * Field definitions as the model sees them: ID, label, type, nullability and sensitivity,
+	 * and for a list of objects the item type and the item fields, at every depth. Never a
+	 * sample or record value.
+	 *
+	 * @param mixed $fields Field definitions (FieldDefinition::to_array()).
+	 * @return list<array<string, mixed>>
+	 */
+	private static function fields( mixed $fields ): array {
+		$picked = array();
+		foreach ( self::pick( $fields, array( 'id', 'label', 'type', 'nullable', 'sensitivity', 'item_type', 'item_schema' ) ) as $field ) {
+			if ( isset( $field['item_schema'] ) ) {
+				$field['item_schema'] = self::fields( $field['item_schema'] );
+			}
+			$picked[] = $field;
+		}
+
+		return $picked;
 	}
 
 	/**

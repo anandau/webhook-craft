@@ -26,6 +26,11 @@ use WPVibes\WebhookCraft\Integrations\Ai\ProposeFlow;
 use WPVibes\WebhookCraft\Integrations\Ai\WpAiClientGateway;
 use WPVibes\WebhookCraft\Rest\RestServices;
 use WPVibes\WebhookCraft\Rest\Routes;
+use WordPress\AiClient\AiClient;
+use WP_Connector_Registry;
+use WPVibes\WebhookCraft\Tests\Support\Ai\FakeAiDirectory;
+use WPVibes\WebhookCraft\Tests\Support\Ai\FakeAiModel;
+use WPVibes\WebhookCraft\Tests\Support\Ai\FakeAiProvider;
 use WPVibes\WebhookCraft\Tests\Support\FakeModelGateway;
 use WPVibes\WebhookCraft\Tests\Support\PilotCatalog;
 
@@ -39,6 +44,8 @@ final class AiAssistantTest extends IntegrationTestCase {
 	private const TEST_NAMESPACE = 'webhook-craft-ai-test/v1';
 
 	private const DESTINATION = 'https://example.com/content-index';
+
+	private const REMINDER = 'Enter the destination URL, and its authentication if the receiver needs it.';
 
 	/**
 	 * Vault shared by the tests.
@@ -152,7 +159,7 @@ final class AiAssistantTest extends IntegrationTestCase {
 		self::assertStringNotContainsString( 'evil.example', $proposal['candidate_json'] );
 		self::assertSame( array( CandidateCleaner::DESTINATION_IGNORED ), array_column( $proposal['warnings'], 'code' ) );
 		self::assertSame( array( 'Posts only' ), $proposal['assumptions'] );
-		self::assertSame( array( 'Choose a CRM' ), $proposal['unresolved'] );
+		self::assertSame( array( self::REMINDER, 'Choose a CRM' ), $proposal['unresolved'], 'The destination reminder comes first, from the plugin.' );
 		self::assertNotSame( array(), $proposal['issues'], 'Without a destination the draft is not ready to publish.' );
 		self::assertSame(
 			array(
@@ -193,6 +200,7 @@ final class AiAssistantTest extends IntegrationTestCase {
 
 		self::assertSame( $flow['lock_version'], $proposal['base_lock_version'] );
 		self::assertTrue( $proposal['destination_configured'], 'The destination is kept.' );
+		self::assertSame( array(), $proposal['unresolved'], 'No reminder while a destination is configured.' );
 		self::assertStringNotContainsString( 'example.com', $proposal['candidate_json'] );
 		self::assertSame(
 			array(
@@ -207,6 +215,70 @@ final class AiAssistantTest extends IntegrationTestCase {
 
 		$after = self::data( self::call( 'GET', '/flows/' . $flow['id'] ) );
 		self::assertSame( $flow['lock_version'], $after['lock_version'], 'The flow is not changed.' );
+	}
+
+	public function test_the_catalog_sent_keeps_the_item_fields_of_lists_and_nothing_else(): void {
+		$item    = static fn ( string $id, string $type, bool $nullable ): array => array(
+			'id'          => $id,
+			'label'       => $id,
+			'type'        => $type,
+			'nullable'    => $nullable,
+			'sensitivity' => 'standard',
+			'description' => 'Item ' . $id,
+			'sample'      => 'SECRET-SAMPLE',
+		);
+		$catalog = array(
+			'triggers'     => array(
+				array(
+					'id'        => 'demo.order.paid',
+					'label'     => 'Paid',
+					'providers' => array( 'order' ),
+					'samples'   => array( 'SECRET-SAMPLE' ),
+				),
+			),
+			'providers'    => array(
+				array(
+					'id'     => 'order',
+					'fields' => array(
+						array(
+							'id'          => 'order.items',
+							'label'       => 'Items',
+							'type'        => 'array',
+							'nullable'    => false,
+							'sensitivity' => 'standard',
+							'description' => 'Line items',
+							'item_type'   => 'object',
+							'item_schema' => array(
+								$item( 'item.name', 'string', false ),
+								$item( 'item.sku', 'string', true ),
+								array_merge(
+									$item( 'item.meta', 'array', false ),
+									array(
+										'item_type'   => 'object',
+										'item_schema' => array( $item( 'meta.key', 'string', false ) ),
+									)
+								),
+							),
+						),
+					),
+				),
+			),
+			'transformers' => array(),
+			'operators'    => array(),
+		);
+
+		$sent = json_decode( self::block( ProposalPrompt::request( 'Send paid orders', ProposalPrompt::NEW_FLOW, $catalog, null, null, null )->prompt, 'catalog' ), true );
+		self::assertIsArray( $sent );
+		$items = $sent['providers'][0]['fields'][0];
+
+		self::assertSame( 'object', $items['item_type'] );
+		self::assertSame(
+			array( array( 'item.name', 'string', false ), array( 'item.sku', 'string', true ), array( 'item.meta', 'array', false ) ),
+			array_map( static fn ( array $field ): array => array( $field['id'], $field['type'], $field['nullable'] ), $items['item_schema'] )
+		);
+		self::assertSame( 'meta.key', $items['item_schema'][2]['item_schema'][0]['id'], 'Item fields are kept at every depth.' );
+		self::assertStringNotContainsString( 'SECRET-SAMPLE', (string) wp_json_encode( $sent ), 'No sample value is sent.' );
+		self::assertArrayNotHasKey( 'description', $items['item_schema'][0] );
 	}
 
 	public function test_a_stale_lock_or_a_missing_flow_is_refused_before_any_model_call(): void {
@@ -252,7 +324,9 @@ final class AiAssistantTest extends IntegrationTestCase {
 			)
 		);
 
-		self::assertSame( 200, self::propose( 'Send new posts' )->get_status() );
+		$retried = self::propose( 'Send new posts' );
+		self::assertSame( 200, $retried->get_status() );
+		self::assertSame( array( self::REMINDER ), self::data( $retried )['unresolved'], 'With no notes from the model, the reminder is still there.' );
 		self::assertCount( 2, self::$gateway->requests );
 		self::assertStringContainsString( '<correction>', self::$gateway->requests[1]->prompt );
 		self::assertStringNotContainsString( 'Sure!', self::$gateway->requests[1]->prompt, 'The bad reply is not repeated.' );
@@ -347,6 +421,85 @@ final class AiAssistantTest extends IntegrationTestCase {
 		} finally {
 			remove_filter( 'wp_ai_client_prevent_prompt', '__return_true' );
 		}
+	}
+
+	public function test_the_wordpress_adapter_reads_a_reply_from_a_configured_provider_without_a_request(): void {
+		if ( ! function_exists( 'wp_ai_client_prompt' ) || ! class_exists( WP_Connector_Registry::class ) ) {
+			self::markTestSkipped( 'The WordPress AI Client arrives in WordPress 7.0.' );
+		}
+
+		$connectors = WP_Connector_Registry::get_instance();
+		self::assertNotNull( $connectors );
+		$registry = AiClient::defaultRegistry();
+		if ( ! $registry->hasProvider( FakeAiProvider::ID ) ) {
+			$registry->registerProvider( FakeAiProvider::class );
+		}
+		self::assertSame( array(), AiAvailability::providers(), 'A provider without a connector is not offered.' );
+
+		$connectors->register(
+			FakeAiProvider::ID,
+			array(
+				'name'           => 'Webhook Craft test provider',
+				'type'           => 'ai_provider',
+				'authentication' => array( 'method' => 'none' ),
+			)
+		);
+		$requests = 0;
+		$guard    = static function () use ( &$requests ) {
+			++$requests;
+
+			return new \WP_Error( 'webhook_craft_test_no_http', 'No HTTP request is allowed.' );
+		};
+		add_filter( 'pre_http_request', $guard );
+		FakeAiModel::reset( '{"candidate_json":"{}","assumptions":[],"unresolved":[]}' );
+
+		try {
+			self::assertSame(
+				array(
+					array(
+						'id'   => FakeAiProvider::ID,
+						'name' => 'Webhook Craft test provider',
+					),
+				),
+				AiAvailability::providers()
+			);
+			AiSettings::save( false );
+			self::assertSame( AiAvailability::SWITCHED_OFF, AiAvailability::state() );
+			AiSettings::save( true );
+			self::assertSame( AiAvailability::READY, AiAvailability::state() );
+
+			$request = ProposalPrompt::request( 'Send new posts', ProposalPrompt::NEW_FLOW, array(), null, null, null );
+			$reply   = ( new WpAiClientGateway() )->generate( $request );
+
+			self::assertSame( FakeAiModel::$reply, $reply->text );
+			self::assertSame( FakeAiProvider::ID, $reply->provider_id );
+			self::assertSame( 'Webhook Craft test provider', $reply->provider_name );
+			self::assertSame( FakeAiDirectory::MODEL, $reply->model_id );
+			self::assertSame( 120, $reply->prompt_tokens );
+			self::assertSame( 30, $reply->completion_tokens );
+
+			self::assertCount( 1, FakeAiModel::$calls );
+			$config = FakeAiModel::$calls[0]['config'];
+			self::assertSame( ProposalPrompt::MAX_TOKENS, $config->getMaxTokens() );
+			self::assertSame( $request->system, $config->getSystemInstruction() );
+			self::assertSame( 'application/json', $config->getOutputMimeType() );
+			self::assertSame( $request->schema, $config->getOutputSchema() );
+			self::assertSame( array(), (array) $config->getFunctionDeclarations(), 'No tools are offered to the model.' );
+			$sent = '';
+			foreach ( FakeAiModel::$calls[0]['prompt'] as $message ) {
+				foreach ( $message->getParts() as $part ) {
+					$sent .= (string) $part->getText();
+				}
+			}
+			self::assertSame( $request->prompt, $sent );
+			self::assertSame( 0, $requests, 'No HTTP request is made.' );
+		} finally {
+			remove_filter( 'pre_http_request', $guard );
+			$connectors->unregister( FakeAiProvider::ID );
+			AiSettings::save( false );
+		}
+
+		self::assertSame( array(), AiAvailability::providers(), 'Without its connector the provider is gone again.' );
 	}
 
 	/**
