@@ -12,6 +12,7 @@ namespace WPVibes\WebhookCraft\Tests\Integration;
 use WP_REST_Request;
 use WP_REST_Response;
 use WPVibes\WebhookCraft\Admin\Capabilities;
+use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
 use WPVibes\WebhookCraft\Bootstrap\Plugin;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\FlowRepository;
 use WPVibes\WebhookCraft\Infrastructure\Persistence\Migrator;
@@ -263,6 +264,7 @@ final class RestApiTest extends IntegrationTestCase {
 			array( 'POST', '/flows/1/enable', $lock ),
 			array( 'POST', '/flows/1/disable', $lock ),
 			array( 'GET', '/flows/1/revisions', array() ),
+			array( 'POST', '/flows/1/duplicate', array() ),
 			array( 'GET', '/samples', array( 'trigger' => 'wp.post.published' ) ),
 			array( 'POST', '/preview', array( 'sample' => array( 'synthetic' => PostSamples::BASIC ) ) ),
 		);
@@ -444,6 +446,155 @@ final class RestApiTest extends IntegrationTestCase {
 		);
 		self::assertSame( 0, self::data( self::call( 'GET', '/flows', array( 'enabled' => true ) ) )['total'] );
 		self::assertSame( 400, self::call( 'GET', '/flows', array( 'per_page' => 101 ) )->get_status() );
+	}
+
+	/**
+	 * The example definition with one delivery setting changed: an unpublished edit.
+	 */
+	private static function edited(): string {
+		$definition = json_decode( self::definition(), false );
+		self::assertInstanceOf( \stdClass::class, $definition );
+		$definition->delivery->max_attempts = 3;
+
+		return (string) wp_json_encode( $definition );
+	}
+
+	/**
+	 * IDs of the flows in a view of the list.
+	 *
+	 * @param string $view View.
+	 * @return list<int>
+	 */
+	private static function view( string $view ): array {
+		return array_column( self::data( self::call( 'GET', '/flows', array( 'view' => $view ) ) )['items'], 'id' );
+	}
+
+	public function test_only_edits_that_differ_from_the_published_revision_are_unpublished(): void {
+		$flow      = self::create();
+		$saved     = self::save( $flow, self::definition() );
+		$published = self::data( self::call( 'POST', '/flows/' . $flow['id'] . '/publish', array( 'lock_version' => $saved['lock_version'] ) ) );
+
+		self::assertFalse( $published['has_draft'], 'The published draft is removed with the publish.' );
+		$detail = self::data( self::call( 'GET', '/flows/' . $flow['id'] ) );
+		self::assertSame( array( 'active', false ), array( $detail['definition_source'], $detail['has_draft'] ) );
+
+		$same = self::save( $detail, self::definition() );
+		self::assertFalse( $same['has_draft'], 'Saving the published text keeps no draft.' );
+
+		// A draft of a flow that was never published is not an unpublished edit.
+		self::save( self::create( 'Never published' ), self::definition() );
+
+		$edited = self::save( self::data( self::call( 'GET', '/flows/' . $flow['id'] ) ), self::edited() );
+		self::assertTrue( $edited['has_draft'] );
+		self::assertSame( array( $flow['id'] ), self::view( 'unpublished' ) );
+		self::assertSame( 1, self::data( self::call( 'GET', '/flows' ) )['views']['unpublished'] );
+
+		$reverted = self::save( self::data( self::call( 'GET', '/flows/' . $flow['id'] ) ), self::definition() );
+		self::assertFalse( $reverted['has_draft'], 'Reverting the edit leaves nothing to publish.' );
+		self::assertSame( array(), self::view( 'unpublished' ) );
+		self::assertSame(
+			array(
+				'all'         => 2,
+				'enabled'     => 0,
+				'disabled'    => 2,
+				'failing'     => 0,
+				'unpublished' => 0,
+			),
+			self::data( self::call( 'GET', '/flows' ) )['views']
+		);
+	}
+
+	public function test_drafts_kept_from_before_are_removed_once_when_they_equal_the_published_revision(): void {
+		$services = Plugin::rest_services( self::$test_vault );
+		$flows    = $services->flows;
+
+		// As earlier versions left them: the published text saved again as the draft.
+		$leftover = $flows->create( 'Leftover', 1 );
+		$services->lifecycle->publish( $leftover->id, self::definition(), 0, 1 );
+		$flows->save_draft( $leftover->id, $services->lifecycle->canonical( self::definition() ), 1, 1 );
+		$updated = self::data( self::call( 'GET', '/flows/' . $leftover->id ) )['updated_at'];
+
+		$edited = $flows->create( 'Edited', 1 );
+		$services->lifecycle->publish( $edited->id, self::definition(), 0, 1 );
+		$flows->save_draft( $edited->id, $services->lifecycle->canonical( self::edited() ), 1, 1 );
+
+		$unpublished = $flows->create( 'Unpublished', 1 );
+		$flows->save_draft( $unpublished->id, $services->lifecycle->canonical( self::definition() ), 0, 1 );
+
+		delete_option( FlowLifecycle::DRAFTS_CHECKED_OPTION );
+		$items = array_column( self::data( self::call( 'GET', '/flows' ) )['items'], null, 'id' );
+
+		self::assertFalse( $items[ $leftover->id ]['has_draft'] );
+		self::assertSame( $updated, $items[ $leftover->id ]['updated_at'], 'Nothing the flow does changed.' );
+		self::assertTrue( $items[ $edited->id ]['has_draft'] );
+		self::assertTrue( $items[ $unpublished->id ]['has_draft'] );
+		self::assertSame( 'done', get_option( FlowLifecycle::DRAFTS_CHECKED_OPTION ) );
+
+		// Once done, a later leftover is not looked for again.
+		$flows->save_draft( $leftover->id, $services->lifecycle->canonical( self::definition() ), $items[ $leftover->id ]['lock_version'], 1 );
+		$unpublished_now = self::view( 'unpublished' );
+		sort( $unpublished_now );
+		self::assertSame( array( $leftover->id, $edited->id ), $unpublished_now );
+	}
+
+	public function test_publishing_other_text_keeps_the_saved_draft(): void {
+		$flow  = self::create();
+		$saved = self::save( $flow, self::edited() );
+
+		$services = Plugin::rest_services( self::$test_vault );
+		$services->lifecycle->publish( $flow['id'], self::definition(), $saved['lock_version'], 1 );
+
+		$detail = self::data( self::call( 'GET', '/flows/' . $flow['id'] ) );
+		self::assertSame( array( true, 'draft' ), array( $detail['has_draft'], $detail['definition_source'] ), 'A draft that differs from what was published is kept.' );
+	}
+
+	public function test_the_list_filters_by_enabled_state_and_rejects_unknown_views(): void {
+		$on    = self::create( 'On' );
+		$saved = self::save( $on, self::definition() );
+		$on    = self::data( self::call( 'POST', '/flows/' . $on['id'] . '/publish', array( 'lock_version' => $saved['lock_version'] ) ) );
+		self::call( 'POST', '/flows/' . $on['id'] . '/enable', array( 'lock_version' => $on['lock_version'] ) );
+		$off = self::create( 'Off' );
+
+		self::assertSame( array( $on['id'] ), self::view( 'enabled' ) );
+		self::assertSame( array( $off['id'] ), self::view( 'disabled' ) );
+		self::assertSame( 400, self::call( 'GET', '/flows', array( 'view' => 'broken' ) )->get_status() );
+	}
+
+	public function test_a_copy_is_a_disabled_unpublished_flow_with_the_same_definition(): void {
+		$flow      = self::create( 'Orders to CRM' );
+		$saved     = self::save( $flow, self::definition() );
+		$published = self::data( self::call( 'POST', '/flows/' . $flow['id'] . '/publish', array( 'lock_version' => $saved['lock_version'] ) ) );
+		self::call( 'POST', '/flows/' . $flow['id'] . '/enable', array( 'lock_version' => $published['lock_version'] ) );
+
+		// A published flow without a draft is copied from its revision.
+		$response = self::call( 'POST', '/flows/' . $flow['id'] . '/duplicate' );
+		self::assertSame( 201, $response->get_status(), self::code( $response ) );
+		$copy = self::data( self::call( 'GET', '/flows/' . self::data( $response )['id'] ) );
+		self::assertSame( array( 'Orders to CRM (copy)', false, null, true, 'draft' ), array( $copy['name'], $copy['enabled'], $copy['active_revision'], $copy['has_draft'], $copy['definition_source'] ) );
+		self::assertSame( self::data( self::call( 'GET', '/flows/' . $flow['id'] ) )['definition'], $copy['definition'] );
+
+		// With unpublished edits, the copy takes the edits.
+		$edited = self::save( self::data( self::call( 'GET', '/flows/' . $flow['id'] ) ), self::edited() );
+		$copy   = self::data( self::call( 'GET', '/flows/' . self::data( self::call( 'POST', '/flows/' . $flow['id'] . '/duplicate' ) )['id'] ) );
+		self::assertSame( self::data( self::call( 'GET', '/flows/' . $flow['id'] ) )['definition'], $copy['definition'] );
+		self::assertTrue( $edited['has_draft'] );
+
+		// A flow with nothing saved is copied empty.
+		$empty = self::data( self::call( 'POST', '/flows/' . self::create( 'Empty' )['id'] . '/duplicate' ) );
+		self::assertSame( array( 'Empty (copy)', false ), array( $empty['name'], $empty['has_draft'] ) );
+
+		self::assertSame( 404, self::call( 'POST', '/flows/999999/duplicate' )->get_status() );
+	}
+
+	public function test_a_copy_of_a_long_name_is_shortened_on_a_whole_character(): void {
+		$long = str_repeat( 'é', 95 ) . 'x';
+		self::assertSame( 191, strlen( $long ) );
+
+		$copy = self::data( self::call( 'POST', '/flows/' . self::create( $long )['id'] . '/duplicate' ) );
+
+		self::assertLessThanOrEqual( 191, strlen( $copy['name'] ) );
+		self::assertStringEndsWith( 'é (copy)', $copy['name'] );
+		self::assertSame( 1, preg_match( '//u', $copy['name'] ) );
 	}
 
 	public function test_a_deleted_flow_is_gone_from_the_api(): void {

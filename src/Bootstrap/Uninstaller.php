@@ -12,6 +12,7 @@ namespace WPVibes\WebhookCraft\Bootstrap;
 use WPVibes\WebhookCraft\Admin\Capabilities;
 use WPVibes\WebhookCraft\Application\Execution\DispatchHealth;
 use WPVibes\WebhookCraft\Application\Execution\SchedulerInterface;
+use WPVibes\WebhookCraft\Application\Flow\FlowLifecycle;
 use WPVibes\WebhookCraft\Application\Maintenance\RetentionJob;
 use WPVibes\WebhookCraft\Application\Maintenance\VaultResealJob;
 use WPVibes\WebhookCraft\Application\Settings\AgentSettings;
@@ -54,6 +55,7 @@ final class Uninstaller {
 		AgentSettings::OPTION,
 		RetentionJob::HEALTH_OPTION,
 		RetentionJob::CURSOR_OPTION,
+		FlowLifecycle::DRAFTS_CHECKED_OPTION,
 	);
 
 	/**

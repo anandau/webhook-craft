@@ -38,6 +38,14 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
+## Admin UX redesign, part 1: flows list (in review)
+
+Approved by the product owner on 2026-12-25 ("apply all these interface changes all approved from my side"), from the design previews. Four PRs: flows list, flow editor, add-flow wizard, payload field formatting.
+
+- **List:** summary cards, tabs with counts (hidden at zero), an On switch, status with unpublished edits and a Publish link, When → Where, Last 7 days, Last delivery with the HTTP answer, relative Updated times, a "Showing x–y of z" line, and Duplicate and View deliveries actions.
+- **Server:** `GET /flows` takes `view` (`enabled`, `disabled`, `failing`, `unpublished`), returns `views` (the count of each) and each flow's newest live delivery (`deliveries.last`: state, HTTP status, time). `POST /flows/{id}/duplicate` makes a disabled, unpublished copy.
+- **Drafts:** a draft equal to the published revision is no longer kept (on save, and on publish when the draft is what was published). Drafts kept by earlier versions are removed once, in bounded passes, the first time the list is read; their update time is kept.
+
 ## Phase 6, checkpoint 6C: what exists (in review)
 
 - **MCP switch** (ADR-0031): *Also offer to MCP clients*, off by default, turns no group on. Every tool states `meta.mcp.public`: true only with the switch and its group on for discovery, read and logs; always false for the draft tools. Agent error messages name their code, because MCP clients get only the message.

@@ -149,12 +149,12 @@ final class DeliveryHistory {
 	}
 
 	/**
-	 * Recent live delivery counts of some flows, by state, and each flow's last delivery time
+	 * Recent live delivery counts of some flows, by state, and each flow's last live delivery
 	 * (ARCHITECTURE.md §14.1). Counts cover the last RECENT_DAYS days; test sends are left out.
 	 *
 	 * @param int[]  $flow_ids Flow IDs.
 	 * @param string $since    Start of the window (UTC DATETIME).
-	 * @return array<int, array{counts: array<string, int>, last_at: string|null}> By flow ID.
+	 * @return array<int, array{counts: array<string, int>, last_at: string|null, last: array{status: string, http_status: int|null, at: string}|null}> By flow ID.
 	 * @throws PersistenceException When a query fails.
 	 * @phpstan-param list<int> $flow_ids
 	 */
@@ -164,6 +164,7 @@ final class DeliveryHistory {
 			$activity[ $flow_id ] = array(
 				'counts'  => array(),
 				'last_at' => null,
+				'last'    => null,
 			);
 		}
 
@@ -171,17 +172,18 @@ final class DeliveryHistory {
 			return $activity;
 		}
 
-		// Only the asked flows are read, on the (flow_id, created_at) index; there is one
+		// Only the asked flows are read, on the (flow_id, created_at, id) index; there is one
 		// placeholder per flow, and a page holds at most 100.
-		$wpdb = $this->wpdb;
-		$ids  = array_keys( $activity );
+		$wpdb  = $this->wpdb;
+		$ids   = array_keys( $activity );
+		$table = $wpdb->prefix . Schema::DELIVERIES;
 
 		$counts = Database::read(
 			$wpdb,
 			$wpdb->get_results(
 				$wpdb->prepare(
 					'SELECT flow_id, status, COUNT(*) AS n FROM %i WHERE flow_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ') AND created_at >= %s AND is_test = 0 GROUP BY flow_id, status',
-					array_merge( array( $wpdb->prefix . Schema::DELIVERIES ), $ids, array( $since ) )
+					array_merge( array( $table ), $ids, array( $since ) )
 				),
 				ARRAY_A
 			)
@@ -192,19 +194,25 @@ final class DeliveryHistory {
 			}
 		}
 
+		// Each flow's newest live delivery: one index lookup per flow, newest first.
 		$last = Database::read(
 			$wpdb,
 			$wpdb->get_results(
 				$wpdb->prepare(
-					'SELECT flow_id, MAX(created_at) AS last_at FROM %i WHERE flow_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ') AND is_test = 0 GROUP BY flow_id',
-					array_merge( array( $wpdb->prefix . Schema::DELIVERIES ), $ids )
+					'SELECT d.flow_id, d.status, d.last_http_status, d.created_at FROM %i f JOIN %i d ON d.id = ( SELECT l.id FROM %i l WHERE l.flow_id = f.id AND l.is_test = 0 ORDER BY l.created_at DESC, l.id DESC LIMIT 1 ) WHERE f.id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')',
+					array_merge( array( $wpdb->prefix . Schema::FLOWS, $table, $table ), $ids )
 				),
 				ARRAY_A
 			)
 		);
 		foreach ( is_array( $last ) ? $last : array() as $row ) {
-			if ( is_array( $row ) && isset( $activity[ (int) $row['flow_id'] ] ) && is_string( $row['last_at'] ) ) {
-				$activity[ (int) $row['flow_id'] ]['last_at'] = $row['last_at'];
+			if ( is_array( $row ) && isset( $activity[ (int) $row['flow_id'] ] ) && is_string( $row['created_at'] ) ) {
+				$activity[ (int) $row['flow_id'] ]['last_at'] = $row['created_at'];
+				$activity[ (int) $row['flow_id'] ]['last']    = array(
+					'status'      => (string) $row['status'],
+					'http_status' => null === $row['last_http_status'] ? null : (int) $row['last_http_status'],
+					'at'          => $row['created_at'],
+				);
 			}
 		}
 

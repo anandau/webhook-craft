@@ -38,6 +38,12 @@ use WPVibes\WebhookCraft\Infrastructure\Security\Vault;
 final class FlowLifecycle {
 
 	/**
+	 * Progress of the one-time removal of drafts equal to their published revision
+	 * ({@see self::drop_published_drafts()}): the last flow ID checked, or `done`.
+	 */
+	public const DRAFTS_CHECKED_OPTION = 'webhook_craft_drafts_checked';
+
+	/**
 	 * Constructor.
 	 *
 	 * @param FlowRepository       $flows       Flows.
@@ -55,7 +61,9 @@ final class FlowLifecycle {
 
 	/**
 	 * Saves a draft. A draft must be a JSON object within the configuration limits; it is
-	 * not validated as a definition (the draft validator is Phase 3).
+	 * not validated as a definition (the draft validator is Phase 3). A draft that is exactly
+	 * the published revision is not kept: the flow then has no unpublished edits, and the
+	 * flows list can count those without decrypting every draft.
 	 *
 	 * @param int         $flow_id       Flow ID.
 	 * @param string      $draft_json    Draft JSON.
@@ -70,7 +78,101 @@ final class FlowLifecycle {
 			FlowPublishException::raise_one( 'webhook_craft_invalid_type', '' );
 		}
 
-		return $this->flows->save_draft( $flow_id, JsonSerializer::for_configuration()->serialize( $draft ), $expected_lock, $user_id, $name );
+		$text = JsonSerializer::for_configuration()->serialize( $draft );
+		if ( $this->is_published_text( $flow_id, $expected_lock, $text ) ) {
+			$text = null;
+		}
+
+		return $this->flows->save_draft( $flow_id, $text, $expected_lock, $user_id, $name );
+	}
+
+	/**
+	 * Whether a text is exactly the flow's published revision, at the lock version the caller
+	 * read. A revision that cannot be read is treated as different, so the draft is kept.
+	 *
+	 * @param int    $flow_id       Flow ID.
+	 * @param int    $expected_lock Lock version the caller read.
+	 * @param string $text          Canonical definition text.
+	 */
+	private function is_published_text( int $flow_id, int $expected_lock, string $text ): bool {
+		try {
+			$flow = $this->flows->find( $flow_id );
+
+			return null !== $flow && null !== $flow->active_revision_id && $flow->lock_version === $expected_lock && $this->flows->definition( $this->flows->active_revision( $flow ) ) === $text;
+		} catch ( PersistenceException ) {
+			return false;
+		}
+	}
+
+	/**
+	 * Removes drafts that are exactly their published revision, once per site. Before drafts
+	 * equal to the published revision were dropped on save and publish, a published flow kept
+	 * its draft; the flows list would show every such flow as having unpublished edits.
+	 * Runs in bounded passes: the option holds the last flow checked until every flow has
+	 * been, and then `done`. A draft that cannot be read is kept, and the pass stops so it is
+	 * tried again.
+	 *
+	 * @param int $limit Most flows checked in this call.
+	 */
+	public function drop_published_drafts( int $limit = 500 ): void {
+		$state = get_option( self::DRAFTS_CHECKED_OPTION, '0' );
+		if ( 'done' === $state ) {
+			return;
+		}
+
+		$after   = is_string( $state ) && 1 === preg_match( '/^[0-9]{1,19}\z/', $state ) ? (int) $state : 0;
+		$checked = 0;
+		$done    = false;
+		try {
+			do {
+				$flows = $this->flows->published_with_draft( $after, FlowRepository::FLOW_PAGE_SIZE );
+				foreach ( $flows as $flow ) {
+					if ( $this->is_published_draft( $flow ) ) {
+						$this->flows->drop_draft( $flow->id, $flow->lock_version );
+					}
+
+					$after = $flow->id;
+					++$checked;
+				}
+				$done = FlowRepository::FLOW_PAGE_SIZE !== count( $flows );
+			} while ( ! $done && $checked < $limit );
+		} catch ( \Throwable ) {
+			// A read or write failed (or the vault is not ready): the flows checked so far
+			// are kept as progress, and the rest is tried on a later request.
+			$done = false;
+		}
+
+		update_option( self::DRAFTS_CHECKED_OPTION, $done ? 'done' : (string) $after, false );
+	}
+
+	/**
+	 * Whether a flow's draft is exactly its published revision. A draft that is not valid
+	 * JSON is not.
+	 *
+	 * @param FlowRecord $flow Published flow with a draft.
+	 * @throws PersistenceException When the draft or revision cannot be read.
+	 */
+	private function is_published_draft( FlowRecord $flow ): bool {
+		$draft = $this->flows->draft( $flow );
+		if ( null === $draft ) {
+			return false;
+		}
+
+		try {
+			return $this->canonical( $draft ) === $this->flows->definition( $this->flows->active_revision( $flow ) );
+		} catch ( FlowPublishException ) {
+			return false;
+		}
+	}
+
+	/**
+	 * The canonical text of a definition, as a draft is saved and a revision is published.
+	 *
+	 * @param string $json Definition JSON.
+	 * @throws FlowPublishException When it is not valid JSON within the limits.
+	 */
+	public function canonical( string $json ): string {
+		return JsonSerializer::for_configuration()->serialize( self::decode( $json ) );
 	}
 
 	/**

@@ -4,9 +4,13 @@ import { parseFlowSummary } from '../src/api/flows';
 import {
 	FlowsList,
 	activityLabel,
+	lastDeliveryDetail,
 	normalizeView,
+	publishState,
 	queryOf,
+	rangeText,
 	statusLabel,
+	visibleTabs,
 } from '../src/screens/FlowsList';
 import {
 	button,
@@ -33,29 +37,31 @@ describe( 'flows list', () => {
 		window.history.replaceState( null, '', '/' );
 	} );
 
-	it( 'asks the server for the page, search, filters and order the view shows', () => {
+	it( 'asks the server for the page, search, tab, filters and order the view shows', () => {
 		expect(
-			queryOf( {
-				type: 'table',
-				page: 2,
-				perPage: 20,
-				search: 'order',
-				sort: { field: 'name', direction: 'asc' },
-				filters: [
-					{ field: 'status', operator: 'is', value: 'enabled' },
-					{
-						field: 'trigger',
-						operator: 'is',
-						value: 'wp.post.published',
-					},
-				],
-			} )
+			queryOf(
+				{
+					type: 'table',
+					page: 2,
+					perPage: 20,
+					search: 'order',
+					sort: { field: 'name', direction: 'asc' },
+					filters: [
+						{
+							field: 'route',
+							operator: 'is',
+							value: 'wp.post.published',
+						},
+					],
+				},
+				'failing'
+			)
 		).toEqual( {
 			page: 2,
 			perPage: 20,
 			search: 'order',
 			orderby: 'name',
-			enabled: true,
+			view: 'failing',
 			trigger: 'wp.post.published',
 		} );
 		expect( queryOf( { type: 'table' } ) ).toEqual( {
@@ -88,7 +94,8 @@ describe( 'flows list', () => {
 
 	it( 'labels state and recent deliveries', () => {
 		const draft = parseFlowSummary( flowSummary() );
-		expect( statusLabel( draft ) ).toBe( 'Draft only' );
+		expect( statusLabel( draft ) ).toBe( 'Disabled' );
+		expect( publishState( draft ) ).toBe( 'never' );
 		expect( activityLabel( draft ) ).toBe( 'None' );
 
 		const live = parseFlowSummary(
@@ -107,12 +114,290 @@ describe( 'flows list', () => {
 			} )
 		);
 		expect( statusLabel( live ) ).toBe( 'Enabled' );
+		expect( publishState( live ) ).toBe( 'edits' );
+		expect( publishState( { ...live, hasDraft: false } ) ).toBeNull();
 		expect( activityLabel( live ) ).toBe( '5 deliveries, 1 not delivered' );
 		expect(
 			activityLabel(
 				parseFlowSummary( flowSummary( { deliveries: null } ) )
 			)
 		).toBe( 'Unknown' );
+	} );
+
+	it( 'calls a flow failing only while it is on and its last live delivery did not get through', () => {
+		const revision = {
+			id: 1,
+			revision_no: 1,
+			trigger_id: 'wp.post.published',
+		};
+		const last = ( status: string, httpStatus: number | null ) => ( {
+			recent_days: 7,
+			counts: { [ status ]: 1 },
+			last_at: '2026-12-19T10:00:00Z',
+			last: {
+				status,
+				http_status: httpStatus,
+				at: '2026-12-19T10:00:00Z',
+			},
+		} );
+
+		const failing = parseFlowSummary(
+			flowSummary( {
+				enabled: true,
+				active_revision: revision,
+				deliveries: last( 'failed', 502 ),
+			} )
+		);
+		expect( statusLabel( failing ) ).toBe( 'Failing' );
+		expect( lastDeliveryDetail( failing ) ).toBe( 'HTTP 502, bad gateway' );
+
+		const off = parseFlowSummary(
+			flowSummary( {
+				active_revision: revision,
+				deliveries: last( 'failed', null ),
+			} )
+		);
+		expect( statusLabel( off ) ).toBe( 'Disabled' );
+		expect( lastDeliveryDetail( off ) ).toBe( 'Failed' );
+
+		const retrying = parseFlowSummary(
+			flowSummary( {
+				enabled: true,
+				active_revision: revision,
+				deliveries: last( 'retry_wait', 503 ),
+			} )
+		);
+		expect( statusLabel( retrying ) ).toBe( 'Enabled' );
+		expect( lastDeliveryDetail( parseFlowSummary( flowSummary() ) ) ).toBe(
+			''
+		);
+	} );
+
+	it( 'shows a tab only while it holds a flow, and always the current one', () => {
+		const counts = {
+			all: 4,
+			enabled: 3,
+			disabled: 1,
+			failing: 0,
+			unpublished: 2,
+		};
+		expect( visibleTabs( counts, 'all' ) ).toEqual( [
+			'all',
+			'enabled',
+			'disabled',
+			'unpublished',
+		] );
+		expect( visibleTabs( counts, 'failing' ) ).toContain( 'failing' );
+		expect( visibleTabs( null, 'all' ) ).toEqual( [ 'all' ] );
+	} );
+
+	it( 'says which flows a page shows', () => {
+		expect( rangeText( 2, 20, 48 ) ).toBe( 'Showing 21–40 of 48 flows' );
+		expect( rangeText( 3, 20, 48 ) ).toBe( 'Showing 41–48 of 48 flows' );
+		expect( rangeText( 1, 20, 1 ) ).toBe( 'Showing 1–1 of 1 flow' );
+		expect( rangeText( 1, 20, 0 ) ).toBe( 'No flows match.' );
+	} );
+
+	it( 'summarises the flows and opens a tab from a card', async () => {
+		const views = {
+			all: 3,
+			enabled: 2,
+			disabled: 1,
+			failing: 1,
+			unpublished: 0,
+		};
+		const client = fakeClient( {
+			'GET flows': { items: [ flowSummary() ], total: 1, views },
+		} );
+		const { container, unmount } = await render(
+			<FlowsList client={ client } triggers={ triggers } />
+		);
+		await flush();
+
+		expect( container.textContent ).toContain(
+			'failing: last delivery not delivered'
+		);
+		expect( container.textContent ).not.toContain(
+			'with unpublished edits'
+		);
+		expect( container.textContent ).not.toContain(
+			'All flows delivering normally'
+		);
+		const tabs = Array.from(
+			container.querySelectorAll( '.webhook-craft-view-tab' )
+		).map( ( tab ) => tab.textContent );
+		expect( tabs ).toEqual( [
+			'All (3)',
+			'Enabled (2)',
+			'Disabled (1)',
+			'Failing (1)',
+		] );
+
+		const card = container.querySelector(
+			'.webhook-craft-stat.is-failing'
+		);
+		await click( card );
+		expect( client.sent[ client.sent.length - 1 ]?.query ).toMatchObject( {
+			view: 'failing',
+			page: 1,
+		} );
+		unmount();
+	} );
+
+	it( 'says all is well when nothing is failing or waiting to be published', async () => {
+		const client = fakeClient( {
+			'GET flows': {
+				items: [ flowSummary( { has_draft: false } ) ],
+				total: 1,
+				views: {
+					all: 1,
+					enabled: 1,
+					disabled: 0,
+					failing: 0,
+					unpublished: 0,
+				},
+			},
+		} );
+		const { container, unmount } = await render(
+			<FlowsList client={ client } triggers={ triggers } />
+		);
+		await flush();
+
+		expect( container.textContent ).toContain(
+			'All flows delivering normally'
+		);
+		unmount();
+	} );
+
+	it( 'publishes saved edits from the list after saying what goes live', async () => {
+		const edited = flowSummary( {
+			enabled: true,
+			active_revision: {
+				id: 1,
+				revision_no: 1,
+				trigger_id: 'wp.post.published',
+			},
+		} );
+		const client = fakeClient( {
+			'GET flows': { items: [ edited ], total: 1 },
+			'GET flows/7': {
+				...edited,
+				definition: '{}',
+				definition_source: 'draft',
+				issues: [],
+			},
+			'POST flows/7/publish': { ...edited, has_draft: false },
+		} );
+		const { container, unmount } = await render(
+			<FlowsList client={ client } triggers={ triggers } />
+		);
+		await flush();
+
+		expect( container.textContent ).toContain( 'Unpublished edits' );
+		await click( button( container, 'Publish' ) );
+		await flush();
+		expect( document.body.textContent ).toContain(
+			'The flow is on, so the next event is sent with these edits.'
+		);
+		await click(
+			button(
+				document.querySelector(
+					'.components-modal__content'
+				) as HTMLElement,
+				'Publish'
+			)
+		);
+		await flush();
+
+		expect(
+			client.sent.find( ( entry ) => entry.method === 'POST' )
+		).toEqual( {
+			method: 'POST',
+			path: 'flows/7/publish',
+			body: { lock_version: 3 },
+			query: undefined,
+		} );
+		expect( container.textContent ).toContain( 'Published "Order sync".' );
+		unmount();
+	} );
+
+	it( 'does not offer to publish edits that have problems', async () => {
+		const edited = flowSummary( {
+			active_revision: {
+				id: 1,
+				revision_no: 1,
+				trigger_id: 'wp.post.published',
+			},
+		} );
+		const client = fakeClient( {
+			'GET flows': { items: [ edited ], total: 1 },
+			'GET flows/7': {
+				...edited,
+				definition: '{}',
+				definition_source: 'draft',
+				issues: [ { code: 'webhook_craft_required', pointer: '/x' } ],
+			},
+		} );
+		const { container, unmount } = await render(
+			<FlowsList client={ client } triggers={ triggers } />
+		);
+		await flush();
+		await click( button( container, 'Publish' ) );
+		await flush();
+
+		const modal = document.querySelector(
+			'.components-modal__content'
+		) as HTMLElement;
+		expect( modal.textContent ).toContain(
+			'The saved edits have 1 problem to fix before they can be published.'
+		);
+		expect( button( modal, 'Publish' ) ).toBeNull();
+		unmount();
+	} );
+
+	it( 'turns a published flow on from its switch; an unpublished one cannot be', async () => {
+		const published = flowSummary( {
+			active_revision: {
+				id: 1,
+				revision_no: 1,
+				trigger_id: 'wp.post.published',
+			},
+			has_draft: false,
+		} );
+		const client = fakeClient( {
+			'GET flows': {
+				items: [ published, flowSummary( { id: 8, name: 'New' } ) ],
+				total: 2,
+			},
+			'POST flows/7/enable': { ...published, enabled: true },
+		} );
+		const { container, unmount } = await render(
+			<FlowsList client={ client } triggers={ triggers } />
+		);
+		await flush();
+
+		const switches = Array.from(
+			container.querySelectorAll< HTMLButtonElement >(
+				'button[role="switch"]'
+			)
+		);
+		expect( switches.map( ( each ) => each.disabled ) ).toEqual( [
+			false,
+			true,
+		] );
+		await click( switches[ 0 ] ?? null );
+		await flush();
+
+		expect(
+			client.sent.find( ( entry ) => entry.method === 'POST' )
+		).toMatchObject( {
+			path: 'flows/7/enable',
+			body: { lock_version: 3 },
+		} );
+		expect( container.textContent ).toContain(
+			'"Order sync" is on and sends its published version.'
+		);
+		unmount();
 	} );
 
 	it( 'shows the flows in DataViews and opens one', async () => {

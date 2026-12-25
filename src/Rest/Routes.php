@@ -117,6 +117,10 @@ final class Routes {
 								'maxLength' => 191,
 							),
 							'enabled' => array( 'type' => 'boolean' ),
+							'view'    => array(
+								'type' => 'string',
+								'enum' => FlowRepository::VIEWS,
+							),
 							'trigger' => array(
 								'type'      => 'string',
 								'maxLength' => 100,
@@ -206,6 +210,17 @@ final class Routes {
 				)
 			);
 		}
+
+		register_rest_route(
+			$this->prefix,
+			'/flows/(?P<id>[\d]+)/duplicate',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => $manage,
+				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new FlowsController( $services ) )->duplicate( $request ) ),
+				'args'                => $id,
+			)
+		);
 
 		register_rest_route(
 			$this->prefix,
