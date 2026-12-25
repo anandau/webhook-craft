@@ -49,7 +49,7 @@ import {
 	useSamplePreview,
 	useStepValues,
 } from './stepValues';
-import type { StepValues } from './stepValues';
+import type { SamplePreview, StepValues } from './stepValues';
 import { codeMessage, failureMessage } from '../messages';
 import {
 	itemScope,
@@ -514,8 +514,10 @@ function TransformChain( {
 							broken && info !== null
 								? converterFor( catalog, before, info )
 								: null;
+						// With a step that does not fit, the sample preview stops before it.
 						const result =
-							values === null || mismatch !== null
+							values === null ||
+							( mismatch !== null && index >= mismatch.index )
 								? null
 								: ( values
 										.at( `${ prefix }/${ index }` )
@@ -1773,8 +1775,12 @@ function useSampleRun(
 					);
 	}
 	const text = previewed === null ? '' : stringifyJson( previewed );
+	// A result belongs to the inputs it was asked for: the previewed text, the field's place
+	// and the preview function. Anything else is stale and is not shown.
 	const [ state, setState ] = useState< {
 		text: string;
+		path: string;
+		run: SamplePreview;
 		values: StepValues | null;
 		summary: string;
 	} | null >( null );
@@ -1832,12 +1838,14 @@ function useSampleRun(
 					} else {
 						summary = valueLabel( final.attributes );
 					}
-					setState( { text, values, summary } );
+					setState( { text, path, run, values, summary } );
 				},
 				( error ) => {
 					if ( current ) {
 						setState( {
 							text,
+							path,
+							run,
 							values: null,
 							summary: failureMessage( error ),
 						} );
@@ -1861,23 +1869,31 @@ function useSampleRun(
 			),
 		};
 	}
+	const current =
+		state !== null &&
+		state.text === text &&
+		state.path === path &&
+		state.run === run
+			? state
+			: null;
 	if ( mismatch !== null ) {
+		// The steps before the one that does not fit still show their results.
 		return {
-			values: state?.values ?? null,
+			values: current?.values ?? null,
 			summary: __(
 				'Not sent: a formatting step cannot take the value it is given.',
 				'webhook-craft'
 			),
 		};
 	}
-	if ( state === null || state.text !== text ) {
+	if ( current === null ) {
 		return {
-			values: state?.values ?? null,
+			values: null,
 			summary: __( 'Previewing with sample data…', 'webhook-craft' ),
 		};
 	}
 
-	return { values: state.values, summary: state.summary };
+	return { values: current.values, summary: current.summary };
 }
 
 function ArrayItems( {

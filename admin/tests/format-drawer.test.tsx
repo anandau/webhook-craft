@@ -16,7 +16,7 @@ import type { SamplePreview } from '../src/editor/stepValues';
 import { JsonObject, parseJson, stringifyJson } from '../src/json/strict';
 import type { JsonValue } from '../src/json/strict';
 import { builderCatalog } from './builder-catalog';
-import { button, click, fakeClient, render } from './support';
+import { button, click, deferred, fakeClient, named, render } from './support';
 
 let catalog: Catalog;
 
@@ -198,6 +198,126 @@ describe( 'payload field drawer', () => {
 		expect( container.textContent ).not.toContain(
 			'Not sent: fix its formatting'
 		);
+		unmount();
+	} );
+
+	it( 'shows no step result from a preview of other inputs, even one that answers late', async () => {
+		const answers: Array< ReturnType< typeof deferred< PreviewResult > > > =
+			[];
+		const run: SamplePreview = () => {
+			const answer = deferred< PreviewResult >();
+			answers.push( answer );
+			return answer.promise;
+		};
+		const { container, unmount } = await render(
+			<Harness
+				run={ run }
+				initial='{"kind":"object","entries":[{"key":"email","value":{"kind":"field","ref":"post.author_email","transforms":[{"id":"text.upper","options":{}},{"id":"text.truncate","options":{"length":4}}]}}]}'
+			/>
+		);
+		const results = () =>
+			Array.from(
+				document.body.querySelectorAll(
+					'.webhook-craft-drawer .webhook-craft-step-result'
+				)
+			).map( ( element ) => element.textContent );
+		await click( button( container, 'Edit email' ) );
+		await settle();
+		answers[ 0 ]?.resolve( sampled );
+		await settle();
+		expect( results() ).toEqual( [
+			'On the sample: text "ASHA.RAO@EXAMPLE.COM"',
+			'On the sample: text "ASHA"',
+		] );
+
+		// Removing the first step: its old result is not shown under Truncate.
+		await click( named( document.body, 'Remove step 1' ) );
+		expect( results() ).toEqual( [] );
+		expect( drawerText() ).toContain( 'Previewing with sample data…' );
+
+		// The other step removed before that preview answers: its late answer is dropped.
+		await settle();
+		expect( answers ).toHaveLength( 2 );
+		await click( named( document.body, 'Remove step 1' ) );
+		answers[ 1 ]?.resolve( sampled );
+		await settle();
+		expect( results() ).toEqual( [] );
+		expect( answers ).toHaveLength( 3 );
+		answers[ 2 ]?.resolve(
+			parsePreview( {
+				valid: true,
+				matched: true,
+				payload_json: null,
+				request: null,
+				redacted: false,
+				trace: [
+					{
+						pointer: '/payload/entries/0/value',
+						step: 'node.evaluated',
+						attributes: {
+							kind: 'field',
+							type: 'string',
+							sensitivity: 'personal',
+							preview: 'asha.rao@example.com',
+						},
+					},
+				],
+				trace_truncated: false,
+				warnings: [],
+				errors: [],
+			} )
+		);
+		await settle();
+		expect(
+			document.body.querySelector( '.webhook-craft-sent-as' )?.textContent
+		).toBe( 'Sent astext "asha.rao@example.com"' );
+		unmount();
+	} );
+
+	it( 'shows the results of the steps before one that does not fit', async () => {
+		const run: SamplePreview = () =>
+			Promise.resolve(
+				parsePreview( {
+					valid: true,
+					matched: true,
+					payload_json: null,
+					request: null,
+					redacted: false,
+					trace: [
+						{
+							pointer: '/payload/entries/0/value/transforms/0',
+							step: 'transform.applied',
+							attributes: {
+								id: 'type.integer',
+								type: 'integer',
+								sensitivity: 'standard',
+								preview: '5',
+							},
+						},
+					],
+					trace_truncated: false,
+					warnings: [],
+					errors: [],
+				} )
+			);
+		const { container, unmount } = await render(
+			<Harness
+				run={ run }
+				initial='{"kind":"object","entries":[{"key":"n","value":{"kind":"field","ref":"post.title","transforms":[{"id":"type.integer","options":{}},{"id":"text.upper","options":{}}]}}]}'
+			/>
+		);
+		await click( button( container, 'Edit n' ) );
+		await settle();
+		const steps = document.body.querySelectorAll(
+			'.webhook-craft-drawer .webhook-craft-transform-list > li'
+		);
+		expect( steps[ 0 ]?.textContent ).toContain(
+			'On the sample: whole number 5'
+		);
+		expect( steps[ 1 ]?.textContent ).toContain(
+			'Uppercase needs string, but the value here is integer.'
+		);
+		expect( steps[ 1 ]?.textContent ).not.toContain( 'On the sample' );
 		unmount();
 	} );
 
