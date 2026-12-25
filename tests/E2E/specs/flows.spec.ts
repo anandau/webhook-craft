@@ -1,6 +1,7 @@
 /**
- * Flows: create from the list, publish only once valid, enable explicitly, and preview
- * without sending (ARCHITECTURE.md §17.3 items 1 to 3).
+ * Flows: create from the list, with the add-flow wizard or as an empty draft, publish only
+ * once valid, enable explicitly, and preview without sending (ARCHITECTURE.md §17.3 items 1
+ * to 3).
  */
 import { expect, test } from '@wordpress/e2e-test-utils-playwright';
 
@@ -22,15 +23,15 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	await open( page );
 	await expectAccessible( page );
 	await page.getByRole( 'button', { name: 'Add flow', exact: true } ).click();
-	const add = page.getByRole( 'dialog', { name: 'Add flow' } );
-	await expect( add ).toBeVisible();
-	await add.getByLabel( 'Name' ).fill( 'Browser flow' );
-	await expectAccessible( page );
-	await page.getByRole( 'button', { name: 'Create' } ).click();
-
-	await expect( page.getByLabel( 'Flow name' ) ).toHaveValue(
-		'Browser flow'
-	);
+	await expect(
+		page.getByRole( 'heading', { name: 'What should start this flow?' } )
+	).toBeVisible();
+	// Leaving the wizard at once keeps an empty draft to finish in the editor.
+	await page
+		.getByRole( 'button', { name: 'Save as draft and exit' } )
+		.click();
+	await expect( page.getByLabel( 'Flow name' ) ).toHaveValue( 'New flow' );
+	await page.getByLabel( 'Flow name' ).fill( 'Browser flow' );
 	await expectAccessible( page );
 
 	// A new flow starts with no trigger chosen (UX-08); triggers are grouped by source.
@@ -135,6 +136,84 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	await expect(
 		page.getByRole( 'tab', { name: 'Delivery Up to 5 attempts' } )
 	).toBeVisible();
+} );
+
+test( 'creates a flow step by step with the add-flow wizard, as a draft that sends nothing', async ( {
+	page,
+	requestUtils,
+} ) => {
+	const before = await deliveryCount( requestUtils );
+	await open( page );
+	await page.getByRole( 'button', { name: 'Add flow', exact: true } ).click();
+	const next = page.getByRole( 'button', { name: 'Next', exact: true } );
+	await expect( next ).toBeDisabled();
+	await expectAccessible( page );
+
+	// Trigger.
+	await app( page ).getByLabel( 'Search triggers' ).fill( 'published' );
+	await app( page )
+		.locator( '[data-trigger-id="wp.post.published"]' )
+		.click();
+	await expect(
+		page.getByRole( 'button', { name: 'Change trigger…' } )
+	).toBeVisible();
+	await expectAccessible( page );
+	await next.click();
+
+	// Conditions are optional.
+	await expect(
+		page.getByRole( 'heading', {
+			name: 'Send for every event, or only some?',
+		} )
+	).toBeVisible();
+	await expectAccessible( page );
+	await page.getByRole( 'button', { name: 'Skip', exact: true } ).click();
+
+	// Payload: the usual fields, previewed with sample data.
+	await expect(
+		page.getByRole( 'heading', { name: 'What data should be sent?' } )
+	).toBeVisible();
+	await expect(
+		page.getByRole( 'region', { name: 'Payload preview' } )
+	).toContainText( '"title"' );
+	await expectAccessible( page );
+	await next.click();
+
+	// Destination.
+	await expect( next ).toBeDisabled();
+	await page
+		.getByLabel( 'Send to (HTTPS address)' )
+		.fill( 'https://example.com/wizard-test' );
+	await expectAccessible( page );
+	await next.click();
+
+	// Delivery, then the review.
+	await expectAccessible( page );
+	await next.click();
+	await expect(
+		page.getByRole( 'heading', { name: 'Review and create' } )
+	).toBeVisible();
+	await page.getByLabel( 'Flow name' ).fill( 'Wizard flow' );
+	await expect(
+		page.getByRole( 'checkbox', { name: 'Turn on sending now' } )
+	).not.toBeChecked();
+	await expectAccessible( page );
+	await page.getByRole( 'button', { name: 'Create flow' } ).click();
+
+	await expect(
+		page.getByRole( 'heading', { name: '“Wizard flow” is created' } )
+	).toBeVisible();
+	await expectAccessible( page );
+	await page.getByRole( 'button', { name: 'Open in the editor' } ).click();
+	await expect( page.getByLabel( 'Flow name' ) ).toHaveValue( 'Wizard flow' );
+	await expect(
+		page.getByRole( 'button', { name: 'Status: Draft' } )
+	).toBeVisible();
+	await expect(
+		page.getByRole( 'tab', { name: 'Destination example.com' } )
+	).toBeVisible();
+	// Nothing was sent: creating a flow never queues a delivery.
+	expect( await deliveryCount( requestUtils ) ).toBe( before );
 } );
 
 test( 'previews a flow against a sample and sends nothing', async ( {

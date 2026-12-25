@@ -176,7 +176,21 @@ final class FlowsController {
 			return RestResponse::error( 'webhook_craft_name_invalid', 400 );
 		}
 
-		return new WP_REST_Response( self::summary( $this->services->flows->create( $name, get_current_user_id() ), null ), 201 );
+		if ( null === $request->get_param( 'definition' ) ) {
+			return new WP_REST_Response( self::summary( $this->services->flows->create( $name, get_current_user_id() ), null ), 201 );
+		}
+
+		// A flow made by the add-flow wizard starts with its draft, in one write: no flow is
+		// left behind without the definition when the second of two requests fails.
+		$definition = RestResponse::definition( $request, 'definition' );
+		if ( $definition instanceof WP_Error ) {
+			return $definition;
+		}
+
+		$issues  = $this->services->lifecycle->publish_issues( $definition[0] );
+		$created = $this->services->lifecycle->create_with_draft( $name, $definition[0], get_current_user_id() );
+
+		return new WP_REST_Response( array_merge( self::summary( $created, null ), array( 'issues' => $issues ) ), 201 );
 	}
 
 	/**

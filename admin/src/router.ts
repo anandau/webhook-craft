@@ -10,7 +10,8 @@ import { useEffect, useState } from '@wordpress/element';
 
 export type Route =
 	| { view: 'flows' }
-	| { view: 'flow'; id: number }
+	| { view: 'new'; trigger?: string }
+	| { view: 'flow'; id: number; test?: boolean }
 	| { view: 'deliveries'; flow?: number; status?: string }
 	| { view: 'delivery'; id: number }
 	| { view: 'credentials' }
@@ -33,8 +34,18 @@ function idOf( raw: string | null ): number | null {
 export function parseRoute( search: string ): Route {
 	const params = new URLSearchParams( search );
 	const view = params.get( 'view' );
+	if ( view === 'new' ) {
+		const trigger = params.get( 'trigger' );
+		return trigger !== null && /^[a-z0-9_.-]{1,100}$/.test( trigger )
+			? { view: 'new', trigger }
+			: { view: 'new' };
+	}
+
 	if ( view === 'flow' ) {
 		const id = idOf( params.get( 'flow' ) );
+		if ( id !== null && params.get( 'test' ) === '1' ) {
+			return { view: 'flow', id, test: true };
+		}
 		if ( id !== null ) {
 			return { view: 'flow', id };
 		}
@@ -79,11 +90,19 @@ export function routeSearch( search: string, route: Route ): string {
 	params.delete( 'flow' );
 	params.delete( 'delivery' );
 	params.delete( 'state' );
+	params.delete( 'trigger' );
+	params.delete( 'test' );
 	if ( route.view !== 'flows' ) {
 		params.set( 'view', route.view );
 	}
+	if ( route.view === 'new' && route.trigger !== undefined ) {
+		params.set( 'trigger', route.trigger );
+	}
 	if ( route.view === 'flow' ) {
 		params.set( 'flow', String( route.id ) );
+		if ( route.test === true ) {
+			params.set( 'test', '1' );
+		}
 	}
 	if ( route.view === 'deliveries' && route.flow !== undefined ) {
 		params.set( 'flow', String( route.flow ) );

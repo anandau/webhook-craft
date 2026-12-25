@@ -24,7 +24,8 @@ async function deliveryCount( requestUtils: RequestUtils ): Promise< number > {
 }
 
 /**
- * Creates a flow from the list and opens it in the editor.
+ * Creates an empty flow from the list (the add-flow wizard's "Save as draft and exit", before
+ * any step) and names it in the editor; the name is saved with the next draft.
  *
  * @param page Page.
  * @param name Flow name.
@@ -34,12 +35,16 @@ async function createFlow( page: Page, name: string ): Promise< void > {
 	// The flow list, with the seeded pilot flow and the flows earlier tests made.
 	await expectAccessible( page );
 	await page.getByRole( 'button', { name: 'Add flow', exact: true } ).click();
-	const dialog = page.getByRole( 'dialog', { name: 'Add flow' } );
-	await expect( dialog ).toBeVisible();
-	await dialog.getByLabel( 'Name' ).fill( name );
+	await expect(
+		page.getByRole( 'heading', { name: 'What should start this flow?' } )
+	).toBeVisible();
 	await expectAccessible( page );
-	await page.getByRole( 'button', { name: 'Create' } ).click();
-	await expect( page.getByLabel( 'Flow name' ) ).toHaveValue( name );
+	await page
+		.getByRole( 'button', { name: 'Save as draft and exit' } )
+		.click();
+	const title = page.getByLabel( 'Flow name' );
+	await expect( title ).toHaveValue( 'New flow' );
+	await title.fill( name );
 }
 
 async function chooseTrigger( page: Page, id: string ): Promise< void > {

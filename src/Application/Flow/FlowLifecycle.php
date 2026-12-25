@@ -87,6 +87,24 @@ final class FlowLifecycle {
 	}
 
 	/**
+	 * Creates a disabled flow whose draft is the given definition, kept as canonical text
+	 * like any saved draft. Nothing is published or enabled.
+	 *
+	 * @param string $name       Name.
+	 * @param string $draft_json Draft JSON.
+	 * @param int    $user_id    Acting user.
+	 * @throws FlowPublishException When it is not a JSON object.
+	 */
+	public function create_with_draft( string $name, string $draft_json, int $user_id ): FlowRecord {
+		$draft = self::decode( $draft_json );
+		if ( ValueType::OBJECT !== $draft->type() ) {
+			FlowPublishException::raise_one( 'webhook_craft_invalid_type', '' );
+		}
+
+		return $this->flows->create_with_draft( $name, JsonSerializer::for_configuration()->serialize( $draft ), $user_id );
+	}
+
+	/**
 	 * Whether a text is exactly the flow's published revision, at the lock version the caller
 	 * read. A revision that cannot be read is treated as different, so the draft is kept.
 	 *

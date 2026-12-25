@@ -1,13 +1,7 @@
 /**
  * WordPress dependencies
  */
-import {
-	Button,
-	Modal,
-	Notice,
-	Spinner,
-	TextControl,
-} from '@wordpress/components';
+import { Button, Modal, Notice, Spinner } from '@wordpress/components';
 import { DataViews } from '@wordpress/dataviews/wp';
 import type { Action, Field, View } from '@wordpress/dataviews/wp';
 import { useCallback, useEffect, useMemo, useState } from '@wordpress/element';
@@ -18,7 +12,6 @@ import { __, _n, sprintf } from '@wordpress/i18n';
  */
 import type { Client } from '../api/client';
 import {
-	createFlow,
 	deleteFlow,
 	duplicateFlow,
 	flowAction,
@@ -43,6 +36,8 @@ import {
 } from '../labels';
 import { failureMessage } from '../messages';
 import { navigate } from '../router';
+import { availableStarters } from '../editor/wizard';
+import type { Starter } from '../editor/wizard';
 
 const PER_PAGE = 20;
 
@@ -278,7 +273,6 @@ export function FlowsList( { client, triggers }: Props ) {
 	const [ error, setError ] = useState< string | null >( null );
 	const [ notice, setNotice ] = useState< string | null >( null );
 	const [ loading, setLoading ] = useState( true );
-	const [ creating, setCreating ] = useState( false );
 	const [ publishing, setPublishing ] = useState< FlowSummary | null >(
 		null
 	);
@@ -564,7 +558,10 @@ export function FlowsList( { client, triggers }: Props ) {
 		<div className="webhook-craft-flows">
 			<div className="webhook-craft-screen-header">
 				<h1>{ __( 'Flows', 'webhook-craft' ) }</h1>
-				<Button variant="primary" onClick={ () => setCreating( true ) }>
+				<Button
+					variant="primary"
+					onClick={ () => navigate( { view: 'new' } ) }
+				>
 					{ __( 'Add flow', 'webhook-craft' ) }
 				</Button>
 			</div>
@@ -579,7 +576,7 @@ export function FlowsList( { client, triggers }: Props ) {
 				</Notice>
 			) }
 			{ ! loading && page !== null && page.total === 0 && ! filtered ? (
-				<EmptyState onCreate={ () => setCreating( true ) } />
+				<EmptyState triggers={ triggers } />
 			) : (
 				<>
 					{ counts !== null && counts.all > 0 && (
@@ -650,15 +647,6 @@ export function FlowsList( { client, triggers }: Props ) {
 						</p>
 					</ErrorBoundary>
 				</>
-			) }
-			{ creating && (
-				<CreateFlow
-					client={ client }
-					onClose={ () => setCreating( false ) }
-					onCreated={ ( flow ) =>
-						navigate( { view: 'flow', id: flow.id } )
-					}
-				/>
 			) }
 			{ publishing !== null && (
 				<PublishConfirm
@@ -911,7 +899,41 @@ function LastDelivery( { flow }: { flow: FlowSummary } ) {
 	);
 }
 
-function EmptyState( { onCreate }: { onCreate: () => void } ) {
+/**
+ * Examples that start the add-flow wizard with their trigger chosen; only those whose
+ * trigger this site offers are shown.
+ */
+function starters(): Starter[] {
+	return [
+		{
+			trigger: 'wc.order.paid',
+			title: __( 'Send paid orders', 'webhook-craft' ),
+			text: __(
+				'When an order is paid, send it to a CRM, ERP or fulfilment app.',
+				'webhook-craft'
+			),
+		},
+		{
+			trigger: 'wp.post.published',
+			title: __( 'Send new posts', 'webhook-craft' ),
+			text: __(
+				'When a post is published, send it to a newsletter, search index or chat channel.',
+				'webhook-craft'
+			),
+		},
+		{
+			trigger: 'wp.user.registered',
+			title: __( 'Send new sign-ups', 'webhook-craft' ),
+			text: __(
+				'When someone registers, send them to a mailing list or CRM.',
+				'webhook-craft'
+			),
+		},
+	];
+}
+
+function EmptyState( { triggers }: { triggers: readonly TriggerInfo[] } ) {
+	const examples = availableStarters( { triggers }, starters() );
 	return (
 		<div className="webhook-craft-empty">
 			<h2>{ __( 'No flows yet', 'webhook-craft' ) }</h2>
@@ -921,9 +943,40 @@ function EmptyState( { onCreate }: { onCreate: () => void } ) {
 					'webhook-craft'
 				) }
 			</p>
-			<Button variant="primary" onClick={ onCreate }>
+			<Button
+				variant="primary"
+				onClick={ () => navigate( { view: 'new' } ) }
+			>
 				{ __( 'Add your first flow', 'webhook-craft' ) }
 			</Button>
+			{ examples.length > 0 && (
+				<>
+					<h3>
+						{ __( 'Or start from an example', 'webhook-craft' ) }
+					</h3>
+					<ul className="webhook-craft-starters">
+						{ examples.map( ( example ) => (
+							<li key={ example.trigger }>
+								<button
+									type="button"
+									className="webhook-craft-starter"
+									onClick={ () =>
+										navigate( {
+											view: 'new',
+											trigger: example.trigger,
+										} )
+									}
+								>
+									<strong>{ example.title }</strong>
+									<span className="webhook-craft-muted">
+										{ example.text }
+									</span>
+								</button>
+							</li>
+						) ) }
+					</ul>
+				</>
+			) }
 		</div>
 	);
 }
@@ -1103,80 +1156,6 @@ function DeleteConfirm( {
 				</Button>
 			</div>
 		</div>
-	);
-}
-
-function CreateFlow( {
-	client,
-	onClose,
-	onCreated,
-}: {
-	client: Client;
-	onClose: () => void;
-	onCreated: ( flow: FlowSummary ) => void;
-} ) {
-	const [ name, setName ] = useState( '' );
-	const [ busy, setBusy ] = useState( false );
-	const [ error, setError ] = useState< string | null >( null );
-
-	const submit = async () => {
-		setBusy( true );
-		try {
-			onCreated( await createFlow( client, name.trim() ) );
-		} catch ( failure ) {
-			setError( failureMessage( failure ) );
-			setBusy( false );
-		}
-	};
-
-	return (
-		<Modal
-			className="webhook-craft-modal"
-			title={ __( 'Add flow', 'webhook-craft' ) }
-			onRequestClose={ onClose }
-		>
-			<form
-				onSubmit={ ( event ) => {
-					event.preventDefault();
-					void submit();
-				} }
-			>
-				{ error !== null && (
-					<Notice status="error" isDismissible={ false }>
-						{ error }
-					</Notice>
-				) }
-				<TextControl
-					__next40pxDefaultSize
-					__nextHasNoMarginBottom
-					label={ __( 'Name', 'webhook-craft' ) }
-					help={ __(
-						'For you and other administrators; it is never sent.',
-						'webhook-craft'
-					) }
-					value={ name }
-					maxLength={ 191 }
-					onChange={ setName }
-				/>
-				<div className="webhook-craft-modal-actions">
-					<Button
-						variant="secondary"
-						onClick={ onClose }
-						disabled={ busy }
-					>
-						{ __( 'Cancel', 'webhook-craft' ) }
-					</Button>
-					<Button
-						variant="primary"
-						type="submit"
-						isBusy={ busy }
-						disabled={ busy || name.trim() === '' }
-					>
-						{ __( 'Create', 'webhook-craft' ) }
-					</Button>
-				</div>
-			</form>
-		</Modal>
 	);
 }
 

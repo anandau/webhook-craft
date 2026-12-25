@@ -76,6 +76,8 @@ interface Props {
 	catalog: Catalog;
 	capabilities: Capabilities;
 	id: number;
+	/** Whether to open the preview and test panel at once, as the add-flow wizard asks. */
+	openTest?: boolean;
 }
 
 type Dialog =
@@ -109,7 +111,13 @@ function load( flow: FlowDetail, catalog: Catalog ): Loaded {
 	};
 }
 
-export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
+export function FlowEditor( {
+	client,
+	catalog,
+	capabilities,
+	id,
+	openTest = false,
+}: Props ) {
 	const [ state, setState ] = useState< Loaded | null >( null );
 	const [ error, setError ] = useState< string | null >( null );
 	const [ notice, setNotice ] = useState< string | null >( null );
@@ -117,7 +125,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 	const [ drafts, setDrafts ] = useState< ReadonlyMap< string, Draft > >(
 		new Map()
 	);
-	const [ previewing, setPreviewing ] = useState( false );
+	const [ previewing, setPreviewing ] = useState( openTest );
 	const [ marks, setMarks ] = useState< PreviewMarks | null >( null );
 	const showResult = useCallback(
 		( result: PreviewResult | null ) =>
