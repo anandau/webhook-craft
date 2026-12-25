@@ -81,7 +81,7 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 
 	// An edit to the live flow is reviewed before it goes live, and can be discarded.
 	await page.getByRole( 'tab', { name: /^Delivery / } ).click();
-	await page.getByLabel( 'Attempts' ).selectOption( '3' );
+	await page.getByLabel( 'Attempts', { exact: true } ).selectOption( '3' );
 	await page.getByRole( 'button', { name: 'Save draft' } ).click();
 	await expect(
 		page.getByRole( 'button', {
