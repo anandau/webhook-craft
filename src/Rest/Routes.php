@@ -188,7 +188,7 @@ final class Routes {
 			)
 		);
 
-		foreach ( array( 'publish', 'enable', 'disable' ) as $action ) {
+		foreach ( array( 'publish', 'enable', 'disable', 'discard' ) as $action ) {
 			register_rest_route(
 				$this->prefix,
 				'/flows/(?P<id>[\d]+)/' . $action,
@@ -202,6 +202,7 @@ final class Routes {
 							return match ( $action ) {
 								'publish' => $controller->publish( $request ),
 								'enable'  => $controller->enable( $request ),
+								'discard' => $controller->discard( $request ),
 								default   => $controller->disable( $request ),
 							};
 						}
@@ -230,6 +231,26 @@ final class Routes {
 				'permission_callback' => $manage,
 				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new FlowsController( $services ) )->revisions( $request ) ),
 				'args'                => array_merge( $id, $paging ),
+			)
+		);
+
+		register_rest_route(
+			$this->prefix,
+			'/flows/(?P<id>[\d]+)/revisions/(?P<revision>[\d]+)',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'permission_callback' => $manage,
+				'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new FlowsController( $services ) )->revision_detail( $request ) ),
+				'args'                => array_merge(
+					$id,
+					array(
+						'revision' => array(
+							'type'     => 'integer',
+							'minimum'  => 1,
+							'required' => true,
+						),
+					)
+				),
 			)
 		);
 

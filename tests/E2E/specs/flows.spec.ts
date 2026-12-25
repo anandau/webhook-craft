@@ -50,7 +50,12 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 		name: /^Destination \(\d+\)$/,
 	} );
 	await expect( destination ).toBeVisible();
-	await expect( app( page ) ).toContainText( 'Never published' );
+	await expect(
+		page.getByRole( 'button', { name: 'Status: Draft, never published' } )
+	).toBeVisible();
+	await expect(
+		page.getByRole( 'switch', { name: 'Sending' } )
+	).toBeDisabled();
 
 	await destination.click();
 	await expectAccessible( page );
@@ -62,11 +67,50 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	await page.getByRole( 'button', { name: 'Publish', exact: true } ).click();
 	await expect( app( page ).getByText( /^Published\./ ) ).toBeVisible();
 
-	// Publishing does not start sending; enabling is a separate, explicit step.
-	await page.getByRole( 'button', { name: 'Enable', exact: true } ).click();
+	await expect(
+		page.getByRole( 'button', { name: 'Status: Live, up to date' } )
+	).toBeVisible();
+
+	// Publishing does not start sending; turning sending on is a separate, explicit step.
+	const sending = page.getByRole( 'switch', { name: 'Sending' } );
+	await expect( sending ).not.toBeChecked();
+	await sending.click();
 	await expect(
 		app( page ).getByText( /^Enabled\. The flow sends/ )
 	).toBeVisible();
+
+	// An edit to the live flow is reviewed before it goes live, and can be discarded.
+	await page.getByRole( 'tab', { name: 'Delivery' } ).click();
+	await page.getByLabel( 'Attempts' ).selectOption( '3' );
+	await page.getByRole( 'button', { name: 'Save draft' } ).click();
+	await expect(
+		page.getByRole( 'button', {
+			name: 'Status: Live, with unpublished edits',
+		} )
+	).toBeVisible();
+	await expect(
+		page.getByRole( 'tab', { name: 'Delivery' } )
+	).toHaveAccessibleDescription( 'Up to 3 attempts' );
+
+	await page.getByRole( 'button', { name: 'Publish changes' } ).click();
+	const review = page.getByRole( 'dialog', { name: 'Review edits' } );
+	await expect( review ).toContainText( 'Attempts: 5 → 3' );
+	await expect( review ).toContainText( 'This flow is sending' );
+	await expectAccessible( page );
+	await review.getByRole( 'button', { name: 'Keep editing' } ).click();
+
+	await page.getByRole( 'button', { name: 'More actions' } ).click();
+	await page.getByRole( 'menuitem', { name: 'Discard edits…' } ).click();
+	await page
+		.getByRole( 'dialog', { name: 'Discard unpublished edits?' } )
+		.getByRole( 'button', { name: 'Discard edits' } )
+		.click();
+	await expect(
+		page.getByRole( 'button', { name: 'Status: Live, up to date' } )
+	).toBeVisible();
+	await expect(
+		page.getByRole( 'tab', { name: 'Delivery' } )
+	).toHaveAccessibleDescription( 'Up to 5 attempts' );
 } );
 
 test( 'previews a flow against a sample and sends nothing', async ( {

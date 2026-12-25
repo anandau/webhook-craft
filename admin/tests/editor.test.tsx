@@ -142,7 +142,7 @@ describe( 'flow editor', () => {
 			'numbers must be whole numbers'
 		);
 		expect( container.textContent ).toContain(
-			'Fix the fields marked on the tabs with ! before saving or publishing.'
+			'Fix the fields marked with ! before saving or publishing.'
 		);
 		expect( container.textContent ).toContain( 'Unsaved changes' );
 		expect( button( container, 'Payload !' ) ).not.toBeNull();
@@ -410,6 +410,15 @@ describe( 'flow editor', () => {
 					},
 				],
 			},
+			// The live revision, for "Review edits": the draft raises the attempts from 3 to 5.
+			'GET flows/7/revisions/1': {
+				...revision( 1 ),
+				active: true,
+				definition: DEFINITION.replace(
+					'"max_attempts":5',
+					'"max_attempts":3'
+				),
+			},
 			// Like the server, an action answers with the summary only: no destination host.
 			'POST flows/7/publish': () => {
 				current = detail( {
@@ -433,7 +442,18 @@ describe( 'flow editor', () => {
 		);
 		await flush();
 
-		await click( button( container, 'Publish' ) );
+		// A published flow's changes are reviewed before they go live.
+		await click( button( container, 'Publish changes' ) );
+		await flush();
+		const review = document.querySelector(
+			'.webhook-craft-version-modal'
+		) as HTMLElement;
+		expect( review.textContent ).toContain( 'Attempts: 3 → 5' );
+		expect( review.textContent ).toContain(
+			'This flow is not sending. Publishing does not turn it on.'
+		);
+		await click( button( review, 'Publish changes' ) );
+		await flush();
 		await click( button( container, 'Preview' ) );
 		await flush();
 		await click( button( container, 'Send test…' ) );
@@ -543,7 +563,7 @@ describe( 'flow editor', () => {
 		await flush();
 
 		await type( field( container, 'Flow name' ), 'Renamed' );
-		await click( button( container, 'Enable' ) );
+		await click( button( container, 'Sending' ) );
 		expect( container.textContent ).toContain( 'Enabled. The flow sends' );
 		expect( field( container, 'Flow name' )?.value ).toBe( 'Renamed' );
 		expect( container.textContent ).toContain( 'Unsaved changes' );
@@ -703,7 +723,7 @@ describe( 'flow editor', () => {
 		await flush();
 
 		expect( button( container, 'Save draft' )?.disabled ).toBe( false );
-		expect( button( container, 'Enable' )?.disabled ).toBe( true );
+		expect( button( container, 'Sending' )?.disabled ).toBe( true );
 		await click( button( container, 'Save draft' ) );
 		expect(
 			String( client.sent[ client.sent.length - 1 ]?.body?.definition )

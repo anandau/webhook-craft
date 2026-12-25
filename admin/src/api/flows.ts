@@ -262,7 +262,7 @@ export async function flowAction(
 	client: Client,
 	id: number,
 	lock: number,
-	action: 'publish' | 'enable' | 'disable'
+	action: 'publish' | 'enable' | 'disable' | 'discard'
 ): Promise< FlowSummary > {
 	return parseFlowSummary(
 		(
@@ -271,6 +271,78 @@ export async function flowAction(
 			} )
 		).data
 	);
+}
+
+export interface RevisionInfo extends RevisionSummary {
+	/** Whether this is the revision the flow sends with. */
+	active: boolean;
+}
+
+export interface RevisionPage {
+	items: RevisionInfo[];
+	total: number;
+}
+
+function revisionInfo( raw: unknown ): RevisionInfo {
+	const data = obj( raw );
+	return {
+		id: int( data.id ),
+		revisionNo: int( data.revision_no ),
+		triggerId: str( data.trigger_id ),
+		createdAt: nstr( data.created_at ),
+		active: data.active === true,
+	};
+}
+
+/**
+ * One page of a flow's published revisions, newest first.
+ *
+ * @param client  Client.
+ * @param id      Flow.
+ * @param page    Page, from 1.
+ * @param perPage Revisions per page.
+ */
+export async function listRevisions(
+	client: Client,
+	id: number,
+	page = 1,
+	perPage = 20
+): Promise< RevisionPage > {
+	const data = obj(
+		(
+			await client.get( `flows/${ id }/revisions`, {
+				page,
+				per_page: perPage,
+			} )
+		).data
+	);
+
+	return {
+		items: list( data.items ).map( revisionInfo ),
+		total: int( data.total ),
+	};
+}
+
+/**
+ * One published revision of a flow, with its definition text; read-only.
+ *
+ * @param client     Client.
+ * @param id         Flow.
+ * @param revisionId Revision ID.
+ */
+export async function getRevision(
+	client: Client,
+	id: number,
+	revisionId: number
+): Promise< RevisionInfo & { definition: string | null } > {
+	const { data } = await client.get(
+		`flows/${ id }/revisions/${ revisionId }`
+	);
+
+	return {
+		...revisionInfo( data ),
+		definition: nstr( obj( data ).definition ),
+	};
 }
 
 export async function deleteFlow(
