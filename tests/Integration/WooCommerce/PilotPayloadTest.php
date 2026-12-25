@@ -126,6 +126,24 @@ final class PilotPayloadTest extends WooCommerceTestCase {
 	}
 
 	/**
+	 * The trace entries of a preview that show a formatting step's value.
+	 *
+	 * @param array<string, mixed> $preview Preview response data.
+	 * @return list<array<string, mixed>>
+	 */
+	private static function step_values( array $preview ): array {
+		$trace = $preview['trace'] ?? array();
+		self::assertIsArray( $trace );
+
+		return array_values(
+			array_filter(
+				$trace,
+				static fn ( $entry ): bool => is_array( $entry ) && 'transform.applied' === ( $entry['step'] ?? null ) && is_array( $entry['attributes'] ?? null ) && array_key_exists( 'preview', $entry['attributes'] )
+			)
+		);
+	}
+
+	/**
 	 * The expected §16 A payload.
 	 *
 	 * @return array<string, mixed>
@@ -172,6 +190,11 @@ final class PilotPayloadTest extends WooCommerceTestCase {
 		self::assertSame( array( true, true, false ), array( $preview['valid'], $preview['matched'], $preview['redacted'] ), (string) wp_json_encode( $preview['errors'] ) );
 		self::assertSame( self::expected(), json_decode( (string) $preview['payload_json'], true, 512, JSON_THROW_ON_ERROR ) );
 		self::assertSame( array(), $this->all(), 'A preview writes no delivery.' );
+
+		// Made-up sample data shows each formatting step's result, personal ones too (ADR-0014 §5).
+		$values = self::step_values( $preview );
+		self::assertNotSame( array(), $values );
+		self::assertContains( 'personal', array_column( array_column( $values, 'attributes' ), 'sensitivity' ) );
 	}
 
 	public function test_a_real_order_sample_needs_order_editing_and_reveal_for_personal_values(): void {
@@ -194,6 +217,12 @@ final class PilotPayloadTest extends WooCommerceTestCase {
 		$revealed = self::data( self::preview( $record, true ) );
 		self::assertFalse( $revealed['redacted'] );
 		self::assertStringContainsString( '+919876543210', (string) $revealed['payload_json'] );
+
+		// A real order never shows a step's value, even when the payload is revealed (D8).
+		foreach ( array( $withheld, $revealed ) as $preview ) {
+			self::assertSame( array(), self::step_values( $preview ) );
+			self::assertStringNotContainsString( '9876543210', (string) wp_json_encode( $preview['trace'] ?? array() ) );
+		}
 
 		$draft_preview = self::preview(
 			array(

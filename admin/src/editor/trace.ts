@@ -4,7 +4,8 @@
  *
  * The server decides what a trace may hold (ADR-0014, decision D8): a final value appears only
  * as a short preview of a standard-sensitivity scalar, and an intermediate transformer result
- * only by its type and sensitivity. Nothing here adds a value.
+ * only by its type and sensitivity. For made-up sample data only, it also previews each step's
+ * result and personal values (ADR-0014 §5 amendment). Nothing here adds a value.
  */
 
 /**

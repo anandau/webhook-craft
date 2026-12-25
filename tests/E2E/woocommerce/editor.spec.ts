@@ -96,7 +96,40 @@ function chain( node: Locator ): Locator {
 }
 
 async function addTransformer( node: Locator, id: string ): Promise< void > {
-	await chain( node ).getByLabel( 'Add a transformer' ).selectOption( id );
+	await chain( node )
+		.getByRole( 'button', { name: '+ Add a step', exact: true } )
+		.click();
+	await chain( node ).locator( `[data-transformer-id="${ id }"]` ).click();
+}
+
+/**
+ * Adds a payload field and opens it in its drawer, with its key filled in.
+ *
+ * @param page  Page.
+ * @param index The field's position, counted from 1.
+ * @param key   Its key.
+ * @return The field's part, inside the drawer.
+ */
+async function addField(
+	page: Page,
+	index: number,
+	key: string
+): Promise< Locator > {
+	await part( app( page ), 'Payload' )
+		.getByRole( 'button', { name: '+ Add field', exact: true } )
+		.click();
+	const drawer = page.locator( '.webhook-craft-drawer' );
+	await drawer
+		.getByLabel( `Key of entry ${ index }`, { exact: true } )
+		.fill( key );
+
+	return part( drawer, key );
+}
+
+async function closeField( page: Page ): Promise< void > {
+	const drawer = page.locator( '.webhook-craft-drawer' );
+	await drawer.getByRole( 'button', { name: 'Done', exact: true } ).click();
+	await expect( drawer ).toBeHidden();
 }
 
 async function pickField(
@@ -137,53 +170,46 @@ test( 'builds the pilot payload with item lists, a join and converters, and prev
 	await expectAccessible( page );
 
 	await page.getByRole( 'tab', { name: /^Payload/ } ).click();
-	const payload = part( app( page ), 'Payload' );
-	const keys = [
-		'order_number',
-		'customer_name',
-		'phone',
-		'total',
-		'currency',
-		'items',
-		'product_summary',
-	];
-	for ( const [ index, key ] of keys.entries() ) {
-		await payload
-			.getByRole( 'button', { name: 'Add entry', exact: true } )
-			.click();
-		await payload
-			.getByLabel( `Key of entry ${ index + 1 }`, { exact: true } )
-			.fill( key );
-	}
+	// Each field is added and set up in its drawer.
+	const number = await addField( page, 1, 'order_number' );
+	await pickField( number, 'order_number', 'order.number' );
+	await closeField( page );
 
-	await pickField(
-		part( payload, 'order_number' ),
-		'order_number',
-		'order.number'
-	);
-
-	const name = part( payload, 'customer_name' );
+	const name = await addField( page, 2, 'customer_name' );
 	await pickField( name, 'customer_name', 'order.billing.full_name' );
 	await addTransformer( name, 'text.trim' );
 	await addTransformer( name, 'text.default' );
 	// Any-value options use the typed value input (UX-19); text is the starting type.
 	await name.getByLabel( 'value', { exact: true } ).fill( 'Customer' );
+	await expectAccessible( page );
+	await closeField( page );
 
-	const phone = part( payload, 'phone' );
+	const phone = await addField( page, 3, 'phone' );
 	await pickField( phone, 'phone', 'order.billing.phone' );
 	await addTransformer( phone, 'phone.normalize' );
 	await phone.getByLabel( 'region', { exact: true } ).fill( 'IN' );
 	await phone.getByLabel( 'format', { exact: true } ).selectOption( 'E164' );
+	// The drawer previews the field on the sample order, step by step.
+	await expect(
+		chain( phone ).locator( '.webhook-craft-step-result' )
+	).toContainText( 'On the sample:' );
+	await closeField( page );
 
-	await pickField( part( payload, 'total' ), 'total', 'order.total' );
 	await pickField(
-		part( payload, 'currency' ),
+		await addField( page, 4, 'total' ),
+		'total',
+		'order.total'
+	);
+	await closeField( page );
+	await pickField(
+		await addField( page, 5, 'currency' ),
 		'currency',
 		'order.currency'
 	);
+	await closeField( page );
 
 	// Each item becomes an object of its name and quantity.
-	const item = await mapItems( part( payload, 'items' ), 'items' );
+	const item = await mapItems( await addField( page, 6, 'items' ), 'items' );
 	await item
 		.getByLabel( 'Each item becomes: source', { exact: true } )
 		.selectOption( 'object' );
@@ -197,9 +223,10 @@ test( 'builds the pilot payload with item lists, a join and converters, and prev
 	}
 	await pickField( part( item, 'name' ), 'name', 'item.name' );
 	await pickField( part( item, 'qty' ), 'qty', 'item.quantity' );
+	await closeField( page );
 
 	// Each item becomes a line of text, and the lines are joined.
-	const summary = part( payload, 'product_summary' );
+	const summary = await addField( page, 7, 'product_summary' );
 	const line = await mapItems( summary, 'product_summary' );
 	await line
 		.getByLabel( 'Each item becomes: source', { exact: true } )
@@ -211,6 +238,7 @@ test( 'builds the pilot payload with item lists, a join and converters, and prev
 	await chain( summary )
 		.getByLabel( 'separator', { exact: true } )
 		.fill( '\n' );
+	await closeField( page );
 	await expectAccessible( page );
 
 	await setDestination( page );

@@ -19,6 +19,10 @@ use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
  * counts, outcomes). Values appear only as the redacted previews of TraceValue: a short
  * preview of a node's final value when it is a standard-sensitivity scalar, never personal
  * data and never intermediate transform results (ADR-0014, decision D8).
+ *
+ * A trace of made-up sample data may show values: then every scalar, personal or not, and
+ * every step's result is previewed, so the formatting drawer can show each step on the
+ * sample (ADR-0014 §5 amendment, product owner 2026-12-25). Data from a real record never.
  * After MAX_TRACE_ENTRIES further entries are dropped and the trace is marked truncated.
  */
 final class EvaluationTrace {
@@ -40,9 +44,22 @@ final class EvaluationTrace {
 	/**
 	 * Constructor.
 	 *
-	 * @param int $max_entries Maximum entries kept.
+	 * @param int  $max_entries  Maximum entries kept.
+	 * @param bool $shows_values Whether values are previewed whatever their sensitivity, with
+	 *                           each step's result: for made-up sample data only.
 	 */
-	public function __construct( private readonly int $max_entries = FlowSchema::MAX_TRACE_ENTRIES ) {
+	public function __construct(
+		private readonly int $max_entries = FlowSchema::MAX_TRACE_ENTRIES,
+		private readonly bool $shows_values = false
+	) {
+	}
+
+	/**
+	 * Whether values may be previewed whatever their sensitivity, and each step's result with
+	 * them: only for made-up sample data.
+	 */
+	public function shows_values(): bool {
+		return $this->shows_values;
 	}
 
 	/**

@@ -703,4 +703,33 @@ final class NodeCompilerTest extends TestCase {
 		self::assertContains( '/payload/entries/0/value node.evaluated {"kind":"field","type":"omitted","sensitivity":"personal"}', $lines );
 		self::assertContains( '/payload/entries/1/value/transforms/0 transform.applied {"id":"text.trim","type":"string","sensitivity":"standard"}', $lines );
 	}
+
+	public function test_a_trace_of_sample_data_shows_each_step_and_personal_values(): void {
+		$flow = self::flow(
+			self::object(
+				array(
+					'email'  => self::field( 'order.billing.email', array( 'transforms' => array( self::step( 'text.trim' ), self::step( 'text.upper' ) ) ) ),
+					'number' => self::field( 'order.number', array( 'transforms' => array( self::step( 'text.trim' ) ) ) ),
+				)
+			)
+		);
+
+		// By default (decision D8): steps by type only, and no personal value.
+		$email    = array( 'order.billing.email' => DataValue::string( ' Asha.Rao@Example.com ' ) );
+		$redacted = new EvaluationTrace();
+		self::compile( $flow, $email, $redacted );
+		$lines = self::lines( $redacted );
+		self::assertContains( '/payload/entries/0/value/transforms/1 transform.applied {"id":"text.upper","type":"string","sensitivity":"personal"}', $lines );
+		self::assertContains( '/payload/entries/1/value/transforms/0 transform.applied {"id":"text.trim","type":"string","sensitivity":"standard"}', $lines );
+		self::assertStringNotContainsString( '@', implode( "\n", $lines ), 'No email address in the default trace.' );
+
+		// For made-up sample data (ADR-0014 §5 amendment): each step's result, personal too.
+		$shown = new EvaluationTrace( FlowSchema::MAX_TRACE_ENTRIES, true );
+		self::assertTrue( $shown->shows_values() );
+		self::compile( $flow, $email, $shown );
+		$lines = self::lines( $shown );
+		self::assertContains( '/payload/entries/0/value/transforms/0 transform.applied {"id":"text.trim","type":"string","sensitivity":"personal","preview":"Asha.Rao@Example.com"}', $lines );
+		self::assertContains( '/payload/entries/0/value/transforms/1 transform.applied {"id":"text.upper","type":"string","sensitivity":"personal","preview":"ASHA.RAO@EXAMPLE.COM"}', $lines );
+		self::assertContains( '/payload/entries/0/value node.evaluated {"kind":"field","type":"string","sensitivity":"personal","preview":"ASHA.RAO@EXAMPLE.COM"}', $lines );
+	}
 }

@@ -476,7 +476,7 @@ final class NodeCompiler {
 		}
 
 		if ( null !== $result ) {
-			$attributes += TraceValue::describe( $result->value, $result->sensitivity );
+			$attributes += TraceValue::describe( $result->value, $result->sensitivity, $trace->shows_values() );
 		}
 
 		$trace->record( $path, $step, $attributes );

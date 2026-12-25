@@ -19,6 +19,7 @@ use WPVibes\WebhookCraft\Domain\Data\DataValue;
 use WPVibes\WebhookCraft\Domain\Data\ResolutionContext;
 use WPVibes\WebhookCraft\Domain\Data\Sensitivity;
 use WPVibes\WebhookCraft\Domain\Event\SampleReference;
+use WPVibes\WebhookCraft\Domain\Flow\FlowSchema;
 use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationContext;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationException;
@@ -101,7 +102,9 @@ final class PreviewFlow {
 			return self::outcome( true, false, warnings: array( array( 'code' => 'webhook_craft_sample_excluded_by_trigger_options' ) ) );
 		}
 
-		$trace   = new EvaluationTrace();
+		// Step values are shown for made-up sample data only, never for a real record or the
+		// agent tools (ADR-0014 §5 amendment).
+		$trace   = new EvaluationTrace( FlowSchema::MAX_TRACE_ENTRIES, $sample->is_synthetic() && ! $withhold );
 		$context = EvaluationContext::create( $this->clock, $this->locale, $this->timezone, $trace );
 
 		try {

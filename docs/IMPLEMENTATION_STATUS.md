@@ -38,7 +38,14 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Admin UX redesign, part 3: add-flow wizard (in review)
+## Admin UX redesign, part 4: payload field formatting drawer (in review)
+
+- **Drawer:** Edit and + Add field open a payload field in a drawer on the right: key, source, formatting steps, missing-value choice and "Sent as". The drawer previews the field alone on the trigger's first synthetic sample (debounced; never sends) and shows each step's result.
+- **Steps:** + Add a step lists the steps that take the value so far, grouped (Text, Number, Date, List, Convert, Other), with search, a short example each, and a count of those needing another type. A step that cannot take its input is marked with the reason and a one-click conversion to insert before it; the card says "Not sent: fix its formatting" until then.
+- **Server:** the preview trace shows each step's result, personal values included, for synthetic samples only (`EvaluationTrace` `shows_values`; ADR-0014 §5 amendment, decision D18). Real records and the agent tools keep D8. The catalog client reads each transformer's first example.
+- No schema or dependency change.
+
+## Admin UX redesign, part 3: add-flow wizard (merged, PR #52)
 
 - **Wizard:** Add flow opens six steps (trigger, conditions, payload, destination, delivery, review) with a steps bar, a payload checklist with a synthetic-sample preview, and a done screen with Send a test now, Open in the editor and Back to all flows. Save as draft and exit creates the flow as it stands.
 - **Flows list:** the empty state offers starter examples that open the wizard with their trigger chosen; the Add flow dialog is gone.

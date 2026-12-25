@@ -25,7 +25,7 @@ import { chevronDown } from '@wordpress/icons';
  */
 import type { Client, ErrorDetail } from '../api/client';
 import { ApiError } from '../api/client';
-import { flowAction, getFlow, saveFlow } from '../api/flows';
+import { flowAction, getFlow, preview, saveFlow } from '../api/flows';
 import type { Capabilities } from '../boot';
 import type {
 	Catalog,
@@ -59,6 +59,9 @@ import {
 import { ConditionsBuilder, PayloadBuilder } from '../editor/builders';
 import { rootScope } from '../editor/scope';
 import { PreviewMarksContext, previewMarks } from '../editor/trace';
+import { SamplePreviewContext } from '../editor/stepValues';
+import type { SamplePreview } from '../editor/stepValues';
+import { payloadPreviewDefinition } from '../editor/wizard';
 import type { PreviewMarks } from '../editor/trace';
 import type { TabName } from '../editor/model';
 import { PreviewPanel } from './PreviewPanel';
@@ -177,6 +180,33 @@ export function FlowEditor( {
 	const dirty =
 		state !== null &&
 		( text !== state.saved || state.name !== state.flow.name );
+	// A payload field's drawer previews that field alone on the trigger's first made-up sample.
+	// A preview never sends.
+	const editedRoot = state?.root ?? null;
+	const samplePreview = useMemo< SamplePreview >( () => {
+		if ( editedRoot === null ) {
+			return null;
+		}
+		const trigger = textAt( editedRoot, '/trigger/id' );
+		const sample = Object.keys( catalog.samples[ trigger ] ?? {} )[ 0 ];
+		if ( sample === undefined ) {
+			return null;
+		}
+
+		return ( payload ) =>
+			preview(
+				client,
+				{
+					definition: stringifyJson(
+						payloadPreviewDefinition( editedRoot ).with(
+							'payload',
+							payload
+						)
+					),
+				},
+				{ kind: 'synthetic', id: sample, label: '' }
+			);
+	}, [ client, catalog, editedRoot ] );
 	const invalidTabs = useMemo(
 		() =>
 			new Set(
@@ -837,113 +867,130 @@ export function FlowEditor( {
 					) : (
 						<DraftsContext.Provider value={ draftsApi }>
 							<PreviewMarksContext.Provider value={ marks }>
-								<div
-									key={ generation }
-									id="webhook-craft-section-panel"
-									role="tabpanel"
-									aria-labelledby={ `webhook-craft-section-${ openTab }-title` }
-									className="webhook-craft-tab"
+								<SamplePreviewContext.Provider
+									value={ samplePreview }
 								>
-									<h2 className="webhook-craft-section-heading">
-										{ sectionTitle( openTab ) }
-									</h2>
-									<IssueList issues={ grouped[ openTab ] } />
-									{ openTab === 'trigger' && (
-										<TriggerTab
-											root={ root }
-											catalog={ catalog }
-											onChange={ update }
-											published={ published }
+									<div
+										key={ generation }
+										id="webhook-craft-section-panel"
+										role="tabpanel"
+										aria-labelledby={ `webhook-craft-section-${ openTab }-title` }
+										className="webhook-craft-tab"
+									>
+										<h2 className="webhook-craft-section-heading">
+											{ sectionTitle( openTab ) }
+										</h2>
+										<IssueList
+											issues={ grouped[ openTab ] }
 										/>
-									) }
-									{ openTab === 'conditions' && (
-										<BuilderOrJson
-											member="conditions"
-											jsonLabel={ __(
-												'Conditions (JSON)',
-												'webhook-craft'
-											) }
-											jsonHelp={ __(
-												'null sends for every event; a condition group limits which events send.',
-												'webhook-craft'
-											) }
-											rows={ 16 }
-											value={
-												root.get( 'conditions' ) ?? null
-											}
-											onChange={ ( value ) =>
-												setPart( 'conditions', value )
-											}
-										>
-											<ConditionsBuilder
+										{ openTab === 'trigger' && (
+											<TriggerTab
+												root={ root }
+												catalog={ catalog }
+												onChange={ update }
+												published={ published }
+											/>
+										) }
+										{ openTab === 'conditions' && (
+											<BuilderOrJson
+												member="conditions"
+												jsonLabel={ __(
+													'Conditions (JSON)',
+													'webhook-craft'
+												) }
+												jsonHelp={ __(
+													'null sends for every event; a condition group limits which events send.',
+													'webhook-craft'
+												) }
+												rows={ 16 }
 												value={
 													root.get( 'conditions' ) ??
 													null
 												}
-												catalog={ catalog }
-												scope={ scope }
-												remembered={ keptConditions }
 												onChange={ ( value ) =>
 													setPart(
 														'conditions',
 														value
 													)
 												}
-											/>
-										</BuilderOrJson>
-									) }
-									{ openTab === 'payload' && (
-										<BuilderOrJson
-											member="payload"
-											jsonLabel={ __(
-												'Payload (JSON)',
-												'webhook-craft'
-											) }
-											jsonHelp={ __(
-												'The payload tree the flow builds. Use Preview to see the JSON it produces.',
-												'webhook-craft'
-											) }
-											rows={ 24 }
-											value={
-												root.get( 'payload' ) ?? null
-											}
-											onChange={ ( value ) =>
-												setPart( 'payload', value )
-											}
-										>
-											<PayloadBuilder
+											>
+												<ConditionsBuilder
+													value={
+														root.get(
+															'conditions'
+														) ?? null
+													}
+													catalog={ catalog }
+													scope={ scope }
+													remembered={
+														keptConditions
+													}
+													onChange={ ( value ) =>
+														setPart(
+															'conditions',
+															value
+														)
+													}
+												/>
+											</BuilderOrJson>
+										) }
+										{ openTab === 'payload' && (
+											<BuilderOrJson
+												member="payload"
+												jsonLabel={ __(
+													'Payload (JSON)',
+													'webhook-craft'
+												) }
+												jsonHelp={ __(
+													'The payload tree the flow builds. Use Preview to see the JSON it produces.',
+													'webhook-craft'
+												) }
+												rows={ 24 }
 												value={
 													root.get( 'payload' ) ??
 													null
 												}
-												catalog={ catalog }
-												scope={ scope }
 												onChange={ ( value ) =>
 													setPart( 'payload', value )
 												}
+											>
+												<PayloadBuilder
+													value={
+														root.get( 'payload' ) ??
+														null
+													}
+													catalog={ catalog }
+													scope={ scope }
+													onChange={ ( value ) =>
+														setPart(
+															'payload',
+															value
+														)
+													}
+												/>
+											</BuilderOrJson>
+										) }
+										{ openTab === 'destination' && (
+											<DestinationTab
+												root={ root }
+												catalog={ catalog }
+												client={ client }
+												canListCredentials={
+													capabilities.manageCredentials
+												}
+												scope={ scope }
+												onChange={ update }
 											/>
-										</BuilderOrJson>
-									) }
-									{ openTab === 'destination' && (
-										<DestinationTab
-											root={ root }
-											catalog={ catalog }
-											client={ client }
-											canListCredentials={
-												capabilities.manageCredentials
-											}
-											scope={ scope }
-											onChange={ update }
-										/>
-									) }
-									{ openTab === 'delivery' && (
-										<DeliveryTab
-											root={ root }
-											catalog={ catalog }
-											onChange={ update }
-										/>
-									) }
-								</div>
+										) }
+										{ openTab === 'delivery' && (
+											<DeliveryTab
+												root={ root }
+												catalog={ catalog }
+												onChange={ update }
+											/>
+										) }
+									</div>
+								</SamplePreviewContext.Provider>
 							</PreviewMarksContext.Provider>
 						</DraftsContext.Provider>
 					) }

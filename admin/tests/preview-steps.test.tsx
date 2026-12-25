@@ -175,14 +175,19 @@ describe( 'preview marks on the builder rows', () => {
 			</PreviewMarksContext.Provider>
 		);
 
-		// The field holding the failed step opens by itself; the other stays a card.
+		// Both fields stay cards; the one holding the failed step says it needs attention.
 		expect(
 			container.querySelectorAll( '.webhook-craft-entry.is-folded' )
-		).toHaveLength( 1 );
-		await click( button( container, 'Edit email' ) );
+		).toHaveLength( 2 );
+		expect(
+			container.querySelector( '.webhook-craft-badge.is-error' )
+				?.textContent
+		).toBe( 'Needs attention' );
+		await click( button( container, 'Edit title' ) );
 
-		const steps = container.querySelectorAll(
-			'.webhook-craft-transform-list > li'
+		const page = document.body;
+		const steps = page.querySelectorAll(
+			'.webhook-craft-drawer .webhook-craft-transform-list > li'
 		);
 		expect( steps[ 0 ]?.textContent ).toContain(
 			'Last preview: text.upper gave text'
@@ -191,7 +196,11 @@ describe( 'preview marks on the builder rows', () => {
 			'Preview failed here: webhook_craft_transform_failed'
 		);
 		expect( steps[ 0 ]?.textContent ).not.toContain( 'failed here' );
-		expect( container.textContent ).toContain(
+		await click( button( page, 'Done' ) );
+		await click( button( container, 'Edit email' ) );
+		expect(
+			page.querySelector( '.webhook-craft-drawer' )?.textContent
+		).toContain(
 			'Last preview: Result: text (value hidden: personal or secret data)'
 		);
 		unmount();

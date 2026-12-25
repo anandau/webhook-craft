@@ -2,65 +2,65 @@
 @import "@wordpress/dataviews/build-style/style.css";
 
 /* Scoped to the plugin's root; no global admin styles (docs/UI_UX.md). */
-#webhook-craft-admin-root .webhook-craft-screen-header {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-screen-header {
 	display: flex;
 	gap: 12px;
 	align-items: center;
 	margin: 16px 0 8px;
 }
 
-#webhook-craft-admin-root .webhook-craft-screen-header h1 {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-screen-header h1 {
 	margin: 0;
 }
 
-#webhook-craft-admin-root .nav-tab-wrapper {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .nav-tab-wrapper {
 	margin-bottom: 8px;
 }
 
-#webhook-craft-admin-root .webhook-craft-empty {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-empty {
 	max-width: 640px;
 	padding: 24px;
 	background: #fff;
 	border: 1px solid #dcdcde;
 }
 
-#webhook-craft-admin-root .webhook-craft-modal-actions,
-#webhook-craft-admin-root .webhook-craft-editor-actions,
-#webhook-craft-admin-root .webhook-craft-pagination {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-modal-actions,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-actions,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-pagination {
 	display: flex;
 	gap: 8px;
 	align-items: center;
 	margin-top: 16px;
 }
 
-#webhook-craft-admin-root .webhook-craft-editor-header {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-header {
 	padding: 16px;
 	background: #fff;
 	border: 1px solid #dcdcde;
 	margin-bottom: 12px;
 }
 
-#webhook-craft-admin-root .webhook-craft-editor-body {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-body {
 	display: flex;
 	gap: 16px;
 	align-items: flex-start;
 }
 
-#webhook-craft-admin-root .webhook-craft-editor-main {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-main {
 	flex: 1 1 auto;
 	min-width: 0;
 	background: #fff;
 	border: 1px solid #dcdcde;
 }
 
-#webhook-craft-admin-root .webhook-craft-tab {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-tab {
 	padding: 16px;
 	display: flex;
 	flex-direction: column;
 	gap: 16px;
 }
 
-#webhook-craft-admin-root .webhook-craft-row {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-row {
 	display: flex;
 	gap: 12px;
 	align-items: flex-end;
@@ -71,23 +71,23 @@
  * Flow builder rows: one vertical rhythm. Stacked controls, rows of controls and the button
  * after a row are 16px apart, so a control's help text never runs into the next label.
  */
-#webhook-craft-admin-root .webhook-craft-tab .components-base-control + .components-base-control,
-#webhook-craft-admin-root .webhook-craft-tab .webhook-craft-row + .components-base-control,
-#webhook-craft-admin-root .webhook-craft-tab .webhook-craft-row + .webhook-craft-row,
-#webhook-craft-admin-root .webhook-craft-tab .webhook-craft-row + .components-button {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-tab .components-base-control + .components-base-control,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-tab .webhook-craft-row + .components-base-control,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-tab .webhook-craft-row + .webhook-craft-row,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-tab .webhook-craft-row + .components-button {
 	margin-top: 16px;
 }
 
 /* A row after a control: the row's own controls already hold the 16px. */
-#webhook-craft-admin-root .webhook-craft-tab .components-base-control + .webhook-craft-row {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-tab .components-base-control + .webhook-craft-row {
 	margin-top: 0;
 }
 
-#webhook-craft-admin-root .webhook-craft-tab p.description + .components-button {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-tab p.description + .components-button {
 	margin-top: 12px;
 }
 
-#webhook-craft-admin-root .webhook-craft-preview {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-preview {
 	flex: 0 0 400px;
 	max-width: 40%;
 	padding: 16px;
@@ -98,13 +98,13 @@
 	gap: 12px;
 }
 
-#webhook-craft-admin-root .webhook-craft-preview-header {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-preview-header {
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
 }
 
-#webhook-craft-admin-root .webhook-craft-code,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-code,
 .webhook-craft-modal .webhook-craft-code {
 	max-height: 480px;
 	overflow: auto;
@@ -114,25 +114,25 @@
 	font-size: 12px;
 }
 
-#webhook-craft-admin-root .webhook-craft-json-field textarea {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-json-field textarea {
 	font-family: Menlo, Consolas, monospace;
 	font-size: 12px;
 }
 
-#webhook-craft-admin-root .webhook-craft-json-field .is-invalid textarea {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-json-field .is-invalid textarea {
 	border-color: #d63638;
 }
 
-#webhook-craft-admin-root .webhook-craft-issues {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-issues {
 	margin: 0;
 }
 
 @media (max-width: 960px) {
-	#webhook-craft-admin-root .webhook-craft-editor-body {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-body {
 		flex-direction: column;
 	}
 
-	#webhook-craft-admin-root .webhook-craft-preview {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-preview {
 		max-width: none;
 		flex-basis: auto;
 		width: 100%;
@@ -140,7 +140,7 @@
 	}
 }
 
-#webhook-craft-admin-root .webhook-craft-flow-state {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-flow-state {
 	display: flex;
 	gap: 16px;
 	margin: 8px 0;
@@ -148,15 +148,15 @@
 }
 
 /* Visual builders (checkpoint 3C2). */
-#webhook-craft-admin-root .webhook-craft-builder-switch {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-builder-switch {
 	display: flex;
 	align-items: center;
 	gap: 12px;
 	margin-bottom: 12px;
 }
 
-#webhook-craft-admin-root .webhook-craft-node,
-#webhook-craft-admin-root .webhook-craft-group {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-group {
 	border: 1px solid #dcdcde;
 	border-radius: 2px;
 	margin: 0 0 12px;
@@ -164,107 +164,112 @@
 	min-width: 0;
 }
 
-#webhook-craft-admin-root .webhook-craft-node > legend,
-#webhook-craft-admin-root .webhook-craft-group > legend {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node > legend,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-group > legend {
 	font-weight: 600;
 	padding: 0 4px;
 }
 
-#webhook-craft-admin-root .webhook-craft-node-head,
-#webhook-craft-admin-root .webhook-craft-entry-head {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node-head,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-entry-head {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: flex-end;
 	gap: 12px;
 }
 
-#webhook-craft-admin-root .webhook-craft-node-head > *,
-#webhook-craft-admin-root .webhook-craft-entry-head > .components-base-control {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node-head > *,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-entry-head > .components-base-control {
 	flex: 1 1 220px;
 }
 
-#webhook-craft-admin-root .webhook-craft-node-type,
-#webhook-craft-admin-root .webhook-craft-type-transition,
-#webhook-craft-admin-root .webhook-craft-hint {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node-type,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-type-transition,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-hint {
 	color: #50575e;
 	font-size: 12px;
 }
 
-#webhook-craft-admin-root .webhook-craft-node-type {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node-type {
 	flex: 0 1 auto;
 	padding-bottom: 10px;
 }
 
-#webhook-craft-admin-root .webhook-craft-node .components-base-control,
-#webhook-craft-admin-root .webhook-craft-group .components-base-control {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node .components-base-control,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-group .components-base-control {
 	margin-top: 8px;
 }
 
 /* Inside a builder box: 12px between its rows, and the field search stays with its list. */
-#webhook-craft-admin-root .webhook-craft-node > * + *,
-#webhook-craft-admin-root .webhook-craft-entry-head + .webhook-craft-node {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node > * + *,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-entry-head + .webhook-craft-node {
 	margin-top: 12px;
 }
 
-#webhook-craft-admin-root .webhook-craft-node > legend + * {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node > legend + * {
 	margin-top: 0;
 }
 
 /* A condition rule's Up, Down and Remove sit apart from the rule's box. */
-#webhook-craft-admin-root .webhook-craft-group-child > .webhook-craft-row-controls {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-group-child > .webhook-craft-row-controls {
 	margin-bottom: 8px;
 }
 
-#webhook-craft-admin-root .webhook-craft-group-child + .webhook-craft-group-child {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-group-child + .webhook-craft-group-child {
 	margin-top: 16px;
 }
 
-#webhook-craft-admin-root .webhook-craft-field-picker > .components-base-control + .components-base-control {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-field-picker > .components-base-control + .components-base-control {
 	margin-top: 8px;
 }
 
-#webhook-craft-admin-root .webhook-craft-entries,
-#webhook-craft-admin-root .webhook-craft-nested,
-#webhook-craft-admin-root .webhook-craft-group-child {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-entries,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-nested,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-group-child {
 	margin-top: 8px;
 	padding-left: 12px;
 	border-left: 3px solid #f0f0f1;
 }
 
-#webhook-craft-admin-root .webhook-craft-row-controls {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-row-controls {
 	display: flex;
 	gap: 4px;
 	flex: 0 0 auto;
 }
 
-#webhook-craft-admin-root .webhook-craft-transform-list {
-	margin: 8px 0 0 20px;
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-transform-list {
+	margin: 8px 0 0;
+	padding: 0;
+	list-style: none;
 }
 
-#webhook-craft-admin-root .webhook-craft-transform-list {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-transform-list {
 	margin-bottom: 12px;
 }
 
-#webhook-craft-admin-root .webhook-craft-transform-list > li {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-transform-list > li {
 	margin-bottom: 12px;
+	padding: 8px 10px;
+	border: 1px solid #e0e0e0;
+	border-radius: 4px;
 }
 
-#webhook-craft-admin-root .webhook-craft-group-actions,
-#webhook-craft-admin-root .webhook-craft-conditions > .components-button {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-group-actions,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-conditions > .components-button {
 	display: flex;
 	gap: 8px;
 	margin-top: 8px;
 }
 
 @media (max-width: 600px) {
-	#webhook-craft-admin-root .webhook-craft-entries,
-	#webhook-craft-admin-root .webhook-craft-nested,
-	#webhook-craft-admin-root .webhook-craft-group-child {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-entries,
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-nested,
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-group-child {
 		padding-left: 6px;
 	}
 
-	#webhook-craft-admin-root .webhook-craft-node-head > *,
-	#webhook-craft-admin-root
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node-head > *,
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer)
 		.webhook-craft-entry-head
 		> .components-base-control {
 		flex-basis: 100%;
@@ -272,48 +277,48 @@
 }
 
 /* Preview results on the builder rows and in the preview panel (3D1). */
-#webhook-craft-admin-root .webhook-craft-preview-note {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-preview-note {
 	margin: 4px 0;
 	padding: 4px 8px;
 	border-left: 3px solid #2271b1;
 	background: #f6f7f7;
 }
 
-#webhook-craft-admin-root .webhook-craft-preview-note p {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-preview-note p {
 	margin: 2px 0;
 }
 
-#webhook-craft-admin-root .webhook-craft-preview-failed {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-preview-failed {
 	font-weight: 600;
 	color: #b32d2e;
 }
 
-#webhook-craft-admin-root .webhook-craft-steps ol {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-steps ol {
 	margin-left: 20px;
 }
 
-#webhook-craft-admin-root .webhook-craft-test-send {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-test-send {
 	margin-top: 16px;
 	padding-top: 8px;
 	border-top: 1px solid #dcdcde;
 }
 
 /* Operations screens: deliveries, credentials, sending and health (3D1). */
-#webhook-craft-admin-root .webhook-craft-facts th {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-facts th {
 	width: 30%;
 }
 
-#webhook-craft-admin-root .webhook-craft-facts {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-facts {
 	margin-bottom: 16px;
 }
 
-#webhook-craft-admin-root .webhook-craft-attempts {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-attempts {
 	margin-left: 20px;
 }
 
-#webhook-craft-admin-root .webhook-craft-delivery-actions,
-#webhook-craft-admin-root .webhook-craft-sending-actions,
-#webhook-craft-admin-root .webhook-craft-data-actions {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-delivery-actions,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-sending-actions,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-data-actions {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -321,33 +326,33 @@
 	margin: 12px 0;
 }
 
-#webhook-craft-admin-root .webhook-craft-delivery-actions h2 {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-delivery-actions h2 {
 	flex-basis: 100%;
 }
 
-#webhook-craft-admin-root .webhook-craft-sending,
-#webhook-craft-admin-root .webhook-craft-health,
-#webhook-craft-admin-root .webhook-craft-data {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-sending,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-health,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-data {
 	margin-bottom: 16px;
 }
 
-#webhook-craft-admin-root .webhook-craft-data .components-base-control {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-data .components-base-control {
 	max-width: 640px;
 	margin-bottom: 12px;
 }
 
-#webhook-craft-admin-root .webhook-craft-field-error {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-field-error {
 	margin: 0 0 12px;
 	color: #b32d2e;
 }
 
-#webhook-craft-admin-root .webhook-craft-health .components-card__header {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-health .components-card__header {
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
 }
 
-#webhook-craft-admin-root .webhook-craft-credentials .components-base-control {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-credentials .components-base-control {
 	max-width: 240px;
 	margin-bottom: 12px;
 }
@@ -360,13 +365,13 @@
  * Every notice keeps a gap from what follows it, such as a facts table, a button or another
  * notice, on every screen and in every dialog.
  */
-#webhook-craft-admin-root .components-notice,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .components-notice,
 .webhook-craft-modal .components-notice {
 	margin: 0 0 16px;
 }
 
 @media (max-width: 600px) {
-	#webhook-craft-admin-root .webhook-craft-facts th {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-facts th {
 		width: auto;
 	}
 }
@@ -393,11 +398,11 @@
 	margin-top: 16px;
 }
 
-#webhook-craft-admin-root .webhook-craft-issue-where {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-issue-where {
 	font-weight: 600;
 }
 
-#webhook-craft-admin-root .webhook-craft-issue-code {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-issue-code {
 	font-size: 11px;
 	color: #646970;
 	background: transparent;
@@ -405,14 +410,14 @@
 }
 
 /* The transformer chain and the missing-value policy side by side. */
-#webhook-craft-admin-root .webhook-craft-node-extras {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node-extras {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 	gap: 12px;
 	align-items: start;
 }
 
-#webhook-craft-admin-root .webhook-craft-entry.is-folded {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-entry.is-folded {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -423,63 +428,63 @@
 	margin-bottom: 8px;
 }
 
-#webhook-craft-admin-root .webhook-craft-entry-summary {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-entry-summary {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 4px 12px;
 	min-width: 0;
 }
 
-#webhook-craft-admin-root .webhook-craft-entry-summary span {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-entry-summary span {
 	color: #50575e;
 	overflow-wrap: anywhere;
 }
 
 /* Agent access: each switch's help is set off from the next switch. */
-#webhook-craft-admin-root .webhook-craft-agents .components-checkbox-control {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-agents .components-checkbox-control {
 	margin-bottom: 16px;
 }
 
 /* Cards on the Status screen keep the same gap as the others. */
-#webhook-craft-admin-root .webhook-craft-diagnostics,
-#webhook-craft-admin-root .webhook-craft-agents,
-#webhook-craft-admin-root .webhook-craft-system {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-diagnostics,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-agents,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-system {
 	margin-bottom: 16px;
 }
 
 /* Phones: the editor's tabs scroll sideways instead of pushing the page wider. */
 @media (max-width: 782px) {
-	#webhook-craft-admin-root .webhook-craft-tabs .components-tab-panel__tabs {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-tabs .components-tab-panel__tabs {
 		overflow-x: auto;
 		flex-wrap: nowrap;
 	}
 
-	#webhook-craft-admin-root .webhook-craft-tabs .components-tab-panel__tabs-item {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-tabs .components-tab-panel__tabs-item {
 		flex: 0 0 auto;
 	}
 
-	#webhook-craft-admin-root .webhook-craft-editor-actions {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-actions {
 		flex-wrap: wrap;
 	}
 
-	#webhook-craft-admin-root .webhook-craft-node-extras {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node-extras {
 		grid-template-columns: minmax(0, 1fr);
 	}
 
-	#webhook-craft-admin-root .webhook-craft-tab,
-	#webhook-craft-admin-root .webhook-craft-editor-main,
-	#webhook-craft-admin-root .webhook-craft-editor-header {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-tab,
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-main,
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-header {
 		min-width: 0;
 		max-width: 100%;
 		box-sizing: border-box;
 	}
 
-	#webhook-craft-admin-root .webhook-craft-tab .description {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-tab .description {
 		overflow-wrap: anywhere;
 	}
 }
 
-#webhook-craft-admin-root .webhook-craft-subtle {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-subtle {
 	display: block;
 	font-weight: 400;
 	font-size: 12px;
@@ -487,43 +492,43 @@
 }
 
 /* Fixed columns, so switching between active and revoked does not move them. */
-#webhook-craft-admin-root .webhook-craft-credentials-table {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-credentials-table {
 	table-layout: fixed;
 }
 
-#webhook-craft-admin-root .webhook-craft-credentials-table th:nth-child(1) {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-credentials-table th:nth-child(1) {
 	width: 24%;
 }
 
-#webhook-craft-admin-root .webhook-craft-credentials-table th:nth-child(3),
-#webhook-craft-admin-root .webhook-craft-credentials-table th:nth-child(5) {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-credentials-table th:nth-child(3),
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-credentials-table th:nth-child(5) {
 	width: 18%;
 }
 
-#webhook-craft-admin-root .webhook-craft-credentials-table th:nth-child(6) {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-credentials-table th:nth-child(6) {
 	width: 18%;
 }
 
 @media (max-width: 782px) {
-	#webhook-craft-admin-root .webhook-craft-credentials-table {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-credentials-table {
 		table-layout: auto;
 	}
 }
 
 /* "View details" is the only action, so it stays visible instead of appearing on hover. */
-#webhook-craft-admin-root .webhook-craft-deliveries .dataviews-view-table tr .dataviews-item-actions .components-button:not(.dataviews-all-actions-button) {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-deliveries .dataviews-view-table tr .dataviews-item-actions .components-button:not(.dataviews-all-actions-button) {
 	opacity: 1;
 }
 
 /* Flows list: summary cards, tabs and cells (docs/UI_UX.md, flows list). */
-#webhook-craft-admin-root .webhook-craft-summary {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-summary {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 12px;
 	margin: 12px 0 16px;
 }
 
-#webhook-craft-admin-root .webhook-craft-stat {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-stat {
 	display: flex;
 	flex: 1 1 180px;
 	flex-direction: column;
@@ -539,41 +544,41 @@
 	color: #1d2327;
 }
 
-#webhook-craft-admin-root .webhook-craft-stat strong {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-stat strong {
 	font-size: 22px;
 	line-height: 1.2;
 }
 
-#webhook-craft-admin-root .webhook-craft-stat span {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-stat span {
 	color: #50575e;
 }
 
-#webhook-craft-admin-root .webhook-craft-stat.is-failing {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-stat.is-failing {
 	background: #fcf0f1;
 	border-color: #f5bcc0;
 }
 
-#webhook-craft-admin-root .webhook-craft-stat.is-failing strong {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-stat.is-failing strong {
 	color: #b32d2e;
 }
 
-#webhook-craft-admin-root .webhook-craft-stat.is-unpublished {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-stat.is-unpublished {
 	background: #fcf9e8;
 	border-color: #f0d78a;
 }
 
-#webhook-craft-admin-root .webhook-craft-stat.is-healthy {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-stat.is-healthy {
 	flex: 2 1 320px;
 	background: #edfaef;
 	border-color: #b8e6bf;
 }
 
-#webhook-craft-admin-root .webhook-craft-stat.is-healthy strong {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-stat.is-healthy strong {
 	font-size: 14px;
 	color: #007017;
 }
 
-#webhook-craft-admin-root .webhook-craft-view-tabs {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-view-tabs {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 4px;
@@ -581,7 +586,7 @@
 	border-bottom: 1px solid #dcdcde;
 }
 
-#webhook-craft-admin-root .webhook-craft-view-tab {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-view-tab {
 	padding: 8px 12px;
 	border: 0;
 	background: none;
@@ -591,35 +596,35 @@
 	cursor: pointer;
 }
 
-#webhook-craft-admin-root .webhook-craft-view-tab:hover {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-view-tab:hover {
 	color: var(--wp-admin-theme-color, #2271b1);
 }
 
-#webhook-craft-admin-root .webhook-craft-view-tab:focus-visible {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-view-tab:focus-visible {
 	outline: 2px solid var(--wp-admin-theme-color, #2271b1);
 	outline-offset: -2px;
 }
 
-#webhook-craft-admin-root .webhook-craft-view-tab[aria-pressed="true"] {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-view-tab[aria-pressed="true"] {
 	color: #1d2327;
 	font-weight: 600;
 	box-shadow: inset 0 -3px 0 var(--wp-admin-theme-color, #2271b1);
 }
 
-#webhook-craft-admin-root .webhook-craft-view-tab-count {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-view-tab-count {
 	color: #646970;
 	font-weight: 400;
 }
 
-#webhook-craft-admin-root .webhook-craft-muted,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-muted,
 .webhook-craft-modal .webhook-craft-muted {
 	color: #646970;
 }
 
-#webhook-craft-admin-root .webhook-craft-flow-route,
-#webhook-craft-admin-root .webhook-craft-flow-status,
-#webhook-craft-admin-root .webhook-craft-activity,
-#webhook-craft-admin-root .webhook-craft-last {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-flow-route,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-flow-status,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-activity,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-last {
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
@@ -628,7 +633,7 @@
 	min-width: 120px;
 }
 
-#webhook-craft-admin-root .webhook-craft-badge,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-badge,
 .webhook-craft-modal .webhook-craft-badge {
 	display: inline-block;
 	padding: 2px 8px;
@@ -640,20 +645,20 @@
 	color: #50575e;
 }
 
-#webhook-craft-admin-root .webhook-craft-badge.is-on,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-badge.is-on,
 .webhook-craft-modal .webhook-craft-badge.is-on {
 	background: #edfaef;
 	border-color: #b8e6bf;
 	color: #007017;
 }
 
-#webhook-craft-admin-root .webhook-craft-badge.is-failing {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-badge.is-failing {
 	background: #fcf0f1;
 	border-color: #f5bcc0;
 	color: #b32d2e;
 }
 
-#webhook-craft-admin-root .webhook-craft-pending {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-pending {
 	display: inline-flex;
 	flex-wrap: wrap;
 	gap: 6px;
@@ -662,20 +667,20 @@
 	color: #6b4600;
 }
 
-#webhook-craft-admin-root .webhook-craft-pending .components-button.is-link {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-pending .components-button.is-link {
 	font-size: 12px;
 }
 
-#webhook-craft-admin-root .webhook-craft-last.is-failed > span:first-child {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-last.is-failed > span:first-child {
 	color: #b32d2e;
 }
 
-#webhook-craft-admin-root .webhook-craft-range {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-range {
 	margin: 8px 0 0;
 	color: #646970;
 }
 
-#webhook-craft-admin-root .webhook-craft-switch {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-switch {
 	position: relative;
 	width: 36px;
 	height: 20px;
@@ -686,7 +691,7 @@
 	cursor: pointer;
 }
 
-#webhook-craft-admin-root .webhook-craft-switch::after {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-switch::after {
 	content: "";
 	position: absolute;
 	top: 3px;
@@ -698,32 +703,32 @@
 	transition: left 0.15s;
 }
 
-#webhook-craft-admin-root .webhook-craft-switch[aria-checked="true"] {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-switch[aria-checked="true"] {
 	background: var(--wp-admin-theme-color, #2271b1);
 }
 
-#webhook-craft-admin-root .webhook-craft-switch[aria-checked="true"]::after {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-switch[aria-checked="true"]::after {
 	left: 19px;
 }
 
-#webhook-craft-admin-root .webhook-craft-switch:disabled {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-switch:disabled {
 	opacity: 0.4;
 	cursor: not-allowed;
 }
 
-#webhook-craft-admin-root .webhook-craft-switch:focus-visible {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-switch:focus-visible {
 	outline: 2px solid var(--wp-admin-theme-color, #2271b1);
 	outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-	#webhook-craft-admin-root .webhook-craft-switch::after {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-switch::after {
 		transition: none;
 	}
 }
 
 /* Flow editor (admin UX redesign, part 2): a header bar, a status chip and a section list. */
-#webhook-craft-admin-root .webhook-craft-editor-bar {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-bar {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -734,12 +739,12 @@
 	border: 1px solid #dcdcde;
 }
 
-#webhook-craft-admin-root .webhook-craft-editor-bar .webhook-craft-editor-actions {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-bar .webhook-craft-editor-actions {
 	margin: 0 0 0 auto;
 	flex-wrap: wrap;
 }
 
-#webhook-craft-admin-root .webhook-craft-editor-title {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-title {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -747,24 +752,24 @@
 	min-width: 0;
 }
 
-#webhook-craft-admin-root .webhook-craft-editor-title .components-base-control {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-title .components-base-control {
 	flex: 1 1 auto;
 	max-width: 420px;
 }
 
-#webhook-craft-admin-root .webhook-craft-editor-title input {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-title input {
 	font-size: 16px;
 	font-weight: 600;
 	border-color: transparent;
 	box-shadow: none;
 }
 
-#webhook-craft-admin-root .webhook-craft-editor-title input:hover,
-#webhook-craft-admin-root .webhook-craft-editor-title input:focus {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-title input:hover,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-editor-title input:focus {
 	border-color: #8c8f94;
 }
 
-#webhook-craft-admin-root .webhook-craft-chip {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-chip {
 	height: auto;
 	padding: 2px 10px;
 	border-radius: 12px;
@@ -776,12 +781,12 @@
 	box-shadow: none;
 }
 
-#webhook-craft-admin-root .webhook-craft-chip.is-live {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-chip.is-live {
 	color: #00631c;
 	background: #e6f4ea;
 }
 
-#webhook-craft-admin-root .webhook-craft-chip.is-edited {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-chip.is-edited {
 	color: #8a4d00;
 	background: #fcf0d9;
 }
@@ -812,24 +817,24 @@
 	margin: 4px 0;
 }
 
-#webhook-craft-admin-root .webhook-craft-sending {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-sending {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
 	white-space: nowrap;
 }
 
-#webhook-craft-admin-root .webhook-craft-split {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-split {
 	display: inline-flex;
 	gap: 1px;
 }
 
-#webhook-craft-admin-root .webhook-craft-split .components-dropdown-menu .components-button {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-split .components-dropdown-menu .components-button {
 	min-width: 32px;
 	padding: 0 4px;
 }
 
-#webhook-craft-admin-root .webhook-craft-sections {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-sections {
 	flex: 0 0 220px;
 	display: flex;
 	flex-direction: column;
@@ -837,7 +842,7 @@
 	border: 1px solid #dcdcde;
 }
 
-#webhook-craft-admin-root .webhook-craft-section {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-section {
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
@@ -851,40 +856,40 @@
 	cursor: pointer;
 }
 
-#webhook-craft-admin-root .webhook-craft-section:last-child {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-section:last-child {
 	border-bottom: 0;
 }
 
-#webhook-craft-admin-root .webhook-craft-section:hover {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-section:hover {
 	background: #f6f7f7;
 }
 
-#webhook-craft-admin-root .webhook-craft-section:focus-visible {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-section:focus-visible {
 	outline: 2px solid var(--wp-admin-theme-color, #2271b1);
 	outline-offset: -2px;
 }
 
-#webhook-craft-admin-root .webhook-craft-section.is-active {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-section.is-active {
 	border-left-color: var(--wp-admin-theme-color, #2271b1);
 	background: #f0f6fc;
 }
 
-#webhook-craft-admin-root .webhook-craft-section-title {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-section-title {
 	font-weight: 600;
 	color: #1d2327;
 }
 
-#webhook-craft-admin-root .webhook-craft-section.has-issues .webhook-craft-section-title {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-section.has-issues .webhook-craft-section-title {
 	color: #b32d2e;
 }
 
-#webhook-craft-admin-root .webhook-craft-section-summary {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-section-summary {
 	font-size: 12px;
 	color: #50575e;
 	overflow-wrap: anywhere;
 }
 
-#webhook-craft-admin-root .webhook-craft-section-heading {
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-section-heading {
 	margin: 0;
 	font-size: 16px;
 }
@@ -937,7 +942,7 @@
 }
 
 @media (max-width: 960px) {
-	#webhook-craft-admin-root .webhook-craft-sections {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-sections {
 		flex-basis: auto;
 		width: 100%;
 		box-sizing: border-box;
@@ -945,13 +950,13 @@
 		overflow-x: auto;
 	}
 
-	#webhook-craft-admin-root .webhook-craft-section {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-section {
 		flex: 0 0 auto;
 		border-left: 0;
 		border-bottom: 3px solid transparent;
 	}
 
-	#webhook-craft-admin-root .webhook-craft-section.is-active {
+	:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-section.is-active {
 		border-bottom-color: var(--wp-admin-theme-color, #2271b1);
 	}
 }
@@ -1257,4 +1262,149 @@
 .webhook-craft-starter:focus-visible {
 	outline: 2px solid var( --wp-admin-theme-color, #3858e9 );
 	outline-offset: 1px;
+}
+
+/* Payload field drawer: a full-height panel on the right, the payload list visible beside it. */
+.webhook-craft-drawer-overlay {
+	align-items: stretch;
+	justify-content: flex-end;
+}
+.components-modal__frame.webhook-craft-drawer {
+	margin: 0;
+	width: min( 560px, 100vw );
+	max-width: 100vw;
+	height: 100vh;
+	max-height: 100vh;
+	border-radius: 0;
+	align-self: stretch;
+}
+.webhook-craft-drawer .components-modal__content {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+.webhook-craft-drawer .webhook-craft-drawer-footer {
+	position: sticky;
+	bottom: -24px;
+	margin: auto -32px -24px;
+	padding: 12px 32px;
+	background: #fff;
+	border-top: 1px solid #ddd;
+	display: flex;
+	justify-content: flex-end;
+}
+.webhook-craft-drawer .webhook-craft-sent-as {
+	padding: 12px;
+	background: #f6f7f7;
+	border-radius: 4px;
+}
+.webhook-craft-drawer .webhook-craft-sent-as h4,
+.webhook-craft-drawer .webhook-craft-sent-as p {
+	margin: 0;
+}
+.webhook-craft-drawer .webhook-craft-sent-as p {
+	margin-top: 4px;
+	font-family: Menlo, Consolas, monospace;
+	overflow-wrap: anywhere;
+}
+
+/* Formatting steps. */
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-transforms-title {
+	margin: 0 0 8px;
+	font-size: 13px;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-transform-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-transform-head .webhook-craft-row-controls {
+	margin-left: auto;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-number {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: #f0f0f1;
+	font-size: 12px;
+	font-weight: 600;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-transform-list > li.is-mismatch {
+	border-color: #cc1818;
+	box-shadow: inset 3px 0 0 #cc1818;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-problem {
+	margin-top: 8px;
+	color: #cc1818;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-problem p {
+	margin: 0 0 8px;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-result {
+	margin: 6px 0 0;
+	font-family: Menlo, Consolas, monospace;
+	font-size: 12px;
+	color: #1e1e1e;
+	overflow-wrap: anywhere;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-picker {
+	margin-top: 8px;
+	padding: 12px;
+	border: 1px solid #ddd;
+	border-radius: 4px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-picker-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-picker h5,
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-group h6 {
+	margin: 0;
+	font-size: 12px;
+	text-transform: uppercase;
+	color: #50575e;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-group ul {
+	margin: 4px 0 0;
+	padding: 0;
+	list-style: none;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-group li {
+	margin: 0;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-option {
+	width: 100%;
+	height: auto;
+	min-height: 32px;
+	justify-content: space-between;
+	gap: 12px;
+	text-align: left;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-option code {
+	font-size: 11px;
+	color: #50575e;
+	background: none;
+	overflow-wrap: anywhere;
+}
+:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-badge.is-error {
+	background: #fcf0f1;
+	color: #8a2424;
+}
+
+/* The drawer is narrow: steps, then the missing-value choice, one above the other. The
+   :is() matches the shared builder rules' specificity, which counts the root's ID. */
+.webhook-craft-drawer:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-node-extras {
+	grid-template-columns: minmax(0, 1fr);
+}
+.webhook-craft-drawer:is(#webhook-craft-admin-root, .webhook-craft-drawer) .webhook-craft-step-option {
+	flex-wrap: wrap;
+	justify-content: flex-start;
 }

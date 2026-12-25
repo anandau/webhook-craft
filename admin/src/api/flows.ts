@@ -411,6 +411,8 @@ export interface TransformerInfo {
 	acceptedTypes: string[];
 	outputTypes: string[];
 	optionsSchema: OptionsSchema;
+	/** The first synthetic example, such as `"849.00" → 84900`; null when there is none. */
+	example: string | null;
 }
 
 export interface OperatorInfo {
@@ -435,6 +437,25 @@ export interface Catalog {
 	operators: OperatorInfo[];
 	/** The catalog as sent. */
 	raw: Data;
+}
+
+/**
+ * A transformer example as `input → output`, each written as compact JSON; null when it has
+ * no input or output.
+ *
+ * @param raw Example from the catalog.
+ */
+function example( raw: unknown ): string | null {
+	const item = obj( raw );
+	if ( ! ( 'input' in item ) || ! ( 'output' in item ) ) {
+		return null;
+	}
+	const text = ( value: unknown ) => {
+		const written = JSON.stringify( value );
+		return written.length > 40 ? `${ written.slice( 0, 39 ) }…` : written;
+	};
+
+	return `${ text( item.input ) } → ${ text( item.output ) }`;
 }
 
 function strings( value: unknown ): string[] {
@@ -514,6 +535,7 @@ export async function getCatalog( client: Client ): Promise< Catalog > {
 				acceptedTypes: strings( item.accepted_types ),
 				outputTypes: strings( item.output_types ),
 				optionsSchema: obj( item.options_schema ),
+				example: example( list( item.examples )[ 0 ] ),
 			};
 		} ),
 		operators: list( data.operators ).map( ( entry ) => {

@@ -116,6 +116,32 @@ function Harness( { member, initial }: HarnessProps ) {
 	);
 }
 
+/**
+ * Opens "Add a step" and lists the steps it offers, by ID, in the order shown.
+ *
+ * @param root Where the chain is.
+ */
+async function offeredSteps( root: HTMLElement ): Promise< string[] > {
+	const open = button( root, '+ Add a step' );
+	if ( open !== null ) {
+		await click( open );
+	}
+	return Array.from( root.querySelectorAll( '[data-transformer-id]' ) ).map(
+		( element ) => element.getAttribute( 'data-transformer-id' ) ?? ''
+	);
+}
+
+/**
+ * Adds a step through "Add a step".
+ *
+ * @param root Where the chain is.
+ * @param id   Transformer ID.
+ */
+async function addStep( root: HTMLElement, id: string ): Promise< void > {
+	await offeredSteps( root );
+	await click( root.querySelector( `[data-transformer-id="${ id }"]` ) );
+}
+
 function output( container: HTMLElement ): string {
 	return container.querySelector( 'output' )?.textContent ?? '';
 }
@@ -283,28 +309,37 @@ describe( 'payload builder', () => {
 				initial='{"kind":"object","entries":[]}'
 			/>
 		);
+		const page = document.body;
+		const drawer = () => page.querySelector( '.webhook-craft-drawer' );
 		expect( container.textContent ).toContain(
 			'This object has no entries yet.'
 		);
-		await click( button( container, 'Add entry' ) );
-		await type( field( container, 'Key of entry 1' ), 'title' );
-		await click( button( container, 'Add entry' ) );
-		await type( field( container, 'Key of entry 2' ), 'id' );
-		await choose( select( container, 'id: field' ), 'post.id' );
+		// A new field opens in the drawer; Done closes it.
+		await click( button( container, '+ Add field' ) );
+		expect( drawer()?.textContent ).toContain( 'Edit field entry 1' );
+		await type( field( page, 'Key of entry 1' ), 'title' );
+		await click( button( page, 'Done' ) );
+		expect( drawer() ).toBeNull();
+		await click( button( container, '+ Add field' ) );
+		await type( field( page, 'Key of entry 2' ), 'id' );
+		await choose( select( page, 'id: field' ), 'post.id' );
 		expect( output( container ) ).toBe(
 			'{"kind":"object","entries":[{"key":"title","value":{"kind":"field","ref":"post.title"}},{"key":"id","value":{"kind":"field","ref":"post.id"}}]}'
 		);
-		expect( container.textContent ).toContain( 'Produces integer' );
+		expect( drawer()?.textContent ).toContain( 'Produces integer' );
+		await click( button( page, 'Done' ) );
 
 		await click( named( container, 'Move id up' ) );
 		expect( output( container ) ).toBe(
 			'{"kind":"object","entries":[{"key":"id","value":{"kind":"field","ref":"post.id"}},{"key":"title","value":{"kind":"field","ref":"post.title"}}]}'
 		);
 
-		await type( field( container, 'Key of entry 2' ), 'id' );
-		expect( container.textContent ).toContain(
+		await click( button( container, 'Edit title' ) );
+		await type( field( page, 'Key of entry 2' ), 'id' );
+		expect( drawer()?.textContent ).toContain(
 			'Another entry already uses this key.'
 		);
+		await click( button( page, 'Done' ) );
 		await click( named( container, 'Remove id' ) );
 		expect( output( container ) ).toBe(
 			'{"kind":"object","entries":[{"key":"id","value":{"kind":"field","ref":"post.title"}}]}'
@@ -373,18 +408,22 @@ describe( 'payload builder', () => {
 				initial='{"kind":"field","ref":"post.title"}'
 			/>
 		);
-		const add = () => select( container, 'Add a transformer' );
-		expect( optionValues( add() ) ).toEqual( [
-			'',
+		// Grouped: Text, then Convert, then Other.
+		expect( await offeredSteps( container ) ).toEqual( [
 			'text.upper',
 			'text.truncate',
+			'text.replace',
 			'type.integer',
 			'value.map',
-			'text.replace',
 		] );
-		await choose( add(), 'text.truncate' );
+		expect( container.textContent ).toContain(
+			'2 more steps need a different kind of value.'
+		);
+		await click(
+			container.querySelector( '[data-transformer-id="text.truncate"]' )
+		);
 		await type( field( container, 'length' ), '5' );
-		await choose( add(), 'type.integer' );
+		await addStep( container, 'type.integer' );
 		expect( output( container ) ).toBe(
 			'{"kind":"field","ref":"post.title","transforms":[{"id":"text.truncate","options":{"length":5}},{"id":"type.integer","options":{}}]}'
 		);
@@ -392,23 +431,27 @@ describe( 'payload builder', () => {
 		expect( container.textContent ).toContain(
 			'Produces integer (2 transformers)'
 		);
-		expect( optionValues( add() ) ).toEqual( [
-			'',
+		expect( await offeredSteps( container ) ).toEqual( [
 			'type.integer',
 			'value.map',
 		] );
+		// Search narrows the list by name.
+		await type( field( container, 'Search steps' ), 'map' );
+		expect( await offeredSteps( container ) ).toEqual( [ 'value.map' ] );
 
 		// Options the form cannot render are edited as JSON.
-		await choose( add(), 'value.map' );
+		await click(
+			container.querySelector( '[data-transformer-id="value.map"]' )
+		);
 		const json = field( container, 'Map values options (JSON)' );
 		await type( json, '{"pairs":[{"from":1,"to":"one"}]}' );
 		expect( output( container ) ).toContain(
 			'{"id":"value.map","options":{"pairs":[{"from":1,"to":"one"}]}}'
 		);
 
-		await click( named( container, 'Remove transformer 1' ) );
-		await click( named( container, 'Remove transformer 1' ) );
-		await click( named( container, 'Remove transformer 1' ) );
+		await click( named( container, 'Remove step 1' ) );
+		await click( named( container, 'Remove step 1' ) );
+		await click( named( container, 'Remove step 1' ) );
 		expect( output( container ) ).toBe(
 			'{"kind":"field","ref":"post.title"}'
 		);
@@ -422,15 +465,16 @@ describe( 'payload builder', () => {
 				initial='{"kind":"object","entries":[{"key":"x","value":{"kind":"field","ref":"post.excerpt"}}]}'
 			/>
 		);
-		// The payload's fields open as cards; Edit shows the field's controls.
+		// The payload's fields are cards; Edit opens the field in its drawer.
 		await click( button( container, 'Edit x' ) );
-		const policies = container.querySelectorAll( 'select' );
-		const labels = Array.from( container.querySelectorAll( 'label' ) )
+		const page = document.body;
+		const policies = page.querySelectorAll( 'select' );
+		const labels = Array.from( page.querySelectorAll( 'label' ) )
 			.map( ( label ) => label.textContent )
 			.filter( ( text ) => text === 'When the value is missing' );
 		expect( labels.length ).toBe( 2 );
-		// The entry's policy comes first: the root's follows its entries.
-		const [ entryPolicy, rootPolicy ] = Array.from( policies ).filter(
+		// The root's policy is on the page; the entry's is in the drawer, after it.
+		const [ rootPolicy, entryPolicy ] = Array.from( policies ).filter(
 			( element ) =>
 				Array.from( element.options ).some(
 					( option ) => option.value === 'default'
@@ -454,8 +498,8 @@ describe( 'payload builder', () => {
 		expect( output( container ) ).toBe(
 			'{"kind":"object","entries":[{"key":"x","value":{"kind":"field","ref":"post.excerpt","on_missing":"default","default_value":""}}]}'
 		);
-		await choose( select( container, 'Default value: type' ), 'number' );
-		await type( field( container, 'Default value' ), '-0' );
+		await choose( select( page, 'Default value: type' ), 'number' );
+		await type( field( page, 'Default value' ), '-0' );
 		expect( invalid( container ) ).toBe(
 			'payload/tree/entries/0/value/default_value'
 		);
@@ -602,10 +646,7 @@ describe( 'payload builder', () => {
 				initial='{"kind":"field","ref":"post.title"}'
 			/>
 		);
-		await choose(
-			select( container, 'Add a transformer' ),
-			'text.replace'
-		);
+		await addStep( container, 'text.replace' );
 		await type( field( container, 'search' ), '-' );
 		await type( field( container, 'replace' ), 'x' );
 		await type( field( container, 'replace' ), '' );

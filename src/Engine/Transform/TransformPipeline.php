@@ -19,6 +19,7 @@ use WPVibes\WebhookCraft\Domain\Registry\OptionSchema;
 use WPVibes\WebhookCraft\Engine\Catalog\EngineCatalog;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationContext;
 use WPVibes\WebhookCraft\Engine\Evaluation\EvaluationException;
+use WPVibes\WebhookCraft\Engine\Evaluation\TraceValue;
 
 /**
  * Runs a node's `transforms` chain (ARCHITECTURE.md §8, docs/PHASE_1_PLAN.md).
@@ -144,16 +145,20 @@ final class TransformPipeline {
 		}
 
 		// Intermediate results are recorded by type and sensitivity only, never by value
-		// (ADR-0014, decision D8).
-		$context->trace()?->record(
-			$path,
-			'transform.applied',
-			array(
+		// (ADR-0014, decision D8), except in a trace of made-up sample data, which shows each
+		// step's result (ADR-0014 §5 amendment).
+		$trace = $context->trace();
+		if ( null !== $trace ) {
+			$attributes = array(
 				'id'          => $definition->id(),
 				'type'        => $output->is_missing() ? 'missing' : $output->type()->value,
 				'sensitivity' => $sensitivity->value,
-			)
-		);
+			);
+			if ( $trace->shows_values() ) {
+				$attributes += TraceValue::describe( $output, $sensitivity, true );
+			}
+			$trace->record( $path, 'transform.applied', $attributes );
+		}
 
 		return $output;
 	}
