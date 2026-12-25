@@ -1451,3 +1451,8 @@
 .webhook-craft-drawer .webhook-craft-ask-ai {
 	margin: 8px 0 16px;
 }
+
+.webhook-craft-assistant .webhook-craft-assistant-settings {
+	margin: 4px 0 4px 20px;
+	list-style: circle;
+}

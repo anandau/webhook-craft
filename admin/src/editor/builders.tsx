@@ -1724,9 +1724,6 @@ function FieldDrawer( {
 								node={ value }
 								catalog={ catalog }
 								scope={ scope }
-								onApply={ ( next ) =>
-									onChange( entry.with( 'value', next ) )
-								}
 							/>
 						) }
 					<StepValuesContext.Provider value={ sample.values }>

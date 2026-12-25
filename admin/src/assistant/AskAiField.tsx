@@ -1,7 +1,7 @@
 /**
  * Ask AI in a payload field's drawer (Phase 7B): the assistant proposes formatting steps for the
- * field, and applying them changes the editor's working copy, to be saved as a draft like any
- * other edit.
+ * field, and applying them saves the draft at once, at the lock version the proposal was made
+ * from (D102). A draft that changed since is refused.
  */
 
 /**
@@ -14,9 +14,10 @@ import { __, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import type { Proposal } from '../api/assistant';
+import { ApiError } from '../api/client';
 import type { Catalog } from '../api/flows';
 import { FocusableButton } from '../components/FocusableButton';
-import { JsonObject, parseJson } from '../json/strict';
+import { JsonObject, parseJson, stringifyJson } from '../json/strict';
 import type { JsonValue } from '../json/strict';
 import { codeMessage } from '../messages';
 import { nodeType, transformer, typeLabel } from '../editor/scope';
@@ -55,6 +56,26 @@ export function withSteps( node: JsonObject, steps: JsonValue[] ): JsonObject {
 		: node.with( 'transforms', steps );
 }
 
+/**
+ * A step's settings as name and exact JSON value, for the review: every option is shown, so a
+ * setting the sample does not reveal can still be checked.
+ *
+ * @param step Step.
+ */
+export function stepSettings( step: JsonValue ): [ string, string ][] {
+	const options = step instanceof JsonObject ? step.get( 'options' ) : null;
+	if ( ! ( options instanceof JsonObject ) ) {
+		return options === null || options === undefined
+			? []
+			: [ [ 'options', stringifyJson( options ) ] ];
+	}
+
+	return options.entries.map( ( [ key, value ] ) => [
+		key,
+		stringifyJson( value ),
+	] );
+}
+
 interface Props {
 	/** Index of the payload entry. */
 	index: number;
@@ -62,17 +83,9 @@ interface Props {
 	node: JsonObject;
 	catalog: Catalog;
 	scope: Scope;
-	onApply: ( node: JsonObject ) => void;
 }
 
-export function AskAiField( {
-	index,
-	name,
-	node,
-	catalog,
-	scope,
-	onApply,
-}: Props ) {
+export function AskAiField( { index, name, node, catalog, scope }: Props ) {
 	const assistant = useFieldAssistant();
 	const run = useSamplePreview();
 	const [ open, setOpen ] = useState( false );
@@ -153,6 +166,7 @@ export function AskAiField( {
 								typeof id === 'string'
 									? transformer( catalog, id )
 									: null;
+							const settings = stepSettings( step );
 							return (
 								<li key={ at }>
 									{ info?.label ??
@@ -162,6 +176,19 @@ export function AskAiField( {
 													'Unknown step',
 													'webhook-craft'
 												) ) }
+									{ settings.length > 0 && (
+										<ul className="webhook-craft-assistant-settings">
+											{ settings.map(
+												( [ key, value ] ) => (
+													<li key={ key }>
+														<code>{ key }</code>
+														{ ': ' }
+														<code>{ value }</code>
+													</li>
+												)
+											) }
+										</ul>
+									) }
 								</li>
 							);
 						} ) }
@@ -179,17 +206,19 @@ export function AskAiField( {
 		);
 	};
 
-	const apply = ( proposal: Proposal ) => {
+	const apply = async ( proposal: Proposal ) => {
+		const changed = new AssistantRefusal(
+			__(
+				'The draft changed since this proposal. Close this, reload the flow and ask again.',
+				'webhook-craft'
+			)
+		);
 		if (
 			assistant.unsaved ||
+			proposal.baseLockVersion === null ||
 			proposal.baseLockVersion !== assistant.lockVersion
 		) {
-			throw new AssistantRefusal(
-				__(
-					'The draft changed since this proposal. Close this and ask again.',
-					'webhook-craft'
-				)
-			);
+			throw changed;
 		}
 		const steps = proposedSteps( proposal );
 		if ( steps === null ) {
@@ -200,7 +229,22 @@ export function AskAiField( {
 				)
 			);
 		}
-		onApply( withSteps( node, steps ) );
+		try {
+			// Saved at once, at the lock version the proposal was made from (D102).
+			await assistant.applyField(
+				index,
+				withSteps( node, steps ),
+				proposal.baseLockVersion
+			);
+		} catch ( failure ) {
+			if (
+				failure instanceof ApiError &&
+				failure.code === 'webhook_craft_flow_conflict'
+			) {
+				throw changed;
+			}
+			throw failure;
+		}
 		setOpen( false );
 	};
 
@@ -255,7 +299,10 @@ export function AskAiField( {
 					} }
 					preview={ preview }
 					details={ details }
-					applyLabel={ __( 'Use these steps', 'webhook-craft' ) }
+					applyLabel={ __(
+						'Use these steps and save the draft',
+						'webhook-craft'
+					) }
 					onApply={ apply }
 					onClose={ () => setOpen( false ) }
 				/>

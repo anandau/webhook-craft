@@ -145,6 +145,10 @@ export function FlowEditor( {
 	// The conditions set aside while "every event" is chosen, for the flow as loaded; cleared
 	// whenever the flow is read again.
 	const keptConditions = useRef< JsonValue >( null );
+	// The latest summary updater, for callbacks made before it is defined.
+	const applySummaryRef = useRef<
+		( summary: FlowSummary, issues?: ErrorDetail[], saved?: string ) => void
+	>( () => undefined );
 	// The tab shown first when the tabs are drawn again, such as the one holding the first
 	// problem after publishing was refused.
 	const [ openTab, setOpenTab ] = useState< TabName >( 'trigger' );
@@ -236,6 +240,48 @@ export function FlowEditor( {
 	const unsaved = dirty || blocked;
 	const guard = useLeaveGuard( unsaved );
 	const lockVersion = state?.flow.lockVersion ?? null;
+	// Applying AI formatting saves the draft at once, at the proposal's lock version (D102).
+	// Ask AI is only offered without unsaved changes, so the saved draft is what is on screen.
+	const savedRoot = state?.root ?? null;
+	const applyField = useCallback(
+		async ( index: number, value: JsonObject, lock: number ) => {
+			const payload =
+				savedRoot === null ? undefined : savedRoot.get( 'payload' );
+			const entries =
+				payload instanceof JsonObject ? payload.get( 'entries' ) : null;
+			const entry = Array.isArray( entries ) ? entries[ index ] : null;
+			if (
+				savedRoot === null ||
+				! ( payload instanceof JsonObject ) ||
+				! Array.isArray( entries ) ||
+				! ( entry instanceof JsonObject )
+			) {
+				throw new ApiError( 'webhook_craft_ai_target_invalid', 400 );
+			}
+			const next = savedRoot.with(
+				'payload',
+				payload.with(
+					'entries',
+					entries.map( ( other, at ) =>
+						at === index ? entry.with( 'value', value ) : other
+					)
+				)
+			);
+			const definition = stringifyJson( next );
+			const result = await saveFlow( client, id, lock, { definition } );
+			setState( ( previous ) =>
+				previous === null ? previous : { ...previous, root: next }
+			);
+			applySummaryRef.current( result, result.issues, definition );
+			setNotice(
+				__(
+					'Draft saved with the formatting from the AI assistant.',
+					'webhook-craft'
+				)
+			);
+		},
+		[ client, id, savedRoot ]
+	);
 	const fieldAssistant = useMemo< FieldAssistant | null >(
 		() =>
 			assistant === null || lockVersion === null || stale
@@ -246,8 +292,9 @@ export function FlowEditor( {
 						lockVersion,
 						unsaved,
 						providers: assistant.providers,
+						applyField,
 					},
-		[ assistant, client, id, lockVersion, stale, unsaved ]
+		[ assistant, applyField, client, id, lockVersion, stale, unsaved ]
 	);
 
 	useEffect( () => {
@@ -328,6 +375,7 @@ export function FlowEditor( {
 					}
 		);
 	};
+	applySummaryRef.current = applySummary;
 
 	const run = async ( label: string, action: () => Promise< void > ) => {
 		setBusy( label );

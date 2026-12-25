@@ -196,7 +196,7 @@ test.describe( 'AI assistant', () => {
 		expect( await deliveryCount( requestUtils ) ).toBe( deliveries );
 	} );
 
-	test( 'formats a field with AI, and refuses to work on a draft that changed', async ( {
+	test( 'formats a field with AI and saves the draft, refusing a draft that changed', async ( {
 		page,
 		requestUtils,
 	} ) => {
@@ -225,16 +225,19 @@ test.describe( 'AI assistant', () => {
 		await expect( dialog ).toContainText( 'Trim whitespace' );
 		await expect( dialog ).toContainText( 'Uppercase' );
 		await expectAccessible( page );
-		await dialog.getByRole( 'button', { name: 'Use these steps' } ).click();
+		await dialog
+			.getByRole( 'button', {
+				name: 'Use these steps and save the draft',
+			} )
+			.click();
 		await expect( dialog ).toBeHidden();
-		await page.getByRole( 'button', { name: 'Done' } ).click();
+		await expect(
+			app( page ).getByText(
+				'Draft saved with the formatting from the AI assistant.'
+			)
+		).toBeVisible();
 
-		// Applying changed the working copy only; it is saved like any other edit.
-		expect(
-			( await flow( requestUtils, draft.id ) ).definition
-		).not.toContain( 'text.upper' );
-		await page.getByRole( 'button', { name: 'Save draft' } ).click();
-		await expect( app( page ).getByText( 'Draft saved.' ) ).toBeVisible();
+		// Applying saves the draft at once (D102); nothing is published or switched on.
 		const saved = await flow( requestUtils, draft.id );
 		const title = JSON.parse( saved.definition ?? '{}' ).payload
 			.entries[ 2 ];
@@ -242,8 +245,19 @@ test.describe( 'AI assistant', () => {
 			title.value.transforms.map( ( step: { id: string } ) => step.id )
 		).toEqual( [ 'text.trim', 'text.upper' ] );
 		expect( saved.enabled ).toBe( false );
+		expect( saved.active_revision ).toBeNull();
+		// Nothing is left unsaved: Ask AI, offered only on a saved draft, stays available.
+		await expect(
+			page.getByRole( 'button', { name: 'Ask AI to format this field' } )
+		).toBeEnabled();
 
-		// Someone else changes the flow: the proposal is refused before the provider is asked.
+		// Someone else saves after the proposal arrives: Apply is refused and their change kept.
+		await page
+			.getByRole( 'button', { name: 'Ask AI to format this field' } )
+			.click();
+		await dialog.getByLabel( 'What do you want?' ).fill( 'Capitals' );
+		await dialog.getByRole( 'button', { name: 'Propose' } ).click();
+		await expect( dialog ).toContainText( 'Uppercase' );
 		await requestUtils.rest( {
 			method: 'PATCH',
 			path: `/webhook-craft/v1/flows/${ draft.id }`,
@@ -252,7 +266,20 @@ test.describe( 'AI assistant', () => {
 				name: 'Renamed elsewhere',
 			},
 		} );
-		await page.getByRole( 'button', { name: 'Edit title' } ).click();
+		await dialog
+			.getByRole( 'button', {
+				name: 'Use these steps and save the draft',
+			} )
+			.click();
+		await expect( dialog ).toContainText(
+			'The draft changed since this proposal. Close this, reload the flow and ask again.'
+		);
+		const kept = await flow( requestUtils, draft.id );
+		expect( kept.name ).toBe( 'Renamed elsewhere' );
+		expect( kept.lock_version ).toBe( saved.lock_version + 1 );
+		await dialog.getByRole( 'button', { name: 'Close' } ).click();
+
+		// Asking again on the old version is refused before the provider is asked.
 		await page
 			.getByRole( 'button', { name: 'Ask AI to format this field' } )
 			.click();

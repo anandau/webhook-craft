@@ -85,21 +85,49 @@ const sampled = parsePreview( {
 	errors: [],
 } );
 
+type SaveField = FieldAssistant[ 'applyField' ];
+
+/**
+ * The payload builder with the assistant, as the editor provides it: applying saves through
+ * `save` and, once saved, shows the field's new value.
+ *
+ * @param props           Props.
+ * @param props.assistant The assistant, without its save.
+ * @param props.run       Sample preview.
+ * @param props.save      The save.
+ */
 function Harness( {
 	assistant,
 	run,
+	save = () => Promise.resolve(),
 }: {
-	assistant: FieldAssistant;
+	assistant: Omit< FieldAssistant, 'applyField' >;
 	run: SamplePreview;
+	save?: SaveField;
 } ) {
 	const [ value, setValue ] = useState< JsonValue >( () =>
 		parseJson(
 			'{"kind":"object","entries":[{"key":"title","value":{"kind":"field","ref":"post.title"}}]}'
 		)
 	);
+	const applyField: SaveField = async ( index, node, lock ) => {
+		await save( index, node, lock );
+		setValue( ( previous ) => {
+			const root = previous as JsonObject;
+			const entries = root.get( 'entries' ) as JsonValue[];
+			return root.with(
+				'entries',
+				entries.map( ( entry, at ) =>
+					at === index
+						? ( entry as JsonObject ).with( 'value', node )
+						: entry
+				)
+			);
+		} );
+	};
 
 	return (
-		<FieldAssistantContext.Provider value={ assistant }>
+		<FieldAssistantContext.Provider value={ { ...assistant, applyField } }>
 			<SamplePreviewContext.Provider value={ run }>
 				<PayloadBuilder
 					value={ value }
@@ -112,6 +140,10 @@ function Harness( {
 		</FieldAssistantContext.Provider>
 	);
 }
+
+const UNCHANGED =
+	'{"kind":"object","entries":[{"key":"title","value":{"kind":"field","ref":"post.title"}}]}';
+const APPLY = 'Use these steps and save the draft';
 
 /** Lets delayed previews run and settle. */
 async function settle(): Promise< void > {
@@ -175,7 +207,7 @@ describe( 'AI assistant', () => {
 		);
 	} );
 
-	it( 'proposes formatting for a field, previews it on sample data and applies it to the working copy', async () => {
+	it( 'proposes formatting for a field, previews it on sample data and saves it at the proposal’s lock version', async () => {
 		const client = fakeClient( {
 			'POST ai/proposals': chainProposal(
 				4,
@@ -187,6 +219,7 @@ describe( 'AI assistant', () => {
 			payloads.push( stringifyJson( payload ) );
 			return Promise.resolve( sampled );
 		};
+		const saves: [ number, string, number ][] = [];
 		const { container, unmount } = await render(
 			<Harness
 				assistant={ {
@@ -197,6 +230,10 @@ describe( 'AI assistant', () => {
 					providers: [ PROVIDER ],
 				} }
 				run={ run }
+				save={ ( index, node, lock ) => {
+					saves.push( [ index, stringifyJson( node ), lock ] );
+					return Promise.resolve();
+				} }
 			/>
 		);
 		await click( button( container, 'Edit title' ) );
@@ -234,7 +271,15 @@ describe( 'AI assistant', () => {
 			client.sent.filter( ( entry ) => entry.path !== 'ai/proposals' )
 		).toEqual( [] );
 
-		await click( button( panel(), 'Use these steps' ) );
+		await click( button( panel(), APPLY ) );
+		// Saved at once, at the lock version the proposal was made from (D102).
+		expect( saves ).toEqual( [
+			[
+				0,
+				'{"kind":"field","ref":"post.title","transforms":[{"id":"text.upper","options":{}}]}',
+				4,
+			],
+		] );
 		expect(
 			document.body.querySelector( '.webhook-craft-assistant' )
 		).toBe( null );
@@ -244,11 +289,64 @@ describe( 'AI assistant', () => {
 		unmount();
 	} );
 
-	it( 'refuses a proposal made from another version of the draft', async () => {
+	it( 'refuses a proposal made from another version of the draft, before or at saving', async () => {
+		const refused = async ( lock: number, save: SaveField ) => {
+			const client = fakeClient( {
+				'POST ai/proposals': chainProposal(
+					lock,
+					'[{"id":"text.upper","options":{}}]'
+				),
+			} );
+			const { container, unmount } = await render(
+				<Harness
+					assistant={ {
+						client,
+						flowId: 7,
+						lockVersion: 4,
+						unsaved: false,
+						providers: [ PROVIDER ],
+					} }
+					run={ () => Promise.resolve( sampled ) }
+					save={ save }
+				/>
+			);
+			await click( button( container, 'Edit title' ) );
+			await click(
+				button( document.body, 'Ask AI to format this field' )
+			);
+			await ask( 'Capitals' );
+			await settle();
+			await click( button( panel(), APPLY ) );
+
+			expect( panel().textContent ).toContain(
+				'The draft changed since this proposal. Close this, reload the flow and ask again.'
+			);
+			expect( document.body.querySelector( 'output' )?.textContent ).toBe(
+				UNCHANGED
+			);
+			unmount();
+			document.body.innerHTML = '';
+		};
+
+		// Made from an older version than the editor's: refused without saving.
+		const saves: number[] = [];
+		await refused( 3, ( _index, _node, lock ) => {
+			saves.push( lock );
+			return Promise.resolve();
+		} );
+		expect( saves ).toEqual( [] );
+
+		// Someone saved after the proposal: the save route refuses it.
+		await refused( 4, () =>
+			Promise.reject( new ApiError( 'webhook_craft_flow_conflict', 409 ) )
+		);
+	} );
+
+	it( 'shows every setting of the proposed steps, even one the sample does not reveal', async () => {
 		const client = fakeClient( {
 			'POST ai/proposals': chainProposal(
-				3,
-				'[{"id":"text.upper","options":{}}]'
+				4,
+				'[{"id":"text.replace","options":{"search":"Draft:","replace":""}},{"id":"text.truncate","options":{"length":40}}]'
 			),
 		} );
 		const { container, unmount } = await render(
@@ -265,16 +363,17 @@ describe( 'AI assistant', () => {
 		);
 		await click( button( container, 'Edit title' ) );
 		await click( button( document.body, 'Ask AI to format this field' ) );
-		await ask( 'Capitals' );
+		await ask( 'Drop the Draft: prefix and keep it short' );
 		await settle();
-		await click( button( panel(), 'Use these steps' ) );
 
-		expect( panel().textContent ).toContain(
-			'The draft changed since this proposal. Close this and ask again.'
-		);
-		expect( document.body.querySelector( 'output' )?.textContent ).toBe(
-			'{"kind":"object","entries":[{"key":"title","value":{"kind":"field","ref":"post.title"}}]}'
-		);
+		const steps = Array.from(
+			panel().querySelectorAll(
+				'.webhook-craft-assistant-section ol > li'
+			)
+		).map( ( step ) => step.textContent );
+		expect( steps[ 0 ] ).toContain( 'search: "Draft:"' );
+		expect( steps[ 0 ] ).toContain( 'replace: ""' );
+		expect( steps[ 1 ] ).toContain( 'length: 40' );
 		unmount();
 	} );
 

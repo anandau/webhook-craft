@@ -38,7 +38,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [x] Admin UX redesign (issue #48; D98–D100; PRs #49–#53, `6622511`)
 - [ ] Phase 7: AI-assisted launch (plan: `docs/PHASE_7_PLAN.md`; D93–D97)
   - [x] 7A Proposal service: AI Client adapter, availability, settings switch, request log and hourly limit, `POST /ai/proposals` (ADR-0032 accepted, D101: A; PR #54, `fd275c8`)
-  - [ ] 7B Admin assistant: Create with AI, Ask AI on a field, review and Apply to draft (in review)
+  - [ ] 7B Admin assistant: Create with AI, Ask AI on a field, review and Apply to draft (D102: A; PR #55, in review)
   - [ ] 7C Hardening, privacy and readme disclosure, the real-provider try (D97) and the launch candidate review
 - [ ] Phase 8: Expansion (separately approved)
 
@@ -46,7 +46,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 
 - **Where it appears:** *Create with AI* beside Add flow on the Flows list, and *Describe it to the AI assistant* on the empty Flows screen; *Ask AI to format this field* in a payload field's drawer. They appear only for users who can manage flows and settings, while the assistant is `ready`. The page's boot data carries the assistant's state (read without contacting a provider), and saving the switch on the Status screen updates it without a reload.
 - **Panel:** the request (up to 2,000 characters) with the disclosure naming the providers; then the review: provider and model, still-to-do items (the destination reminder first), assumptions, what was removed, validation problems, changes against the draft, and a preview on made-up sample data (never sends). Ask again keeps nothing; failures show in the panel and never block manual editing.
-- **Apply:** *Create draft flow* creates a disabled, unpublished flow from the proposal with an empty destination, and opens it in the editor. *Use these steps* puts the proposed steps in the field in the editor's working copy, to be saved as a draft like any edit. Ask AI needs a saved draft: with unsaved changes it explains why it is unavailable, and a proposal made from another lock version is refused. Publishing, switching on, test sends, destinations and credentials stay manual.
+- **Apply:** *Create draft flow* creates a disabled, unpublished flow from the proposal with an empty destination, and opens it in the editor. *Use these steps and save the draft* saves the draft at once with the proposed steps in that field, at the lock version the proposal was made from (D102); a draft changed since, before or at saving, is refused and nothing is overwritten. Ask AI needs a saved draft: with unsaved changes it explains why it is unavailable. The review lists each proposed step with all its settings, so a setting the sample does not reveal can still be checked. Publishing, switching on, test sends, destinations and credentials stay manual.
 - **Tests:** component tests for parsing, the panel, apply, a stale lock, unsaved changes and failures; browser tests with an in-memory provider on the browser-test site (`tests/E2E/ai-provider.php`, a must-use plugin mapped only there) for the unavailable state, create, field formatting, a changed draft and a failed answer, with accessibility checks. They skip before WordPress 7.0.
 - No schema, route or dependency change.
 
