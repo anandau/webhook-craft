@@ -1,3 +1,4 @@
+import { ApiError } from '../src/api/client';
 import { getCatalog } from '../src/api/flows';
 import type { Catalog } from '../src/api/flows';
 import {
@@ -240,6 +241,77 @@ describe( 'editor versions', () => {
 			button( container, 'Status: Live, up to date' )?.textContent
 		).toBe( 'Live' );
 		expect( container.textContent ).toContain( 'Up to 3 attempts' );
+		unmount();
+	} );
+
+	it( 'keeps a discard that succeeded when reading the live version fails, and only reads again', async () => {
+		const live = {
+			...flowSummary( {
+				active_revision: revision,
+				enabled: true,
+				has_draft: false,
+				lock_version: 4,
+			} ),
+			definition: LIVE,
+			definition_source: 'active',
+			issues: [],
+		};
+		let reads = 0;
+		const client = fakeClient( {
+			'GET flows/7': () => {
+				reads += 1;
+				if ( reads === 1 ) {
+					return edited;
+				}
+				return reads === 2
+					? new ApiError( 'temporary_read_failure', 503 )
+					: live;
+			},
+			'POST flows/7/discard': flowSummary( {
+				active_revision: revision,
+				enabled: true,
+				has_draft: false,
+				lock_version: 4,
+			} ),
+		} );
+		const { container, unmount } = await render(
+			<FlowEditor
+				client={ client }
+				catalog={ await catalogFixture() }
+				capabilities={ capabilities }
+				id={ 7 }
+			/>
+		);
+		await flush();
+
+		await click( button( container, 'More actions' ) );
+		await click( button( document.body, 'Discard edits…' ) );
+		await click( button( document.body, 'Discard edits' ) );
+		await flush();
+
+		// The discard is kept; nothing can be saved or published from the stale screen.
+		expect( container.textContent ).toContain(
+			'The edits were discarded, but the live version could not be loaded.'
+		);
+		expect( button( container, 'Save draft' )?.disabled ).toBe( true );
+		expect( button( container, 'Publish changes' )?.disabled ).toBe( true );
+		expect( button( container, 'Sending' )?.disabled ).toBe( true );
+
+		await click( button( container, 'Reload' ) );
+		await flush();
+
+		expect(
+			client.sent.filter( ( each ) => each.path === 'flows/7/discard' )
+		).toHaveLength( 1 );
+		expect(
+			client.sent.filter( ( each ) => each.method !== 'GET' )
+		).toHaveLength( 1 );
+		expect( container.textContent ).not.toContain( 'could not be loaded' );
+		expect(
+			button( container, 'Status: Live, up to date' )?.textContent
+		).toBe( 'Live' );
+		expect( container.textContent ).toContain( 'Up to 3 attempts' );
+		expect( button( container, 'Sending' )?.disabled ).toBe( false );
 		unmount();
 	} );
 

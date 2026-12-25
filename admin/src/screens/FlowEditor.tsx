@@ -123,6 +123,9 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 	// problem after publishing was refused.
 	const [ openTab, setOpenTab ] = useState< TabName >( 'trigger' );
 	const [ dialog, setDialog ] = useState< Dialog | null >( null );
+	// The draft was discarded on the server but the live version is not shown yet: the screen
+	// holds edits that no longer exist, so nothing can be saved or published until it is read.
+	const [ stale, setStale ] = useState( false );
 
 	useEffect( () => {
 		let current = true;
@@ -385,22 +388,37 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 			);
 		} );
 
+	/**
+	 * Reads the flow again and shows it as saved; edits on screen are dropped.
+	 */
+	const reloadFlow = async () => {
+		const fresh = await getFlow( client, flow.id );
+		setState( load( fresh, catalog ) );
+		setDrafts( new Map() );
+		setMarks( null );
+		setGeneration( ( value ) => value + 1 );
+		setStale( false );
+	};
+
+	const reload = () => run( 'reload', reloadFlow );
+
 	const discard = () =>
 		run( 'discard', async () => {
-			if ( flow.hasDraft ) {
-				await flowAction(
-					client,
-					flow.id,
-					flow.lockVersion,
-					'discard'
-				);
-			}
-			const fresh = await getFlow( client, flow.id );
-			setState( load( fresh, catalog ) );
-			setDrafts( new Map() );
-			setMarks( null );
-			setGeneration( ( value ) => value + 1 );
 			setDialog( null );
+			if ( flow.hasDraft ) {
+				// The discard is done once this answers: keep its lock version and state even if
+				// reading the live version fails, and only read again until that works.
+				applySummary(
+					await flowAction(
+						client,
+						flow.id,
+						flow.lockVersion,
+						'discard'
+					)
+				);
+				setStale( true );
+			}
+			await reloadFlow();
 			setNotice(
 				__(
 					'Edits discarded. The draft is the live version again.',
@@ -411,6 +429,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 
 	const published = flow.activeRevision !== null;
 	const canPublish =
+		! stale &&
 		flow.hasDraft &&
 		! flow.draftPublished &&
 		! unsaved &&
@@ -617,7 +636,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 							className="webhook-craft-switch"
 							aria-checked={ flow.enabled }
 							aria-label={ __( 'Sending', 'webhook-craft' ) }
-							disabled={ busy !== null || ! published }
+							disabled={ busy !== null || stale || ! published }
 							onClick={ toggle }
 						/>
 						<span aria-hidden="true">
@@ -638,6 +657,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 						isBusy={ busy === 'save' }
 						disabled={
 							busy !== null ||
+							stale ||
 							root === null ||
 							blocked ||
 							( ! dirty && flow.hasDraft )
@@ -654,7 +674,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 									: publish
 							}
 							isBusy={ busy === 'publish' }
-							disabled={ busy !== null || ! canPublish }
+							disabled={ busy !== null || stale || ! canPublish }
 						>
 							{ published
 								? __( 'Publish changes', 'webhook-craft' )
@@ -666,7 +686,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 								label={ __( 'More actions', 'webhook-craft' ) }
 								toggleProps={ {
 									variant: 'primary',
-									disabled: busy !== null,
+									disabled: busy !== null || stale,
 								} }
 								controls={ menu }
 							/>
@@ -685,6 +705,24 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 			{ error !== null && (
 				<Notice status="error" onRemove={ () => setError( null ) }>
 					{ error }
+				</Notice>
+			) }
+			{ stale && (
+				<Notice status="warning" isDismissible={ false }>
+					<p>
+						{ __(
+							'The edits were discarded, but the live version could not be loaded. Reload it before making changes.',
+							'webhook-craft'
+						) }
+					</p>
+					<Button
+						variant="secondary"
+						onClick={ reload }
+						isBusy={ busy === 'reload' }
+						disabled={ busy !== null }
+					>
+						{ __( 'Reload', 'webhook-craft' ) }
+					</Button>
 				</Notice>
 			) }
 			{ notice !== null && (
