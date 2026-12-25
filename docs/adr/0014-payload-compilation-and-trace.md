@@ -95,7 +95,7 @@ How a node's final value is described (`Engine\Evaluation\TraceValue`):
 
 The trace is bounded by `FlowSchema::MAX_TRACE_ENTRIES` and is deterministic for the same definition, event data and context.
 
-#### Amendment: step values for made-up sample data (product owner, 2026-12-25)
+#### Amendment: step values for made-up sample data (product owner, 2026-12-25; decision D100)
 
 The payload field drawer (issue #48, part 4) shows the value after each formatting step. The product owner chose "values with sample data only": a trace may show values only when the preview runs on a **synthetic sample**, which holds no real customer data.
 

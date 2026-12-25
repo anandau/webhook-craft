@@ -1,11 +1,11 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-25 by Claude (admin UX redesign part 4, round 0)_
+_Last updated: 2026-12-25 by Claude (admin UX redesign part 4, round 1)_
 
 ## Now
 - **Milestone:** Core beta (Phases 0–6) complete: 6C merged 2026-12-24 (PR #47, `445eed4`); issue #7 closed. Phase 7 (issue #8) is paused: its plan draft is parked on the local branch `docs/8-phase-7-plan` (not pushed); D93–D97 not yet asked.
-- **Active task:** Admin UX redesign (issue #48). Part 1 (flows list) merged as PR #49 (`82155d0`). Part 2a (editor shell) merged as PR #50 (`b57a9a3`). Part 2b (section contents) merged as PR #51 (`b2d8e8a`). Part 3 (add-flow wizard) merged as PR #52 (`68a11e9`). Part 4 (formatting drawer): branch `feat/48-ux-format-drawer`, draft PR #53 (round 0), the last part.
-- **Product-owner decision (2026-12-25):** the formatting drawer shows each step's value for synthetic samples only; with a real record, only the type. Recorded in PR #53 as the ADR-0014 §5 amendment and decision log row D18.
+- **Active task:** Admin UX redesign (issue #48). Part 1 (flows list) merged as PR #49 (`82155d0`). Part 2a (editor shell) merged as PR #50 (`b57a9a3`). Part 2b (section contents) merged as PR #51 (`b2d8e8a`). Part 3 (add-flow wizard) merged as PR #52 (`68a11e9`). Part 4 (formatting drawer): branch `feat/48-ux-format-drawer`, draft PR #53 (round 1), the last part.
+- **Product-owner decision (2026-12-25):** the formatting drawer shows each step's value for synthetic samples only; with a real record, only the type. Recorded in PR #53 as decision D100 (A): the ADR-0014 §5 amendment and decision log row D18.
 - **CI:** GitHub Actions on the exact head is required.
 - **Follow-ups:** The admin menu still uses the `dashicons-randomize` icon (`src/Admin/AdminPage.php`); WordPress 7.2 deprecates Dashicons, to be replaced once the 7.2 menu-icon guidance is confirmed. Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`.
 
@@ -16,6 +16,7 @@ _Last updated: 2026-12-25 by Claude (admin UX redesign part 4, round 0)_
 - None.
 
 ## Recently done
+- 2026-12-25 PR #53 round 1: D100: A recorded; the drawer shows only results of the current preview (F1) and keeps the results of steps before a mismatch (F2).
 - 2026-12-25 Redesign part 4 handed over (round 0, PR #53): payload field drawer, per-step sample values (synthetic only), grouped step picker, mismatch fix.
 - 2026-12-25 Redesign part 3 merged (PR #52, `68a11e9`) after the round-1 Codex review approved `57dd3ea`; CI 28/28.
 - 2026-12-25 PR #52 round 1: a field ticked or unticked while the sample check runs keeps that choice (F1); after a failed publish or enable, the done screen shows the state read back, or says it is unknown (F2).
