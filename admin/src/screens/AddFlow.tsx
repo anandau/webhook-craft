@@ -28,7 +28,7 @@ import { __, _n, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import type { Client, ErrorDetail } from '../api/client';
-import { createFlow, flowAction, preview } from '../api/flows';
+import { createFlow, flowAction, getFlow, preview } from '../api/flows';
 import type { Catalog, FlowSummary, PreviewResult } from '../api/flows';
 import type { Capabilities } from '../boot';
 import { IssueList } from '../components/IssueList';
@@ -73,11 +73,18 @@ interface Props {
 	trigger?: string | undefined;
 }
 
+/**
+ * What creating ended with. After a failed publish or enable, the state is the one read back
+ * from the server, or unknown when it could not be read: a write whose answer was lost may
+ * still have been applied.
+ */
 type Outcome =
 	| { kind: 'draft' }
 	| { kind: 'on' }
 	| { kind: 'issues'; issues: ErrorDetail[] }
-	| { kind: 'failed'; message: string };
+	| { kind: 'unpublished'; message: string }
+	| { kind: 'published'; message: string }
+	| { kind: 'unknown'; message: string };
 
 interface Done {
 	flow: FlowSummary;
@@ -137,6 +144,9 @@ export function AddFlow( { client, catalog, capabilities, trigger }: Props ) {
 		new Map()
 	);
 	const kept = useRef< JsonValue >( null );
+	// Fields the administrator ticked or unticked for the current trigger: the sample check
+	// leaves their choice alone.
+	const edited = useRef< Set< string > >( new Set() );
 	const [ busy, setBusy ] = useState< 'create' | 'exit' | null >( null );
 	const [ error, setError ] = useState< string | null >( null );
 	const [ done, setDone ] = useState< Done | null >( null );
@@ -221,7 +231,10 @@ export function AddFlow( { client, catalog, capabilities, trigger }: Props ) {
 				const refs = missingFields( offered, result.payloadJson );
 				setMissing( { trigger: triggerId, refs } );
 				setSelected( ( previous ) =>
-					previous.filter( ( ref ) => ! refs.includes( ref ) )
+					previous.filter(
+						( ref ) =>
+							! refs.includes( ref ) || edited.current.has( ref )
+					)
 				);
 			},
 			() => undefined
@@ -265,6 +278,7 @@ export function AddFlow( { client, catalog, capabilities, trigger }: Props ) {
 			const offered = offeredFields( catalog, nextTrigger );
 			const chosen = defaultSelection( offered );
 			kept.current = null;
+			edited.current = new Set();
 			setTouched( true );
 			setMissing( null );
 			setDrafts( ( previous ) =>
@@ -283,6 +297,7 @@ export function AddFlow( { client, catalog, capabilities, trigger }: Props ) {
 		const next = on
 			? [ ...selected, ref ]
 			: selected.filter( ( entry ) => entry !== ref );
+		edited.current.add( ref );
 		setTouched( true );
 		setSelected( next );
 	};
@@ -363,10 +378,11 @@ export function AddFlow( { client, catalog, capabilities, trigger }: Props ) {
 				);
 				outcome = { kind: 'on' };
 			} catch ( failure ) {
-				outcome = {
-					kind: 'failed',
-					message: failureMessage( failure ),
-				};
+				outcome = await confirmedOutcome(
+					client,
+					created.id,
+					failureMessage( failure )
+				);
 			}
 		}
 		setBusy( null );
@@ -616,6 +632,32 @@ export function AddFlow( { client, catalog, capabilities, trigger }: Props ) {
 			) }
 		</div>
 	);
+}
+
+/**
+ * The flow's state after publishing or enabling failed, read back from the server, since a
+ * write whose answer was lost may have been applied.
+ *
+ * @param client  Client.
+ * @param id      Flow.
+ * @param message What failed, in words.
+ */
+async function confirmedOutcome(
+	client: Client,
+	id: number,
+	message: string
+): Promise< Outcome > {
+	try {
+		const flow = await getFlow( client, id );
+		if ( flow.enabled ) {
+			return { kind: 'on' };
+		}
+		return flow.activeRevision === null
+			? { kind: 'unpublished', message }
+			: { kind: 'published', message };
+	} catch {
+		return { kind: 'unknown', message };
+	}
 }
 
 function stepHeading( step: WizardStep ): string {
@@ -924,7 +966,7 @@ function Review( {
 								'webhook-craft'
 							)
 						: __(
-								'The flow is created as a draft. Nothing is sent until you publish it and turn sending on, for example after a test.',
+								'The flow is created as a draft. Nothing is sent until you publish it and turn sending on; you can publish first and send a test before turning sending on.',
 								'webhook-craft'
 							)
 				}
@@ -954,6 +996,9 @@ function FlowCreated( {
 	heading: { current: HTMLHeadingElement | null };
 } ) {
 	const { flow, outcome } = done;
+	// A test sends the published revision.
+	const testable =
+		canTest && ( outcome.kind === 'on' || outcome.kind === 'published' );
 	let message: string;
 	switch ( outcome.kind ) {
 		case 'on':
@@ -974,11 +1019,31 @@ function FlowCreated( {
 				outcome.issues.length
 			);
 			break;
-		case 'failed':
+		case 'unpublished':
+			message = sprintf(
+				/* translators: %s: why publishing failed. */
+				__(
+					'It is saved as a draft, but publishing it failed: %s',
+					'webhook-craft'
+				),
+				outcome.message
+			);
+			break;
+		case 'published':
 			message = sprintf(
 				/* translators: %s: why turning sending on failed. */
 				__(
-					'It is saved as a draft, but turning sending on failed: %s',
+					'It is published, but turning sending on failed: %s Turn it on in the editor when ready.',
+					'webhook-craft'
+				),
+				outcome.message
+			);
+			break;
+		case 'unknown':
+			message = sprintf(
+				/* translators: %s: what failed. */
+				__(
+					'Publishing it and turning sending on did not finish: %s Whether it is published and sending could not be checked; open it in the editor to see.',
 					'webhook-craft'
 				),
 				outcome.message
@@ -1005,7 +1070,7 @@ function FlowCreated( {
 				<IssueList issues={ outcome.issues } />
 			) }
 			<div className="webhook-craft-wizard-done-actions">
-				{ canTest && outcome.kind !== 'issues' && (
+				{ testable && (
 					<Button
 						variant="primary"
 						onClick={ () =>
@@ -1020,11 +1085,7 @@ function FlowCreated( {
 					</Button>
 				) }
 				<Button
-					variant={
-						canTest && outcome.kind !== 'issues'
-							? 'secondary'
-							: 'primary'
-					}
+					variant={ testable ? 'secondary' : 'primary' }
 					onClick={ () => navigate( { view: 'flow', id: flow.id } ) }
 				>
 					{ __( 'Open in the editor', 'webhook-craft' ) }
@@ -1036,7 +1097,7 @@ function FlowCreated( {
 					{ __( 'Back to all flows', 'webhook-craft' ) }
 				</Button>
 			</div>
-			{ canTest && outcome.kind !== 'issues' && (
+			{ testable && (
 				<p className="webhook-craft-muted">
 					{ __(
 						'A test sends one request with sample data to your destination and shows the response. Real events send only when sending is on.',

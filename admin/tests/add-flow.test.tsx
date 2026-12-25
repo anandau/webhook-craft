@@ -9,6 +9,7 @@ import {
 	button,
 	catalog as rawCatalog,
 	click,
+	deferred,
 	fakeClient,
 	field,
 	flowSummary,
@@ -33,10 +34,26 @@ async function catalogFixture(): Promise< Catalog > {
 		fakeClient( {
 			'GET catalog': {
 				...rawCatalog,
-				triggers: rawCatalog.triggers.map( ( trigger ) => ( {
-					...trigger,
-					providers: [ 'event', 'post' ],
-				} ) ),
+				triggers: [
+					...rawCatalog.triggers.map( ( trigger ) => ( {
+						...trigger,
+						providers: [ 'event', 'post' ],
+					} ) ),
+					{
+						id: 'wp.post.updated',
+						label: 'Post updated',
+						description: '',
+						source: 'wp',
+						options_schema: { type: 'object', properties: {} },
+						providers: [ 'event', 'post' ],
+					},
+				],
+				samples: {
+					...rawCatalog.samples,
+					'wp.post.updated': {
+						'synthetic.post.basic': 'Sample post (synthetic)',
+					},
+				},
 				providers: [
 					{
 						id: 'event',
@@ -84,8 +101,8 @@ async function catalogFixture(): Promise< Catalog > {
 }
 
 /**
- * The preview answer: the payload of the definition sent, with the sample's values, where
- * the sample has no old status.
+ * The preview answer: the payload of the definition sent, with the sample's values. Only the
+ * Post updated sample has an old status.
  *
  * @param entry Request.
  */
@@ -100,6 +117,12 @@ function previewAnswer( entry: Sent ) {
 		'post.title': 'Hello',
 		'post.author_email': 'author@example.com',
 	};
+	if ( definition.get( 'trigger' )?.toString() !== undefined ) {
+		const trigger = definition.get( 'trigger' ) as JsonObject;
+		if ( trigger.get( 'id' ) === 'wp.post.updated' ) {
+			values[ 'event.old_status' ] = 'draft';
+		}
+	}
 	const out: Record< string, unknown > = {};
 	let missing = false;
 	for ( const item of payload.get( 'entries' ) as JsonObject[] ) {
@@ -130,6 +153,52 @@ function previewAnswer( entry: Sent ) {
 				]
 			: [],
 	};
+}
+
+const REVISION = {
+	id: 31,
+	revision_no: 1,
+	trigger_id: 'wp.post.published',
+	created_at: '2026-12-25T10:00:00Z',
+};
+
+/**
+ * The preview answer, held back for the sample checks (the previews whose missing fields are
+ * left out) until the test releases them, in the order they were asked.
+ *
+ * @param entry Request.
+ * @param held  Releases of the held checks.
+ */
+function holdChecks( entry: Sent, held: Array< () => void > ): unknown {
+	const answer = previewAnswer( entry );
+	if (
+		! String(
+			( entry.body as { definition: string } ).definition
+		).includes( '"on_missing":"omit"' )
+	) {
+		return answer;
+	}
+	const hold = deferred< unknown >();
+	held.push( () => hold.resolve( answer ) );
+	return hold.promise;
+}
+
+/**
+ * From the first step of a wizard opened with its trigger chosen to the review, with a
+ * destination.
+ *
+ * @param container Container.
+ */
+async function toReview( container: HTMLElement ): Promise< void > {
+	for ( let n = 0; n < 3; n++ ) {
+		await click( button( container, 'Next' ) );
+	}
+	await type(
+		field( container, 'Send to (HTTPS address)' ),
+		'https://hooks.example.com/in'
+	);
+	await click( button( container, 'Next' ) );
+	await click( button( container, 'Next' ) );
 }
 
 async function settle(): Promise< void > {
@@ -373,18 +442,94 @@ describe( 'add-flow wizard', () => {
 		unmount();
 	} );
 
-	it( 'says so when turning sending on fails, and keeps the flow', async () => {
+	it.each( [
+		{
+			case: 'publishing is refused',
+			publish: new ApiError( 'webhook_craft_definition_invalid', 422 ),
+			enable: null,
+			read: { enabled: false, active_revision: null },
+			says: 'It is saved as a draft, but publishing it failed:',
+			test: false,
+		},
+		{
+			case: 'turning sending on is refused after publishing',
+			publish: null,
+			enable: new ApiError( 'webhook_craft_master_key_missing', 409 ),
+			read: { enabled: false, active_revision: REVISION },
+			says: 'It is published, but turning sending on failed:',
+			test: true,
+		},
+		{
+			case: 'the answer to turning sending on is lost, though it was applied',
+			publish: null,
+			enable: new TypeError( 'Failed to fetch' ),
+			read: { enabled: true, active_revision: REVISION },
+			says: 'It is published and sending is on',
+			test: true,
+		},
+		{
+			case: 'the state cannot be read back',
+			publish: null,
+			enable: new TypeError( 'Failed to fetch' ),
+			read: null,
+			says: 'could not be checked; open it in the editor to see.',
+			test: false,
+		},
+	] )(
+		'reports the state read back when $case',
+		async ( { publish, enable, read, says, test } ) => {
+			const answers: Record< string, unknown > = {
+				'POST preview': previewAnswer,
+				'POST flows': {
+					...flowSummary( { id: 9, lock_version: 0 } ),
+					issues: [],
+				},
+				'POST flows/9/publish': () =>
+					publish === null
+						? flowSummary( { id: 9, lock_version: 1 } )
+						: Promise.reject( publish ),
+				'POST flows/9/enable': () => Promise.reject( enable ),
+			};
+			if ( read !== null ) {
+				answers[ 'GET flows/9' ] = {
+					...flowSummary( { id: 9, ...read } ),
+					definition: null,
+					definition_source: 'active',
+					issues: [],
+				};
+			}
+			const client = fakeClient(
+				answers as Parameters< typeof fakeClient >[ 0 ]
+			);
+			const catalog = await catalogFixture();
+			const { container, unmount } = await render(
+				<AddFlow
+					client={ client }
+					catalog={ catalog }
+					capabilities={ capabilities }
+					trigger="wp.post.published"
+				/>
+			);
+			await toReview( container );
+			await click( checkbox( 'Turn on sending now' ) );
+			await click( button( container, 'Create flow' ) );
+			await flush();
+
+			expect( container.textContent ).toContain( says );
+			expect( container.textContent ).not.toContain(
+				'It is saved as a draft. Nothing is sent'
+			);
+			expect( button( container, 'Send a test now' ) !== null ).toBe(
+				test
+			);
+			unmount();
+		}
+	);
+
+	it( 'keeps a field choice made while the sample check runs', async () => {
+		const held: Array< () => void > = [];
 		const client = fakeClient( {
-			'POST preview': previewAnswer,
-			'POST flows': {
-				...flowSummary( { id: 9, lock_version: 0 } ),
-				issues: [],
-			},
-			'POST flows/9/publish': flowSummary( { id: 9, lock_version: 1 } ),
-			'POST flows/9/enable': new ApiError(
-				'webhook_craft_master_key_missing',
-				409
-			),
+			'POST preview': ( entry: Sent ) => holdChecks( entry, held ),
 		} );
 		const catalog = await catalogFixture();
 		const { container, unmount } = await render(
@@ -395,22 +540,57 @@ describe( 'add-flow wizard', () => {
 				trigger="wp.post.published"
 			/>
 		);
-		await click( stepButton( 'Trigger' ) );
-		for ( let n = 0; n < 3; n++ ) {
-			await click( button( container, 'Next' ) );
-		}
-		await type(
-			field( container, 'Send to (HTTPS address)' ),
-			'https://hooks.example.com/in'
-		);
 		await click( button( container, 'Next' ) );
 		await click( button( container, 'Next' ) );
-		await click( checkbox( 'Turn on sending now' ) );
-		await click( button( container, 'Create flow' ) );
+		await settle();
+
+		// Before the check answers, every non-personal field is ticked; the administrator
+		// unticks and ticks Old status again.
+		expect( checkbox( 'Old status' ).checked ).toBe( true );
+		await click( checkbox( 'Old status' ) );
+		await click( checkbox( 'Old status' ) );
+		expect( held ).toHaveLength( 1 );
+		await act( async () => held[ 0 ]?.() );
 		await flush();
 
+		// The sample has no old status, but the choice made stands.
+		expect( checkbox( 'Old status' ).checked ).toBe( true );
 		expect( container.textContent ).toContain(
-			'It is saved as a draft, but turning sending on failed:'
+			'No value in the sample: this trigger may not set it.'
+		);
+		unmount();
+	} );
+
+	it( 'ignores the sample check of a trigger no longer chosen', async () => {
+		const held: Array< () => void > = [];
+		const client = fakeClient( {
+			'POST preview': ( entry: Sent ) => holdChecks( entry, held ),
+		} );
+		const catalog = await catalogFixture();
+		const { container, unmount } = await render(
+			<AddFlow
+				client={ client }
+				catalog={ catalog }
+				capabilities={ capabilities }
+				trigger="wp.post.published"
+			/>
+		);
+		await click( button( container, 'Change trigger…' ) );
+		await click(
+			document.body.querySelector( '[data-trigger-id="wp.post.updated"]' )
+		);
+		expect( held ).toHaveLength( 2 );
+		// The new trigger's check answers first, then the old one's, which lacks old status.
+		await act( async () => held[ 1 ]?.() );
+		await act( async () => held[ 0 ]?.() );
+		await flush();
+
+		await click( button( container, 'Next' ) );
+		await click( button( container, 'Next' ) );
+		await settle();
+		expect( checkbox( 'Old status' ).checked ).toBe( true );
+		expect( container.textContent ).not.toContain(
+			'No value in the sample'
 		);
 		unmount();
 	} );
