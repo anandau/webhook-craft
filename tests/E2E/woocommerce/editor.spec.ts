@@ -44,7 +44,14 @@ async function createFlow( page: Page, name: string ): Promise< void > {
 
 async function chooseTrigger( page: Page, id: string ): Promise< void > {
 	await page.getByRole( 'tab', { name: /^Trigger/ } ).click();
-	await page.getByLabel( 'When this happens' ).selectOption( id );
+	await page
+		.getByRole( 'button', { name: /^(Choose a trigger|Change trigger)…$/ } )
+		.click();
+	const picker = page.getByRole( 'dialog', {
+		name: /^(Choose a trigger|Change trigger)$/,
+	} );
+	await picker.locator( `[data-trigger-id="${ id }"]` ).click();
+	await expect( picker ).toBeHidden();
 }
 
 async function setDestination( page: Page ): Promise< void > {

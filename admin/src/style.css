@@ -955,3 +955,116 @@
 		border-bottom-color: var(--wp-admin-theme-color, #2271b1);
 	}
 }
+
+/* Part 2b: trigger card and picker, conditions choice, payload field cards. */
+.webhook-craft-trigger-card {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 16px;
+	margin-bottom: 16px;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	background: #fff;
+}
+.webhook-craft-trigger-card-text {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.webhook-craft-trigger-card-text strong {
+	font-size: 15px;
+}
+.webhook-craft-trigger-card-text p {
+	margin: 0;
+}
+.webhook-craft-trigger-data {
+	margin-top: 16px;
+}
+.webhook-craft-trigger-data summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+.webhook-craft-trigger-data h3,
+.webhook-craft-trigger-group h3 {
+	margin: 12px 0 4px;
+	font-size: 13px;
+}
+.webhook-craft-trigger-data ul,
+.webhook-craft-trigger-group ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.webhook-craft-trigger-data li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	padding: 2px 0;
+}
+.webhook-craft-trigger-picker {
+	width: min( 640px, 100% );
+}
+.webhook-craft-trigger-option {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	width: 100%;
+	margin: 0 0 8px;
+	padding: 10px 12px;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	background: #fff;
+	color: #1e1e1e;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.webhook-craft-trigger-option > .webhook-craft-muted {
+	flex-basis: 100%;
+}
+.webhook-craft-trigger-option:hover,
+.webhook-craft-trigger-option:focus-visible {
+	border-color: var( --wp-admin-theme-color, #3858e9 );
+}
+.webhook-craft-trigger-option:focus-visible {
+	outline: 2px solid var( --wp-admin-theme-color, #3858e9 );
+	outline-offset: 1px;
+}
+.webhook-craft-trigger-option[aria-current='true'] {
+	border-color: var( --wp-admin-theme-color, #3858e9 );
+	background: #f6f7f7;
+}
+.webhook-craft-conditions > .components-base-control {
+	margin-bottom: 16px;
+}
+.webhook-craft-rule {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 12px;
+}
+.webhook-craft-rule > * {
+	flex: 1 1 220px;
+	min-width: 0;
+}
+.webhook-craft-rule > .webhook-craft-hint,
+.webhook-craft-rule > .webhook-craft-preview-note {
+	flex-basis: 100%;
+}
+.webhook-craft-entry.is-folded {
+	padding: 10px 12px;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	background: #fff;
+}
+.webhook-craft-entry.is-folded .webhook-craft-entry-summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 12px;
+}

@@ -129,11 +129,18 @@ describe( 'conditions builder', () => {
 		const { container, unmount } = await render(
 			<Harness member="conditions" initial="null" />
 		);
+		const every = container.querySelector< HTMLInputElement >(
+			'input[type="radio"][value="every"]'
+		);
+		const match = container.querySelector< HTMLInputElement >(
+			'input[type="radio"][value="match"]'
+		);
+		expect( every?.checked ).toBe( true );
 		expect( container.textContent ).toContain(
-			'No conditions: every event of the trigger sends.'
+			'Every event of the trigger sends.'
 		);
 
-		await click( button( container, 'Add conditions' ) );
+		await click( match as HTMLInputElement );
 		expect( output( container ) ).toBe(
 			'{"kind":"group","mode":"all","children":[{"kind":"rule","left":{"kind":"field","ref":"post.title"},"operator":"equals","right":{"kind":"literal","value":""}}]}'
 		);
@@ -146,8 +153,20 @@ describe( 'conditions builder', () => {
 			'"right":{"kind":"literal","value":"Hello"}'
 		);
 
-		await click( button( container, 'Remove all conditions' ) );
+		await click(
+			container.querySelector< HTMLInputElement >(
+				'input[type="radio"][value="every"]'
+			) as HTMLInputElement
+		);
 		expect( output( container ) ).toBe( 'null' );
+
+		// Choosing "only matching events" again brings back the rule that was there.
+		await click(
+			container.querySelector< HTMLInputElement >(
+				'input[type="radio"][value="match"]'
+			) as HTMLInputElement
+		);
+		expect( output( container ) ).toContain( '"value":"Hello"' );
 		unmount();
 	} );
 
@@ -230,6 +249,33 @@ describe( 'conditions builder', () => {
 } );
 
 describe( 'payload builder', () => {
+	it( 'shows a long payload as field cards with each step by name and personal data marked', async () => {
+		const { container, unmount } = await render(
+			<Harness
+				member="payload"
+				initial={
+					'{"kind":"object","entries":[' +
+					'{"key":"id","value":{"kind":"field","ref":"post.id"}},' +
+					'{"key":"title","value":{"kind":"field","ref":"post.title","transforms":[{"id":"text.truncate","options":{"length":20}},{"id":"text.upper","options":{}}]}},' +
+					'{"key":"email","value":{"kind":"field","ref":"post.author_email"}},' +
+					'{"key":"source","value":{"kind":"literal","value":"blog"}}]}'
+				}
+			/>
+		);
+		const cards = Array.from(
+			container.querySelectorAll( '.webhook-craft-entry.is-folded' )
+		);
+		expect( cards ).toHaveLength( 4 );
+		expect( cards[ 1 ]?.textContent ).toContain(
+			'Title (post.title) → Truncate → Uppercase'
+		);
+		expect( cards[ 1 ]?.textContent ).not.toContain( 'Personal data' );
+		expect( cards[ 2 ]?.textContent ).toContain( 'Personal data' );
+		expect( cards[ 3 ]?.textContent ).toContain( 'Fixed value "blog"' );
+		expect( button( container, 'Edit title' ) ).not.toBeNull();
+		unmount();
+	} );
+
 	it( 'builds an object entry by entry and reorders entries', async () => {
 		const { container, unmount } = await render(
 			<Harness
@@ -376,6 +422,8 @@ describe( 'payload builder', () => {
 				initial='{"kind":"object","entries":[{"key":"x","value":{"kind":"field","ref":"post.excerpt"}}]}'
 			/>
 		);
+		// The payload's fields open as cards; Edit shows the field's controls.
+		await click( button( container, 'Edit x' ) );
 		const policies = container.querySelectorAll( 'select' );
 		const labels = Array.from( container.querySelectorAll( 'label' ) )
 			.map( ( label ) => label.textContent )
@@ -675,9 +723,11 @@ describe( 'builder or JSON', () => {
 		await click( button( container, 'Edit as JSON' ) );
 		await type( field( container, 'JSON' ), 'null' );
 		await click( button( container, 'Use the visual builder' ) );
-		expect( container.textContent ).toContain(
-			'No conditions: every event of the trigger sends.'
-		);
+		expect(
+			container.querySelector< HTMLInputElement >(
+				'input[type="radio"][value="every"]'
+			)?.checked
+		).toBe( true );
 		expect( output( container ) ).toBe( 'null' );
 		unmount();
 	} );

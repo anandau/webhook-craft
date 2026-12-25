@@ -21,15 +21,21 @@ Approved redesign (product owner, 2026-12-25; part 2a):
 - **Sections:** a list on the left (a row of tabs on narrow screens): Trigger, Conditions, Payload, Destination, Delivery, each with a one-line summary such as "Order paid", "Every event", "3 fields", the destination host and "Up to 5 attempts". Freely navigable, with the preview drawer. Invalid tabs display issue count; save draft permits incomplete fields while publish requires valid definition. Optimistic lock conflict offers reload or retain local draft for manual reconciliation. Warn before unsaved navigation.
 
 ### Trigger tab
+Approved redesign (product owner, 2026-12-25; part 2b): the chosen trigger shows as a card (source, name, description) with **Change trigger…** (or **Choose a trigger…** on a new flow). The button opens a dialog listing the site's triggers by source, narrowed by a search box, with the current one marked. On a live flow the dialog first says that a new trigger changes which events send, that payload fields may need fixing, and that the live version is unchanged until publishing. After a change, a notice names the previous trigger and asks to check conditions and payload. The trigger's options follow the card, then a folded "Data this trigger gives you" list of its fields by provider, with personal data marked.
+
 1. Source selector: WordPress, WooCommerce if active, later registered integrations. Show unavailable previously selected source as repair warning, never silently delete.
 2. Event selector: searchable; descriptions clarify checkout submitted vs paid vs status transition.
 3. Trigger settings rendered from schema: post type, from/to order status, etc. Actual options from catalog. Single trigger. If changing trigger invalidates fields, show affected paths, allow repair, prevent publish until valid.
 4. Summary example: WHEN WooCommerce order changes from any status to Processing. Conditions are separate predicates. A manual test is not a live trigger.
 
 ### Conditions tab
+Part 2b: the section starts with one choice, **Every event** or **Only events that match conditions**; choosing every event and back again restores the rules until the editor reloads. A rule's value, comparison and compared value sit in one row that wraps on narrow screens.
+
 Default no conditions (match all); nested ALL/ANY groups with typed left/right nodes and compatible operators. Context field picker, literal input, add/remove/reorder rules; preview true/false/error and trace. Distinguish missing from null and false/zero. Conditions that fail cause no request. Avoid arbitrary expressions.
 
 ### Payload tab (hero experience)
+Part 2b: the payload's own fields open as cards, one per field: its key, its source, each transformer by name in order ("Title (post.title) → Truncate → Uppercase"), the type it produces and a "Personal data" tag when the field is personal. **Edit** opens the field's controls in place; new fields open unfolded, and a field holding an invalid value or the step a preview failed at opens by itself. The formatting drawer replaces in-place editing in part 4.
+
 Tree/list editor; left/main structured rows, optional detail panel, responsive stacked fallback. Root type, keys, source mode (literal, field, template, object, array, map, filter), source/output types, transformer count, missing policy, errors. Field picker grouped by provider; only relevant scope. Search labels and stable field IDs. Show metadata sensitivity and availability; no unrestricted meta introspection. Nested object/array controls, map source and per-item builder, filter condition. Add/reorder/delete with keyboard equivalents. No reliance on drag-and-drop. Stable client row IDs not serialized in AST. Inline add transformer; filter catalog by accepted types; options dynamically rendered; show type transition, error index, intermediate values on preview. Explicit optional default/omit handling. Raw JSON mode, if shipped, is canonical AST import/export or safe parser, never independent evaluation.
 
 Example tree:

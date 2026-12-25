@@ -834,6 +834,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 											root={ root }
 											catalog={ catalog }
 											onChange={ update }
+											published={ published }
 										/>
 									) }
 									{ openTab === 'conditions' && (

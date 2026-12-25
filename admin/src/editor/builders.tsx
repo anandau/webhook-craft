@@ -14,11 +14,12 @@
  */
 import {
 	Button,
+	RadioControl,
 	SelectControl,
 	TextareaControl,
 	TextControl,
 } from '@wordpress/components';
-import { useState } from '@wordpress/element';
+import { useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 
 /**
@@ -33,6 +34,7 @@ import { JsonObject } from '../json/strict';
 import type { JsonValue } from '../json/strict';
 import { useDrafts } from './drafts';
 import { PreviewNote } from './PreviewNote';
+import { pointerOf, usePreviewMarks } from './trace';
 import {
 	itemScope,
 	nodeType,
@@ -989,6 +991,23 @@ function NodeBody( {
  * @param scope   Fields in scope.
  * @param catalog Catalog.
  */
+/**
+ * Whether a node reads a field marked as personal data.
+ *
+ * @param value Node.
+ * @param scope Scope.
+ */
+function isPersonal( value: JsonValue, scope: Scope ): boolean {
+	const node = asObject( value );
+	if ( node?.get( 'kind' ) !== 'field' ) {
+		return false;
+	}
+	const ref = node.get( 'ref' );
+	return scopeFields( scope, '' ).some(
+		( entry ) => entry.ref === ref && entry.sensitivity === 'personal'
+	);
+}
+
 function nodeSummary(
 	value: JsonValue,
 	scope: Scope,
@@ -1039,22 +1058,19 @@ function nodeSummary(
 		default:
 			what = kindLabel( kind );
 	}
-	const steps = asList( node.get( 'transforms' ) ).length;
+	// Each step by name, in order: "→ Trim whitespace → Lowercase".
+	const steps = asList( node.get( 'transforms' ) )
+		.map( ( step ) => {
+			const id = asObject( step )?.get( 'id' );
+			return typeof id === 'string'
+				? ( transformer( catalog, id )?.label ?? id )
+				: __( 'unknown step', 'webhook-craft' );
+		} )
+		.map( ( label ) => `→ ${ label }` )
+		.join( ' ' );
 
 	return [
-		what,
-		steps > 0
-			? sprintf(
-					/* translators: %d: number of transformers. */
-					_n(
-						'%d transformer',
-						'%d transformers',
-						steps,
-						'webhook-craft'
-					),
-					steps
-				)
-			: '',
+		steps === '' ? what : `${ what } ${ steps }`,
 		typeLabel( nodeType( node, scope, catalog ) ),
 	]
 		.filter( ( part ) => part !== '' )
@@ -1071,13 +1087,15 @@ function ObjectEntries( {
 	const prefix = `${ path }/entries`;
 	const rows = useRows( prefix );
 	const drafts = useDrafts();
+	const marks = usePreviewMarks();
 	const entries = asList( node.get( 'entries' ) );
 	const set = ( next: JsonValue[] ) =>
 		onChange( node.with( 'entries', next ) );
 	const keys = entries.map( ( entry ) => asObject( entry )?.get( 'key' ) );
-	// A long object opens folded: one line per entry. New entries open unfolded.
+	// The payload's own fields, and any long object, open folded as one card per entry.
+	// New entries open unfolded.
 	const [ folded, setFolded ] = useState< ReadonlySet< number > >( () =>
-		entries.length > 3
+		path === 'payload/tree' || entries.length > 3
 			? new Set( entries.map( ( _, index ) => index ) )
 			: new Set()
 	);
@@ -1123,12 +1141,17 @@ function ObjectEntries( {
 				const duplicate =
 					keyText !== '' &&
 					keys.findIndex( ( other ) => other === keyText ) !== index;
+				// A card opens by itself when it holds an invalid value or the step a preview
+				// failed at, so neither is hidden.
 				const isFolded =
 					folded.has( index ) &&
 					! (
 						drafts?.invalidUnder( `${ prefix }/${ index }` ) ??
 						false
-					);
+					) &&
+					( marks === null ||
+						marks.errorsIn( pointerOf( `${ prefix }/${ index }` ) )
+							.length === 0 );
 				const value = entry?.get( 'value' );
 				if ( isFolded ) {
 					return (
@@ -1137,7 +1160,9 @@ function ObjectEntries( {
 							key={ index }
 						>
 							<div className="webhook-craft-entry-summary">
-								<strong>{ name }</strong>
+								<strong>
+									<code>{ name }</code>
+								</strong>
 								<span>
 									{ nodeSummary(
 										value ?? null,
@@ -1145,6 +1170,14 @@ function ObjectEntries( {
 										catalog
 									) }
 								</span>
+								{ isPersonal( value ?? null, scope ) && (
+									<span className="webhook-craft-badge">
+										{ __(
+											'Personal data',
+											'webhook-craft'
+										) }
+									</span>
+								) }
 							</div>
 							<FocusableButton
 								size="small"
@@ -1622,7 +1655,10 @@ export function GroupEditor( {
 					},
 					{
 						value: 'any',
-						label: __( 'Any of these is true', 'webhook-craft' ),
+						label: __(
+							'Any one of these is true',
+							'webhook-craft'
+						),
 					},
 				] }
 				onChange={ ( next: string ) =>
@@ -1749,51 +1785,65 @@ export function ConditionsBuilder( {
 	scope,
 }: ConditionsBuilderProps ) {
 	const drafts = useDrafts();
-	if ( value === null ) {
-		return (
-			<div className="webhook-craft-conditions">
-				<p>
-					{ __(
-						'No conditions: every event of the trigger sends.',
-						'webhook-craft'
-					) }
-				</p>
-				<Button
-					variant="secondary"
-					onClick={ () =>
-						onChange(
-							emptyGroup().with( 'children', [
-								starterRule( catalog, scope ),
-							] )
-						)
-					}
-				>
-					{ __( 'Add conditions', 'webhook-craft' ) }
-				</Button>
-			</div>
-		);
-	}
+	// Switching to "every event" and back restores the rules, until the editor reloads.
+	const kept = useRef< JsonValue >( null );
+	const every = value === null;
 
 	return (
 		<div className="webhook-craft-conditions">
-			<GroupEditor
-				label={ __( 'Send only when', 'webhook-craft' ) }
-				value={ value }
-				path="conditions/tree"
-				onChange={ onChange }
-				catalog={ catalog }
-				scope={ scope }
-			/>
-			<Button
-				variant="tertiary"
-				isDestructive
-				onClick={ () => {
-					drafts?.clear( 'conditions/tree' );
-					onChange( null );
+			<RadioControl
+				label={ __( 'Which events send?', 'webhook-craft' ) }
+				selected={ every ? 'every' : 'match' }
+				// Option descriptions need WordPress 6.7; the help line works on the 6.6 floor.
+				help={
+					every
+						? __(
+								'Every event of the trigger sends.',
+								'webhook-craft'
+							)
+						: __(
+								'Events that do not match are skipped, and no delivery is made.',
+								'webhook-craft'
+							)
+				}
+				options={ [
+					{
+						value: 'every',
+						label: __( 'Every event', 'webhook-craft' ),
+					},
+					{
+						value: 'match',
+						label: __(
+							'Only events that match conditions',
+							'webhook-craft'
+						),
+					},
+				] }
+				onChange={ ( next: string ) => {
+					if ( next === 'every' && ! every ) {
+						kept.current = value;
+						drafts?.clear( 'conditions/tree' );
+						onChange( null );
+					} else if ( next === 'match' && every ) {
+						onChange(
+							kept.current ??
+								emptyGroup().with( 'children', [
+									starterRule( catalog, scope ),
+								] )
+						);
+					}
 				} }
-			>
-				{ __( 'Remove all conditions', 'webhook-craft' ) }
-			</Button>
+			/>
+			{ ! every && (
+				<GroupEditor
+					label={ __( 'Send only when', 'webhook-craft' ) }
+					value={ value }
+					path="conditions/tree"
+					onChange={ onChange }
+					catalog={ catalog }
+					scope={ scope }
+				/>
+			) }
 		</div>
 	);
 }

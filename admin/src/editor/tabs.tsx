@@ -8,12 +8,14 @@
  */
 import {
 	Button,
+	Modal,
 	Notice,
+	SearchControl,
 	SelectControl,
 	TextControl,
 } from '@wordpress/components';
 import { useEffect, useState } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -28,7 +30,8 @@ import { JsonObject, setIn } from '../json/strict';
 import { credentialTypeLabel } from '../labels';
 import { failureMessage } from '../messages';
 import { QueryBuilder } from './builders';
-import type { Scope } from './scope';
+import { rootScope } from './scope';
+import type { Scope, ScopeField } from './scope';
 import { array, headerValues, headers, integer, object, text } from './model';
 import type { HeaderRow } from './model';
 
@@ -38,61 +41,94 @@ interface TabProps {
 	onChange: ( root: JsonObject ) => void;
 }
 
-export function TriggerTab( { root, catalog, onChange }: TabProps ) {
+interface TriggerTabProps extends TabProps {
+	/** Whether the flow has a live version, which a trigger change would not touch until published. */
+	published?: boolean;
+}
+
+/**
+ * The trigger: a summary card of the chosen event, a dialog to choose or change it, the
+ * trigger's own options, and the data it gives the rest of the flow.
+ *
+ * @param props           Props.
+ * @param props.root
+ * @param props.catalog
+ * @param props.onChange
+ * @param props.published
+ */
+export function TriggerTab( {
+	root,
+	catalog,
+	onChange,
+	published = false,
+}: TriggerTabProps ) {
 	const drafts = useDrafts();
 	const id = text( root, '/trigger/id' );
 	const trigger = catalog.triggers.find( ( entry ) => entry.id === id );
+	const [ choosing, setChoosing ] = useState( false );
+	const [ changedFrom, setChangedFrom ] = useState< string | null >( null );
+
+	const choose = ( next: string ) => {
+		setChoosing( false );
+		if ( next === id ) {
+			return;
+		}
+		if ( id !== '' ) {
+			setChangedFrom( id );
+		}
+		// Options belong to a trigger; another trigger starts with its defaults.
+		drafts?.clear( 'trigger/options' );
+		onChange(
+			setIn(
+				setIn( root, [ 'trigger', 'id' ], next ),
+				[ 'trigger', 'options' ],
+				new JsonObject()
+			)
+		);
+	};
 
 	return (
 		<div>
-			<SelectControl
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-				label={ __( 'When this happens', 'webhook-craft' ) }
-				value={ id }
-				onChange={ ( next: string ) => {
-					if ( next === '' ) {
-						return;
-					}
-					// Options belong to a trigger; another trigger starts with its defaults.
-					drafts?.clear( 'trigger/options' );
-					onChange(
-						setIn(
-							setIn( root, [ 'trigger', 'id' ], next ),
-							[ 'trigger', 'options' ],
-							new JsonObject()
-						)
-					);
-				} }
-			>
-				{ id === '' && (
-					<option value="" disabled>
-						{ __( 'Choose a trigger…', 'webhook-craft' ) }
-					</option>
-				) }
-				{ trigger === undefined && id !== '' && (
-					<option value={ id } disabled>
-						{ id }
-					</option>
-				) }
-				{ triggerGroups( catalog ).map( ( [ group, entries ] ) => (
-					<optgroup key={ group } label={ group }>
-						{ entries.map( ( entry ) => (
-							<option key={ entry.id } value={ entry.id }>
-								{ entry.label }
-							</option>
-						) ) }
-					</optgroup>
-				) ) }
-			</SelectControl>
-			{ id === '' && (
-				<p className="description">
-					{ __(
-						'Choose the event that starts this flow, such as a paid order or a published post.',
-						'webhook-craft'
+			<div className="webhook-craft-trigger-card">
+				<div className="webhook-craft-trigger-card-text">
+					{ id === '' ? (
+						<>
+							<strong>
+								{ __( 'No trigger chosen', 'webhook-craft' ) }
+							</strong>
+							<p className="webhook-craft-muted">
+								{ __(
+									'Choose the event that starts this flow, such as a paid order or a published post.',
+									'webhook-craft'
+								) }
+							</p>
+						</>
+					) : (
+						<>
+							<span className="webhook-craft-muted">
+								{ trigger === undefined
+									? __( 'Unavailable', 'webhook-craft' )
+									: sourceLabel( trigger.source ) }
+							</span>
+							<strong>{ trigger?.label ?? id }</strong>
+							{ trigger !== undefined &&
+								trigger.description !== '' && (
+									<p className="webhook-craft-muted">
+										{ trigger.description }
+									</p>
+								) }
+						</>
 					) }
-				</p>
-			) }
+				</div>
+				<Button
+					variant={ id === '' ? 'primary' : 'secondary' }
+					onClick={ () => setChoosing( true ) }
+				>
+					{ id === ''
+						? __( 'Choose a trigger…', 'webhook-craft' )
+						: __( 'Change trigger…', 'webhook-craft' ) }
+				</Button>
+			</div>
 			{ id !== '' && trigger === undefined && (
 				<Notice status="warning" isDismissible={ false }>
 					{ __(
@@ -101,9 +137,25 @@ export function TriggerTab( { root, catalog, onChange }: TabProps ) {
 					) }
 				</Notice>
 			) }
+			{ changedFrom !== null && (
+				<Notice
+					status="warning"
+					onRemove={ () => setChangedFrom( null ) }
+				>
+					{ sprintf(
+						/* translators: %s: the previous trigger's name. */
+						__(
+							'Trigger changed from %s. Check the conditions and payload: fields of the old trigger may not exist for this one.',
+							'webhook-craft'
+						),
+						catalog.triggers.find(
+							( entry ) => entry.id === changedFrom
+						)?.label ?? changedFrom
+					) }
+				</Notice>
+			) }
 			{ trigger !== undefined && (
 				<>
-					<p className="description">{ trigger.description }</p>
 					<OptionsForm
 						optionsSchema={ trigger.optionsSchema }
 						value={ object( root, '/trigger/options' ) }
@@ -113,9 +165,180 @@ export function TriggerTab( { root, catalog, onChange }: TabProps ) {
 							)
 						}
 					/>
+					<TriggerData fields={ rootScope( catalog, id ).fields } />
 				</>
 			) }
+			{ choosing && (
+				<TriggerPicker
+					catalog={ catalog }
+					current={ id }
+					warnLive={ published && id !== '' }
+					onChoose={ choose }
+					onClose={ () => setChoosing( false ) }
+				/>
+			) }
 		</div>
+	);
+}
+
+/**
+ * The fields a trigger gives the rest of the flow, grouped by provider, folded by default.
+ *
+ * @param props        Props.
+ * @param props.fields Fields in scope.
+ */
+function TriggerData( { fields }: { fields: ScopeField[] } ) {
+	if ( fields.length === 0 ) {
+		return null;
+	}
+	const groups = new Map< string, ScopeField[] >();
+	for ( const field of fields ) {
+		groups.set( field.group, [
+			...( groups.get( field.group ) ?? [] ),
+			field,
+		] );
+	}
+
+	return (
+		<details className="webhook-craft-trigger-data">
+			<summary>
+				{ sprintf(
+					/* translators: %d: number of fields. */
+					_n(
+						'Data this trigger gives you (%d field)',
+						'Data this trigger gives you (%d fields)',
+						fields.length,
+						'webhook-craft'
+					),
+					fields.length
+				) }
+			</summary>
+			{ Array.from( groups ).map( ( [ group, entries ] ) => (
+				<div key={ group }>
+					<h3>{ group }</h3>
+					<ul>
+						{ entries.map( ( field ) => (
+							<li key={ field.ref }>
+								{ field.label } <code>{ field.ref }</code>
+								{ field.sensitivity === 'personal' && (
+									<span className="webhook-craft-badge">
+										{ __(
+											'Personal data',
+											'webhook-craft'
+										) }
+									</span>
+								) }
+							</li>
+						) ) }
+					</ul>
+				</div>
+			) ) }
+		</details>
+	);
+}
+
+interface TriggerPickerProps {
+	catalog: Catalog;
+	current: string;
+	warnLive: boolean;
+	onChoose: ( id: string ) => void;
+	onClose: () => void;
+}
+
+/**
+ * A dialog listing the site's triggers by source, narrowed by a search box.
+ *
+ * @param props          Props.
+ * @param props.catalog
+ * @param props.current
+ * @param props.warnLive
+ * @param props.onChoose
+ * @param props.onClose
+ */
+function TriggerPicker( {
+	catalog,
+	current,
+	warnLive,
+	onChoose,
+	onClose,
+}: TriggerPickerProps ) {
+	const [ search, setSearch ] = useState( '' );
+	const needle = search.trim().toLowerCase();
+	const groups = triggerGroups( catalog )
+		.map( ( [ group, entries ] ): [ string, Catalog[ 'triggers' ] ] => [
+			group,
+			entries.filter(
+				( entry ) =>
+					needle === '' ||
+					`${ group } ${ entry.label } ${ entry.description }`
+						.toLowerCase()
+						.includes( needle )
+			),
+		] )
+		.filter( ( [ , entries ] ) => entries.length > 0 );
+
+	return (
+		<Modal
+			className="webhook-craft-modal webhook-craft-trigger-picker"
+			title={
+				current === ''
+					? __( 'Choose a trigger', 'webhook-craft' )
+					: __( 'Change trigger', 'webhook-craft' )
+			}
+			onRequestClose={ onClose }
+		>
+			{ warnLive && (
+				<Notice status="warning" isDismissible={ false }>
+					{ __(
+						'This flow is live. A new trigger changes which events it sends, and some payload fields may need fixing. The live version is unchanged until you publish.',
+						'webhook-craft'
+					) }
+				</Notice>
+			) }
+			<SearchControl
+				__nextHasNoMarginBottom
+				label={ __( 'Search triggers', 'webhook-craft' ) }
+				value={ search }
+				onChange={ setSearch }
+			/>
+			{ groups.length === 0 && (
+				<p className="webhook-craft-muted">
+					{ __( 'No trigger matches this search.', 'webhook-craft' ) }
+				</p>
+			) }
+			{ groups.map( ( [ group, entries ] ) => (
+				<section key={ group } className="webhook-craft-trigger-group">
+					<h3>{ group }</h3>
+					<ul>
+						{ entries.map( ( entry ) => (
+							<li key={ entry.id }>
+								<button
+									type="button"
+									className="webhook-craft-trigger-option"
+									data-trigger-id={ entry.id }
+									aria-current={
+										entry.id === current ? true : undefined
+									}
+									onClick={ () => onChoose( entry.id ) }
+								>
+									<strong>{ entry.label }</strong>
+									{ entry.id === current && (
+										<span className="webhook-craft-badge">
+											{ __( 'Current', 'webhook-craft' ) }
+										</span>
+									) }
+									{ entry.description !== '' && (
+										<span className="webhook-craft-muted">
+											{ entry.description }
+										</span>
+									) }
+								</button>
+							</li>
+						) ) }
+					</ul>
+				</section>
+			) ) }
+		</Modal>
 	);
 }
 

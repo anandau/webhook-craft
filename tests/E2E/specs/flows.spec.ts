@@ -34,10 +34,18 @@ test( 'creates a flow, refuses to publish it incomplete, then publishes and enab
 	await expectAccessible( page );
 
 	// A new flow starts with no trigger chosen (UX-08); triggers are grouped by source.
-	await expect( app( page ) ).toContainText( 'Choose a trigger' );
-	await page
-		.getByLabel( 'When this happens' )
-		.selectOption( 'wp.post.published' );
+	await expect( app( page ) ).toContainText( 'No trigger chosen' );
+	await page.getByRole( 'button', { name: 'Choose a trigger…' } ).click();
+	const picker = page.getByRole( 'dialog', { name: 'Choose a trigger' } );
+	await expect( picker ).toBeVisible();
+	await expectAccessible( page );
+	// The search box narrows the list; the chosen trigger shows on the card.
+	await picker.getByLabel( 'Search triggers' ).fill( 'published' );
+	await picker.locator( '[data-trigger-id="wp.post.published"]' ).click();
+	await expect( picker ).toBeHidden();
+	await expect(
+		page.getByRole( 'button', { name: 'Change trigger…' } )
+	).toBeVisible();
 
 	// Saved without a destination: the server lists the problem on its tab, and Publish stays
 	// unavailable until the draft has none.
