@@ -138,11 +138,15 @@ final class Routes {
 					'permission_callback' => $manage,
 					'callback'            => $this->handler( static fn ( RestServices $services, WP_REST_Request $request ) => ( new FlowsController( $services ) )->create( $request ) ),
 					'args'                => array(
-						'name' => array(
+						'name'       => array(
 							'type'      => 'string',
 							'minLength' => 1,
 							'maxLength' => 191,
 							'required'  => true,
+						),
+						'definition' => array(
+							'type'      => 'string',
+							'maxLength' => FlowSchema::MAX_CONFIG_BYTES,
 						),
 					),
 				),

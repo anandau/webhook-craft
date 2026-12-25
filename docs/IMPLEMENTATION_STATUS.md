@@ -38,7 +38,14 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [ ] Phase 7: AI-assisted launch
 - [ ] Phase 8: Expansion (separately approved)
 
-## Admin UX redesign, part 2b: editor sections (in review)
+## Admin UX redesign, part 3: add-flow wizard (in review)
+
+- **Wizard:** Add flow opens six steps (trigger, conditions, payload, destination, delivery, review) with a steps bar, a payload checklist with a synthetic-sample preview, and a done screen with Send a test now, Open in the editor and Back to all flows. Save as draft and exit creates the flow as it stands.
+- **Flows list:** the empty state offers starter examples that open the wizard with their trigger chosen; the Add flow dialog is gone.
+- **Server:** `POST /flows` takes an optional `definition`: the flow is created with it as its draft (canonical text, like a saved draft) in one write, and the answer holds its issues. Nothing is published or enabled; the wizard does that with the existing publish and enable routes only when asked.
+- No schema or dependency change.
+
+## Admin UX redesign, part 2b: editor sections (merged, PR #51)
 
 - **Trigger:** a summary card with Change trigger…, a searchable dialog of the site's triggers by source (with a live-flow warning), a notice after a change, and a folded list of the data the trigger gives.
 - **Conditions:** a choice between every event and only matching events; rule parts in one wrapping row.

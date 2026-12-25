@@ -335,6 +335,56 @@ final class RestApiTest extends IntegrationTestCase {
 		self::assertSame( 400, self::call( 'POST', '/flows', array( 'name' => '' ) )->get_status() );
 	}
 
+	public function test_a_flow_can_be_created_with_its_draft_in_one_request(): void {
+		$flows   = static fn (): int => (int) self::wpdb()->get_var( (string) self::wpdb()->prepare( 'SELECT COUNT(*) FROM %i', self::wpdb()->prefix . Schema::FLOWS ) );
+		$before  = $flows();
+		$created = self::call(
+			'POST',
+			'/flows',
+			array(
+				'name'       => 'From the wizard',
+				'definition' => self::definition(),
+			)
+		);
+		self::assertSame( 201, $created->get_status(), self::code( $created ) );
+		$summary = self::data( $created );
+		self::assertSame( array( false, true, null, array() ), array( $summary['enabled'], $summary['has_draft'], $summary['active_revision'], $summary['issues'] ) );
+
+		$flow = self::data( self::call( 'GET', '/flows/' . $summary['id'] ) );
+		self::assertSame( array( 'From the wizard', 'draft' ), array( $flow['name'], $flow['definition_source'] ) );
+		self::assertSame( self::data( self::call( 'GET', '/flows/' . self::save( self::create(), self::definition() )['id'] ) )['definition'], $flow['definition'], 'Kept as canonical text, like a saved draft.' );
+
+		// An incomplete definition is created with its issues; nothing is published.
+		$incomplete = self::data(
+			self::call(
+				'POST',
+				'/flows',
+				array(
+					'name'       => 'Incomplete',
+					'definition' => '{"schema_version":1,"trigger":{"id":"wp.post.published","options":{}}}',
+				)
+			)
+		);
+		self::assertSame( array( true, null ), array( $incomplete['has_draft'], $incomplete['active_revision'] ) );
+		self::assertContains( '/destination', array_column( $incomplete['issues'], 'pointer' ) );
+
+		// A definition that is not readable, or not an object, creates nothing.
+		$count   = $flows();
+		$refused = array(
+			'webhook_craft_definition_unreadable' => '{"trigger":',
+			'webhook_craft_definition_invalid'    => '[]',
+		);
+		foreach ( $refused as $code => $text ) {
+			$params = array(
+				'name'       => 'Broken',
+				'definition' => $text,
+			);
+			self::assertSame( $code, self::code( self::call( 'POST', '/flows', $params ) ) );
+		}
+		self::assertSame( $count, $flows() );
+		self::assertSame( $before + 3, $count );
+	}
+
 	public function test_a_draft_is_saved_with_its_issues_and_kept_exactly(): void {
 		$flow  = self::create();
 		$draft = '{"schema_version":1,"trigger":{"id":"wp.post.published","options":{}},"payload":{"kind":"literal","value":{"price":"12.50","count":9007199254740991,"tags":[],"meta":{},"none":null}}}';

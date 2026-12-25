@@ -44,23 +44,30 @@ interface TabProps {
 interface TriggerTabProps extends TabProps {
 	/** Whether the flow has a live version, which a trigger change would not touch until published. */
 	published?: boolean;
+	/**
+	 * Whether to warn that conditions and payload may refer to the old trigger's fields. The
+	 * add-flow wizard starts them again for the new trigger instead.
+	 */
+	announceChange?: boolean;
 }
 
 /**
  * The trigger: a summary card of the chosen event, a dialog to choose or change it, the
  * trigger's own options, and the data it gives the rest of the flow.
  *
- * @param props           Props.
+ * @param props                Props.
  * @param props.root
  * @param props.catalog
  * @param props.onChange
  * @param props.published
+ * @param props.announceChange
  */
 export function TriggerTab( {
 	root,
 	catalog,
 	onChange,
 	published = false,
+	announceChange = true,
 }: TriggerTabProps ) {
 	const drafts = useDrafts();
 	const id = text( root, '/trigger/id' );
@@ -73,7 +80,7 @@ export function TriggerTab( {
 		if ( next === id ) {
 			return;
 		}
-		if ( id !== '' ) {
+		if ( id !== '' && announceChange ) {
 			setChangedFrom( id );
 		}
 		// Options belong to a trigger; another trigger starts with its defaults.
@@ -262,21 +269,6 @@ function TriggerPicker( {
 	onChoose,
 	onClose,
 }: TriggerPickerProps ) {
-	const [ search, setSearch ] = useState( '' );
-	const needle = search.trim().toLowerCase();
-	const groups = triggerGroups( catalog )
-		.map( ( [ group, entries ] ): [ string, Catalog[ 'triggers' ] ] => [
-			group,
-			entries.filter(
-				( entry ) =>
-					needle === '' ||
-					`${ group } ${ entry.label } ${ entry.description }`
-						.toLowerCase()
-						.includes( needle )
-			),
-		] )
-		.filter( ( [ , entries ] ) => entries.length > 0 );
-
 	return (
 		<Modal
 			className="webhook-craft-modal webhook-craft-trigger-picker"
@@ -295,6 +287,50 @@ function TriggerPicker( {
 					) }
 				</Notice>
 			) }
+			<TriggerList
+				catalog={ catalog }
+				current={ current }
+				onChoose={ onChoose }
+			/>
+		</Modal>
+	);
+}
+
+/**
+ * The site's triggers by the plugin that provides them, narrowed by a search box, each a
+ * button that chooses it.
+ *
+ * @param props          Props.
+ * @param props.catalog  Catalog.
+ * @param props.current  The trigger chosen now, or an empty string.
+ * @param props.onChoose Chooses a trigger.
+ */
+export function TriggerList( {
+	catalog,
+	current,
+	onChoose,
+}: {
+	catalog: Catalog;
+	current: string;
+	onChoose: ( id: string ) => void;
+} ) {
+	const [ search, setSearch ] = useState( '' );
+	const needle = search.trim().toLowerCase();
+	const groups = triggerGroups( catalog )
+		.map( ( [ group, entries ] ): [ string, Catalog[ 'triggers' ] ] => [
+			group,
+			entries.filter(
+				( entry ) =>
+					needle === '' ||
+					`${ group } ${ entry.label } ${ entry.description }`
+						.toLowerCase()
+						.includes( needle )
+			),
+		] )
+		.filter( ( [ , entries ] ) => entries.length > 0 );
+
+	return (
+		<div className="webhook-craft-trigger-list">
 			<SearchControl
 				__nextHasNoMarginBottom
 				label={ __( 'Search triggers', 'webhook-craft' ) }
@@ -338,7 +374,7 @@ function TriggerPicker( {
 					</ul>
 				</section>
 			) ) }
-		</Modal>
+		</div>
 	);
 }
 

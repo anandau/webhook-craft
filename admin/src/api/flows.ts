@@ -222,13 +222,29 @@ export async function duplicateFlow(
 	);
 }
 
+/**
+ * Creates a disabled flow. With a definition, the flow starts with it as its draft, in one
+ * request, and the answer holds the draft's issues.
+ *
+ * @param client     Client.
+ * @param name       Name.
+ * @param definition Definition text, from the add-flow wizard.
+ */
 export async function createFlow(
 	client: Client,
-	name: string
-): Promise< FlowSummary > {
-	return parseFlowSummary(
-		( await client.send( 'POST', 'flows', { name } ) ).data
+	name: string,
+	definition?: string
+): Promise< FlowSummary & { issues: ErrorDetail[] } > {
+	const { data } = await client.send(
+		'POST',
+		'flows',
+		definition === undefined ? { name } : { name, definition }
 	);
+
+	return {
+		...parseFlowSummary( data ),
+		issues: issues( obj( data ).issues ),
+	};
 }
 
 /**

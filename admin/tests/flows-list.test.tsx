@@ -1,5 +1,3 @@
-import { act } from 'react';
-
 import { parseFlowSummary } from '../src/api/flows';
 import {
 	FlowsList,
@@ -501,42 +499,49 @@ describe( 'flows list', () => {
 		unmount();
 	} );
 
-	it( 'explains flows when there are none, and creates one', async () => {
+	it( 'explains flows when there are none, and starts the wizard or an example', async () => {
 		const client = fakeClient( {
 			'GET flows': { items: [], total: 0, total_pages: 1 },
-			'POST flows': flowSummary( {
-				id: 9,
-				name: 'New flow',
-				has_draft: false,
-			} ),
 		} );
 		const { container, unmount } = await render(
-			<FlowsList client={ client } triggers={ triggers } />
+			<FlowsList
+				client={ client }
+				triggers={ [
+					...triggers,
+					{
+						id: 'wc.order.paid',
+						label: 'Order paid',
+						description: '',
+						source: 'woocommerce',
+						optionsSchema: {},
+						providers: [],
+					},
+				] }
+			/>
 		);
 		await flush();
 
 		expect( container.textContent ).toContain( 'No flows yet' );
-		await click( button( container, 'Add your first flow' ) );
-		const input = document.querySelector(
-			'.components-modal__content input'
+		// Only examples whose trigger the site offers: no user trigger here.
+		const examples = Array.from(
+			container.querySelectorAll( '.webhook-craft-starter strong' ),
+			( title ) => title.textContent
 		);
-		expect( input ).not.toBeNull();
-		await act( async () => {
-			Object.getOwnPropertyDescriptor(
-				HTMLInputElement.prototype,
-				'value'
-			)?.set?.call( input, 'New flow' );
-			input?.dispatchEvent( new Event( 'input', { bubbles: true } ) );
-		} );
-		await click( button( document.body, 'Create' ) );
+		expect( examples ).toEqual( [ 'Send paid orders', 'Send new posts' ] );
 
-		expect( client.sent[ 1 ] ).toEqual( {
-			method: 'POST',
-			path: 'flows',
-			body: { name: 'New flow' },
-			query: undefined,
-		} );
-		expect( window.location.search ).toBe( '?view=flow&flow=9' );
+		await click( button( container, 'Add your first flow' ) );
+		expect( window.location.search ).toBe( '?view=new' );
+
+		await click(
+			container.querySelector( '.webhook-craft-starter' ) as Element
+		);
+		expect( window.location.search ).toBe(
+			'?view=new&trigger=wc.order.paid'
+		);
+		// Nothing is created from the list: the wizard creates the flow.
+		expect( client.sent.map( ( entry ) => entry.method ) ).toEqual( [
+			'GET',
+		] );
 		unmount();
 	} );
 } );

@@ -18,6 +18,7 @@ import type { Route } from './router';
 import { Credentials } from './screens/Credentials';
 import { Deliveries } from './screens/Deliveries';
 import { DeliveryDetail } from './screens/DeliveryDetail';
+import { AddFlow } from './screens/AddFlow';
 import { FlowEditor } from './screens/FlowEditor';
 import { FlowsList } from './screens/FlowsList';
 import { StatusScreen } from './screens/Status';
@@ -35,6 +36,7 @@ interface Props {
 function section( route: Route ): Route[ 'view' ] {
 	switch ( route.view ) {
 		case 'flow':
+		case 'new':
 			return 'flows';
 		case 'delivery':
 			return 'deliveries';
@@ -78,6 +80,7 @@ function allowed( view: Route[ 'view' ], can: Capabilities ): boolean {
 	switch ( view ) {
 		case 'flows':
 		case 'flow':
+		case 'new':
 			return can.manageFlows;
 		case 'deliveries':
 		case 'delivery':
@@ -178,6 +181,17 @@ export function App( { boot, client }: Props ) {
 				catalog={ catalog }
 				capabilities={ can }
 				id={ route.id }
+				openTest={ route.test === true }
+			/>
+		);
+	} else if ( route.view === 'new' ) {
+		screen = (
+			<AddFlow
+				key={ route.trigger ?? '' }
+				client={ client }
+				catalog={ catalog }
+				capabilities={ can }
+				trigger={ route.trigger }
 			/>
 		);
 	} else {
