@@ -24,6 +24,8 @@ use WPVibes\WebhookCraft\Domain\Data\ValueType;
  *   capability and an explicit request, which later phases add outside the engine.
  * - Intermediate transform results are never described with a value; the pipeline records
  *   only their type and sensitivity.
+ * - With `$reveal`, for a trace of made-up sample data only, every scalar is previewed and
+ *   the pipeline describes each step's result too (ADR-0014 §5 amendment).
  */
 final class TraceValue {
 
@@ -34,9 +36,11 @@ final class TraceValue {
 	 *
 	 * @param DataValue   $value       Value, possibly missing.
 	 * @param Sensitivity $sensitivity Sensitivity of the data it was built from.
+	 * @param bool        $reveal      Whether a personal scalar is previewed too: only for
+	 *                                 made-up sample data.
 	 * @return array<string, string|int|bool>
 	 */
-	public static function describe( DataValue $value, Sensitivity $sensitivity ): array {
+	public static function describe( DataValue $value, Sensitivity $sensitivity, bool $reveal = false ): array {
 		if ( $value->is_missing() ) {
 			return array(
 				'type'        => 'missing',
@@ -62,7 +66,7 @@ final class TraceValue {
 			return $attributes;
 		}
 
-		if ( Sensitivity::STANDARD !== $sensitivity ) {
+		if ( Sensitivity::STANDARD !== $sensitivity && ! $reveal ) {
 			$attributes['redacted'] = true;
 
 			return $attributes;

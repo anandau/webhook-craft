@@ -90,10 +90,19 @@ How a node's final value is described (`Engine\Evaluation\TraceValue`):
 - Every value records its type and sensitivity, including a missing value (type `missing`). Lists and objects add their size only.
 - A **standard-sensitivity scalar** adds a preview: its text, cut to 64 code points and followed by `…` when cut. Text that is not valid UTF-8 gets no preview.
 - A **personal** value is never previewed. It is marked `redacted`.
-- **Intermediate transform results** carry their type and sensitivity only.
+- **Intermediate transform results** carry their type and sensitivity only (for made-up sample data, see the amendment below).
 - Revealing personal values needs a capability and an explicit request. That is added outside the engine in a later phase (ARCHITECTURE.md §12, §13), not in 1C.
 
 The trace is bounded by `FlowSchema::MAX_TRACE_ENTRIES` and is deterministic for the same definition, event data and context.
+
+#### Amendment: step values for made-up sample data (product owner, 2026-12-25; decision D100)
+
+The payload field drawer (issue #48, part 4) shows the value after each formatting step. The product owner chose "values with sample data only": a trace may show values only when the preview runs on a **synthetic sample**, which holds no real customer data.
+
+- `EvaluationTrace` takes a `shows_values` flag. `PreviewFlow` sets it only for a synthetic sample, and never when withholding for the agent tools.
+- With the flag on, `transform.applied` also carries the step's result, described as for a node's final value. `TraceValue::describe` then previews personal scalars too, under the same 64-code-point cut. Lists and objects still add their size only.
+- With a real record, nothing changes: D8 applies as written above. Steps show their type only, and personal values stay redacted, even when the payload itself is revealed.
+- Live delivery has no trace, so it is not affected.
 
 ## Consequences
 

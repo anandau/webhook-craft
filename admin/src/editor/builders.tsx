@@ -14,12 +14,14 @@
  */
 import {
 	Button,
+	Modal,
 	RadioControl,
+	SearchControl,
 	SelectControl,
 	TextareaControl,
 	TextControl,
 } from '@wordpress/components';
-import { useRef, useState } from '@wordpress/element';
+import { useEffect, useId, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 
 /**
@@ -30,18 +32,31 @@ import type { Catalog, OperatorInfo, TransformerInfo } from '../api/flows';
 import { JsonTextField } from '../components/JsonTextField';
 import { LiteralInput } from '../components/LiteralInput';
 import { OptionsForm } from '../components/OptionsForm';
-import { JsonObject } from '../json/strict';
+import { JsonObject, parseJson, stringifyJson } from '../json/strict';
 import type { JsonValue } from '../json/strict';
 import { useDrafts } from './drafts';
 import { PreviewNote } from './PreviewNote';
-import { pointerOf, usePreviewMarks } from './trace';
+import { pointerOf, usePreviewMarks, valueLabel } from './trace';
+import {
+	converterFor,
+	firstMismatch,
+	pickerGroups,
+	stepGroupLabel,
+} from './steps';
+import {
+	StepValuesContext,
+	stepValues,
+	useSamplePreview,
+	useStepValues,
+} from './stepValues';
+import type { SamplePreview, StepValues } from './stepValues';
+import { codeMessage, failureMessage } from '../messages';
 import {
 	itemScope,
 	nodeType,
 	operatorsFor,
 	scopeFields,
 	transformer,
-	transformersFor,
 	typeLabel,
 } from './scope';
 import type { NodeType, Scope, ScopeField } from './scope';
@@ -423,8 +438,10 @@ interface TransformChainProps extends Context {
 }
 
 /**
- * The node's transformers, applied in order. The list to add from holds only those that
- * accept what the chain produces so far; each step shows the type it turns into.
+ * The node's formatting steps, applied in order. Each shows the type it turns the value into
+ * and, while the field is edited in its drawer, its result on the sample data. A step that
+ * cannot take what the step before gives it is marked, with a conversion to insert before it
+ * when one fits. "Add a step" lists only the steps that take what the chain gives so far.
  *
  * @param props          Props.
  * @param props.node
@@ -442,6 +459,8 @@ function TransformChain( {
 }: TransformChainProps ) {
 	const prefix = `${ path }/transforms`;
 	const rows = useRows( prefix );
+	const drafts = useDrafts();
+	const values = useStepValues();
 	const steps = asList( node.get( 'transforms' ) );
 	const set = ( next: JsonValue[] ) =>
 		onChange(
@@ -449,13 +468,26 @@ function TransformChain( {
 				? node.without( 'transforms' )
 				: node.with( 'transforms', next )
 		);
-	const available = transformersFor(
-		catalog,
-		nodeType( node, scope, catalog )
-	);
+	const stepOf = ( id: string ) =>
+		new JsonObject( [
+			[ 'id', id ],
+			[ 'options', new JsonObject() ],
+		] );
+	const mismatch = firstMismatch( node, scope, catalog );
 
 	return (
 		<div className="webhook-craft-transforms">
+			<h4 className="webhook-craft-transforms-title">
+				{ __( 'Formatting steps', 'webhook-craft' ) }
+			</h4>
+			{ steps.length === 0 && (
+				<p className="webhook-craft-muted">
+					{ __(
+						'No formatting: the value is sent as it is.',
+						'webhook-craft'
+					) }
+				</p>
+			) }
 			{ steps.length > 0 && (
 				<ol className="webhook-craft-transform-list">
 					{ steps.map( ( raw, index ) => {
@@ -474,48 +506,142 @@ function TransformChain( {
 						);
 						const name = sprintf(
 							/* translators: %d: step number. */
-							__( 'transformer %d', 'webhook-craft' ),
+							__( 'step %d', 'webhook-craft' ),
 							index + 1
 						);
+						const broken = mismatch?.index === index;
+						const fix =
+							broken && info !== null
+								? converterFor( catalog, before, info )
+								: null;
+						// With a step that does not fit, the sample preview stops before it.
+						const result =
+							values === null ||
+							( mismatch !== null && index >= mismatch.index )
+								? null
+								: ( values
+										.at( `${ prefix }/${ index }` )
+										.find(
+											( entry ) =>
+												entry.step ===
+													'transform.applied' ||
+												entry.step ===
+													'transform.skipped'
+										) ?? null );
 						return (
-							<li key={ index }>
-								<strong>
-									{ info?.label ??
-										sprintf(
-											/* translators: %s: transformer ID. */
-											__(
-												'Unknown transformer %s',
-												'webhook-craft'
-											),
-											String( id )
+							<li
+								key={ index }
+								className={ broken ? 'is-mismatch' : undefined }
+							>
+								<div className="webhook-craft-transform-head">
+									<span className="webhook-craft-step-number">
+										{ index + 1 }
+									</span>
+									<strong>
+										{ info?.label ??
+											sprintf(
+												/* translators: %s: transformer ID. */
+												__(
+													'Unknown step %s',
+													'webhook-craft'
+												),
+												String( id )
+											) }
+									</strong>{ ' ' }
+									<span className="webhook-craft-type-transition">
+										{ `${ typeLabel( before ) } → ${ typeLabel( after ) }` }
+									</span>
+									<RowControls
+										name={ name }
+										index={ index }
+										count={ steps.length }
+										onMove={ ( to ) => {
+											rows.moved( index, to );
+											set( swapped( steps, index, to ) );
+										} }
+										onRemove={ () => {
+											rows.removed( index );
+											set(
+												steps.filter(
+													( _, at ) => at !== index
+												)
+											);
+										} }
+									/>
+								</div>
+								{ broken && info !== null && (
+									<div className="webhook-craft-step-problem">
+										<p>
+											{ sprintf(
+												/* translators: 1: step name, 2: types it takes, 3: type of the value here. */
+												__(
+													'%1$s needs %2$s, but the value here is %3$s. This field is not sent until this is fixed.',
+													'webhook-craft'
+												),
+												info.label,
+												info.acceptedTypes.join( ', ' ),
+												typeLabel( before )
+											) }
+										</p>
+										{ fix !== null && (
+											<Button
+												variant="secondary"
+												size="compact"
+												onClick={ () => {
+													drafts?.remap(
+														prefix,
+														( at ) =>
+															at >= index
+																? at + 1
+																: at
+													);
+													set( [
+														...steps.slice(
+															0,
+															index
+														),
+														stepOf( fix.id ),
+														...steps.slice( index ),
+													] );
+												} }
+											>
+												{ sprintf(
+													/* translators: %s: conversion step name, such as "Convert to text". */
+													__(
+														'Insert “%s” before this step',
+														'webhook-craft'
+													),
+													fix.label
+												) }
+											</Button>
 										) }
-								</strong>{ ' ' }
-								<span className="webhook-craft-type-transition">
-									{ `${ typeLabel( before ) } → ${ typeLabel( after ) }` }
-								</span>
+									</div>
+								) }
+								{ result !== null && (
+									<p className="webhook-craft-step-result">
+										{ result.step === 'transform.skipped'
+											? __(
+													'On the sample: skipped, the value is missing',
+													'webhook-craft'
+												)
+											: sprintf(
+													/* translators: %s: the value after this step, such as "text \"asha@example.com\"". */
+													__(
+														'On the sample: %s',
+														'webhook-craft'
+													),
+													valueLabel(
+														result.attributes
+													)
+												) }
+									</p>
+								) }
 								<PreviewNote
 									path={ `${ prefix }/${ index }` }
 									steps={ [
 										'transform.applied',
 										'transform.skipped',
 									] }
-								/>
-								<RowControls
-									name={ name }
-									index={ index }
-									count={ steps.length }
-									onMove={ ( to ) => {
-										rows.moved( index, to );
-										set( swapped( steps, index, to ) );
-									} }
-									onRemove={ () => {
-										rows.removed( index );
-										set(
-											steps.filter(
-												( _, at ) => at !== index
-											)
-										);
-									} }
 								/>
 								{ step !== null &&
 									info !== null &&
@@ -555,39 +681,133 @@ function TransformChain( {
 					} ) }
 				</ol>
 			) }
-			<SelectControl
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-				label={ __( 'Add a transformer', 'webhook-craft' ) }
-				value=""
-				options={ [
-					{
-						value: '',
-						label:
-							available.length === 0
-								? __(
-										'None accepts this type',
-										'webhook-craft'
-									)
-								: __( 'Choose…', 'webhook-craft' ),
-					},
-					...available.map( ( entry ) => ( {
-						value: entry.id,
-						label: entry.label,
-					} ) ),
-				] }
-				onChange={ ( id: string ) => {
-					if ( id !== '' ) {
-						set( [
-							...steps,
-							new JsonObject( [
-								[ 'id', id ],
-								[ 'options', new JsonObject() ],
-							] ),
-						] );
-					}
-				} }
+			<StepPicker
+				catalog={ catalog }
+				input={ nodeType( node, scope, catalog ) }
+				onChoose={ ( id ) => set( [ ...steps, stepOf( id ) ] ) }
 			/>
+		</div>
+	);
+}
+
+/**
+ * "Add a step": the steps that take what the chain gives so far, under headings, with search
+ * and a short example each, and how many are left out because they take another type.
+ *
+ * @param props          Props.
+ * @param props.catalog
+ * @param props.input    What the chain gives so far.
+ * @param props.onChoose Adds the chosen step.
+ */
+function StepPicker( {
+	catalog,
+	input,
+	onChoose,
+}: {
+	catalog: Catalog;
+	input: NodeType;
+	onChoose: ( id: string ) => void;
+} ) {
+	const [ open, setOpen ] = useState( false );
+	const [ search, setSearch ] = useState( '' );
+	const id = useId();
+
+	if ( ! open ) {
+		return (
+			<Button
+				variant="secondary"
+				aria-expanded={ false }
+				onClick={ () => setOpen( true ) }
+			>
+				{ __( '+ Add a step', 'webhook-craft' ) }
+			</Button>
+		);
+	}
+
+	const { groups, hidden } = pickerGroups( catalog, input, search );
+
+	return (
+		<div
+			className="webhook-craft-step-picker"
+			role="group"
+			aria-labelledby={ `${ id }-title` }
+		>
+			<div className="webhook-craft-step-picker-head">
+				<h5 id={ `${ id }-title` }>
+					{ sprintf(
+						/* translators: %s: type of the value so far. */
+						__( 'Add a step for %s', 'webhook-craft' ),
+						typeLabel( input )
+					) }
+				</h5>
+				<Button
+					variant="tertiary"
+					size="compact"
+					aria-expanded
+					onClick={ () => {
+						setOpen( false );
+						setSearch( '' );
+					} }
+				>
+					{ __( 'Cancel', 'webhook-craft' ) }
+				</Button>
+			</div>
+			<SearchControl
+				__nextHasNoMarginBottom
+				label={ __( 'Search steps', 'webhook-craft' ) }
+				value={ search }
+				onChange={ ( next?: string ) => setSearch( next ?? '' ) }
+			/>
+			{ groups.length === 0 && (
+				<p>
+					{ __(
+						'No step takes this kind of value.',
+						'webhook-craft'
+					) }
+				</p>
+			) }
+			{ groups.map( ( { group, entries } ) => (
+				<div key={ group } className="webhook-craft-step-group">
+					<h6>{ stepGroupLabel( group ) }</h6>
+					<ul>
+						{ entries.map( ( info ) => (
+							<li key={ info.id }>
+								<Button
+									variant="tertiary"
+									className="webhook-craft-step-option"
+									data-transformer-id={ info.id }
+									onClick={ () => {
+										onChoose( info.id );
+										setOpen( false );
+										setSearch( '' );
+									} }
+								>
+									<span className="webhook-craft-step-option-name">
+										{ info.label }
+									</span>
+									{ info.example !== null && (
+										<code>{ info.example }</code>
+									) }
+								</Button>
+							</li>
+						) ) }
+					</ul>
+				</div>
+			) ) }
+			{ hidden > 0 && (
+				<p className="webhook-craft-muted">
+					{ sprintf(
+						/* translators: %d: number of steps not shown. */
+						_n(
+							'%d more step needs a different kind of value.',
+							'%d more steps need a different kind of value.',
+							hidden,
+							'webhook-craft'
+						),
+						hidden
+					) }
+				</p>
+			) }
 		</div>
 	);
 }
@@ -1094,6 +1314,9 @@ function ObjectEntries( {
 	const keys = entries.map( ( entry ) => asObject( entry )?.get( 'key' ) );
 	// The payload's own fields, and any long object, open folded as one card per entry.
 	// New entries open unfolded.
+	// The payload's own fields are edited one at a time in a drawer beside the list.
+	const inDrawer = path === 'payload/tree';
+	const [ editing, setEditing ] = useState< number | null >( null );
 	const [ folded, setFolded ] = useState< ReadonlySet< number > >( () =>
 		path === 'payload/tree' || entries.length > 3
 			? new Set( entries.map( ( _, index ) => index ) )
@@ -1143,16 +1366,19 @@ function ObjectEntries( {
 					keys.findIndex( ( other ) => other === keyText ) !== index;
 				// A card opens by itself when it holds an invalid value or the step a preview
 				// failed at, so neither is hidden.
-				const isFolded =
-					folded.has( index ) &&
-					! (
-						drafts?.invalidUnder( `${ prefix }/${ index }` ) ??
-						false
-					) &&
-					( marks === null ||
+				const troubled =
+					( drafts?.invalidUnder( `${ prefix }/${ index }` ) ??
+						false ) ||
+					( marks !== null &&
 						marks.errorsIn( pointerOf( `${ prefix }/${ index }` ) )
-							.length === 0 );
+							.length > 0 );
+				const isFolded =
+					inDrawer || ( folded.has( index ) && ! troubled );
 				const value = entry?.get( 'value' );
+				const valueNode = asObject( value ?? null );
+				const unsent =
+					valueNode !== null &&
+					firstMismatch( valueNode, scope, catalog ) !== null;
 				if ( isFolded ) {
 					return (
 						<div
@@ -1178,20 +1404,83 @@ function ObjectEntries( {
 										) }
 									</span>
 								) }
+								{ inDrawer && unsent && (
+									<span className="webhook-craft-badge is-error">
+										{ __(
+											'Not sent: fix its formatting',
+											'webhook-craft'
+										) }
+									</span>
+								) }
+								{ inDrawer && troubled && ! unsent && (
+									<span className="webhook-craft-badge is-error">
+										{ __(
+											'Needs attention',
+											'webhook-craft'
+										) }
+									</span>
+								) }
 							</div>
+							{ inDrawer && (
+								<RowControls
+									name={ name }
+									index={ index }
+									count={ entries.length }
+									onMove={ ( to ) => {
+										rows.moved( index, to );
+										set( swapped( entries, index, to ) );
+									} }
+									onRemove={ () => {
+										rows.removed( index );
+										set(
+											entries.filter(
+												( _, at ) => at !== index
+											)
+										);
+									} }
+								/>
+							) }
 							<FocusableButton
 								size="small"
 								variant="secondary"
-								aria-expanded={ false }
+								aria-expanded={
+									inDrawer ? editing === index : false
+								}
+								aria-haspopup={
+									inDrawer ? 'dialog' : undefined
+								}
 								label={ sprintf(
 									/* translators: %s: entry name. */
 									__( 'Edit %s', 'webhook-craft' ),
 									name
 								) }
-								onClick={ () => fold( index, false ) }
+								onClick={ () =>
+									inDrawer
+										? setEditing( index )
+										: fold( index, false )
+								}
 							>
 								{ __( 'Edit', 'webhook-craft' ) }
 							</FocusableButton>
+							{ inDrawer && editing === index && (
+								<FieldDrawer
+									index={ index }
+									name={ name }
+									raw={ raw }
+									path={ `${ prefix }/${ index }` }
+									duplicate={ duplicate }
+									catalog={ catalog }
+									scope={ scope }
+									onChange={ ( next ) =>
+										set(
+											entries.map( ( other, at ) =>
+												at === index ? next : other
+											)
+										)
+									}
+									onClose={ () => setEditing( null ) }
+								/>
+							) }
 						</div>
 					);
 				}
@@ -1309,20 +1598,302 @@ function ObjectEntries( {
 			} ) }
 			<Button
 				variant="secondary"
-				onClick={ () =>
+				onClick={ () => {
 					set( [
 						...entries,
 						new JsonObject( [
 							[ 'key', '' ],
 							[ 'value', starterNode( 'field', scope ) ],
 						] ),
-					] )
-				}
+					] );
+					if ( inDrawer ) {
+						setEditing( entries.length );
+					}
+				} }
 			>
-				{ __( 'Add entry', 'webhook-craft' ) }
+				{ inDrawer
+					? __( '+ Add field', 'webhook-craft' )
+					: __( 'Add entry', 'webhook-craft' ) }
 			</Button>
 		</div>
 	);
+}
+
+interface FieldDrawerProps extends Context {
+	index: number;
+	/** The field's name: its key, or "entry N" while it has none. */
+	name: string;
+	/** The entry as stored: `{ key, value }`, or anything else, shown as JSON. */
+	raw: JsonValue;
+	/** Builder path of the entry, such as `payload/tree/entries/2`. */
+	path: string;
+	duplicate: boolean;
+	onChange: ( entry: JsonValue ) => void;
+	onClose: () => void;
+}
+
+/**
+ * One payload field, edited in a drawer beside the list: its key, where its value comes from,
+ * its formatting steps with each one's result on the trigger's made-up sample data, what
+ * happens when the value is missing, and what is sent.
+ *
+ * @param props           Props.
+ * @param props.index
+ * @param props.name
+ * @param props.raw
+ * @param props.path
+ * @param props.duplicate
+ * @param props.catalog
+ * @param props.scope
+ * @param props.onChange
+ * @param props.onClose
+ */
+function FieldDrawer( {
+	index,
+	name,
+	raw,
+	path,
+	duplicate,
+	catalog,
+	scope,
+	onChange,
+	onClose,
+}: FieldDrawerProps ) {
+	const entry = asObject( raw );
+	const key = entry?.get( 'key' );
+	const keyText = typeof key === 'string' ? key : '';
+	const value = entry?.get( 'value' ) ?? null;
+	const valuePath = `${ path }/value`;
+	const sample = useSampleRun( value, valuePath, scope, catalog );
+
+	return (
+		<Modal
+			title={ sprintf(
+				/* translators: %s: field name. */
+				__( 'Edit field %s', 'webhook-craft' ),
+				name
+			) }
+			className="webhook-craft-drawer"
+			overlayClassName="webhook-craft-drawer-overlay"
+			onRequestClose={ onClose }
+		>
+			{ entry === null ? (
+				<JsonTextField
+					draftKey={ path }
+					label={ sprintf(
+						/* translators: %s: entry name. */
+						__( '%s (JSON)', 'webhook-craft' ),
+						name
+					) }
+					value={ raw }
+					onChange={ onChange }
+				/>
+			) : (
+				<>
+					<TextControl
+						__next40pxDefaultSize
+						__nextHasNoMarginBottom
+						label={ sprintf(
+							/* translators: %d: entry number. */
+							__( 'Key of entry %d', 'webhook-craft' ),
+							index + 1
+						) }
+						help={
+							duplicate
+								? __(
+										'Another entry already uses this key.',
+										'webhook-craft'
+									)
+								: __(
+										'The name this value is sent under.',
+										'webhook-craft'
+									)
+						}
+						value={ keyText }
+						onChange={ ( next: string ) =>
+							onChange( entry.with( 'key', next ) )
+						}
+					/>
+					<StepValuesContext.Provider value={ sample.values }>
+						<NodeEditor
+							label={ name }
+							value={ value }
+							path={ valuePath }
+							allowOmit
+							onChange={ ( next ) =>
+								onChange( entry.with( 'value', next ) )
+							}
+							catalog={ catalog }
+							scope={ scope }
+						/>
+					</StepValuesContext.Provider>
+					<div className="webhook-craft-sent-as" aria-live="polite">
+						<h4>{ __( 'Sent as', 'webhook-craft' ) }</h4>
+						<p>{ sample.summary }</p>
+					</div>
+				</>
+			) }
+			<div className="webhook-craft-drawer-footer">
+				<Button variant="primary" onClick={ onClose }>
+					{ __( 'Done', 'webhook-craft' ) }
+				</Button>
+			</div>
+		</Modal>
+	);
+}
+
+/**
+ * Previews one field on the trigger's sample data whenever it changes, a moment after the last
+ * change. A chain with a step that cannot take its input is previewed up to that step.
+ *
+ * @param value   The field's value node.
+ * @param path    Its builder path.
+ * @param scope   Fields in scope.
+ * @param catalog Catalog.
+ */
+function useSampleRun(
+	value: JsonValue,
+	path: string,
+	scope: Scope,
+	catalog: Catalog
+): { values: StepValues | null; summary: string } {
+	const run = useSamplePreview();
+	const node = asObject( value );
+	const mismatch =
+		node === null ? null : firstMismatch( node, scope, catalog );
+	let previewed: JsonObject | null = node;
+	if ( node !== null && mismatch !== null ) {
+		previewed =
+			mismatch.index === 0
+				? node.without( 'transforms' )
+				: node.with(
+						'transforms',
+						asList( node.get( 'transforms' ) ).slice(
+							0,
+							mismatch.index
+						)
+					);
+	}
+	const text = previewed === null ? '' : stringifyJson( previewed );
+	// A result belongs to the inputs it was asked for: the previewed text, the field's place
+	// and the preview function. Anything else is stale and is not shown.
+	const [ state, setState ] = useState< {
+		text: string;
+		path: string;
+		run: SamplePreview;
+		values: StepValues | null;
+		summary: string;
+	} | null >( null );
+
+	useEffect( () => {
+		if ( run === null || text === '' ) {
+			return undefined;
+		}
+		let current = true;
+		const timer = window.setTimeout( () => {
+			// The text was written from the node, so it reads back as that node.
+			const parsed = parseJson( text );
+			const payload = new JsonObject( [
+				[ 'kind', 'object' ],
+				[
+					'entries',
+					[
+						new JsonObject( [
+							[ 'key', 'value' ],
+							[ 'value', parsed ],
+						] ),
+					],
+				],
+			] );
+			run( payload ).then(
+				( result ) => {
+					if ( ! current ) {
+						return;
+					}
+					const values = stepValues( result, path );
+					const failure = result.errors[ 0 ];
+					const final = values
+						.at( path )
+						.find( ( entry ) => entry.step === 'node.evaluated' );
+					let summary: string;
+					if ( failure !== undefined ) {
+						summary = sprintf(
+							/* translators: %s: why the sample preview failed. */
+							__(
+								'The sample preview stopped: %s',
+								'webhook-craft'
+							),
+							codeMessage( failure.code ) ?? failure.code
+						);
+					} else if ( final === undefined ) {
+						summary = __(
+							'Nothing to show for the sample.',
+							'webhook-craft'
+						);
+					} else if ( final.attributes.type === 'omitted' ) {
+						summary = __(
+							'Left out: the sample has no value.',
+							'webhook-craft'
+						);
+					} else {
+						summary = valueLabel( final.attributes );
+					}
+					setState( { text, path, run, values, summary } );
+				},
+				( error ) => {
+					if ( current ) {
+						setState( {
+							text,
+							path,
+							run,
+							values: null,
+							summary: failureMessage( error ),
+						} );
+					}
+				}
+			);
+		}, 400 );
+
+		return () => {
+			current = false;
+			window.clearTimeout( timer );
+		};
+	}, [ run, text, path ] );
+
+	if ( run === null ) {
+		return {
+			values: null,
+			summary: __(
+				'This trigger has no sample data to preview with.',
+				'webhook-craft'
+			),
+		};
+	}
+	const current =
+		state !== null &&
+		state.text === text &&
+		state.path === path &&
+		state.run === run
+			? state
+			: null;
+	if ( mismatch !== null ) {
+		// The steps before the one that does not fit still show their results.
+		return {
+			values: current?.values ?? null,
+			summary: __(
+				'Not sent: a formatting step cannot take the value it is given.',
+				'webhook-craft'
+			),
+		};
+	}
+	if ( current === null ) {
+		return {
+			values: null,
+			summary: __( 'Previewing with sample data…', 'webhook-craft' ),
+		};
+	}
+
+	return { values: current.values, summary: current.summary };
 }
 
 function ArrayItems( {
