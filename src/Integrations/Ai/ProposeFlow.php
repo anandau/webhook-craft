@@ -91,7 +91,8 @@ final class ProposeFlow {
 			if ( $chain ) {
 				$segments = null === $path ? null : JsonPointer::segments( $path );
 				$node     = null === $segments || 'payload' !== ( $segments[0] ?? null ) ? null : JsonPointer::get( $current, $segments );
-				if ( null === $segments || null === $node || ValueType::OBJECT !== $node->type() || ValueType::STRING !== $node->object_get( 'kind' )->type() ) {
+				$kind     = null === $node || ValueType::OBJECT !== $node->type() ? null : $node->object_get( 'kind' );
+				if ( null === $segments || null === $kind || $kind->is_missing() || ValueType::STRING !== $kind->type() ) {
 					AiFailure::raise( AiFailure::TARGET );
 				}
 			}
