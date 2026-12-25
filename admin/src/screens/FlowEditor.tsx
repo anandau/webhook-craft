@@ -10,7 +10,13 @@ import {
 	Spinner,
 	TextControl,
 } from '@wordpress/components';
-import { useCallback, useEffect, useMemo, useState } from '@wordpress/element';
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { chevronDown } from '@wordpress/icons';
 
@@ -119,6 +125,9 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 		[]
 	);
 	const [ generation, setGeneration ] = useState( 0 );
+	// The conditions set aside while "every event" is chosen, for the flow as loaded; cleared
+	// whenever the flow is read again.
+	const keptConditions = useRef< JsonValue >( null );
 	// The tab shown first when the tabs are drawn again, such as the one holding the first
 	// problem after publishing was refused.
 	const [ openTab, setOpenTab ] = useState< TabName >( 'trigger' );
@@ -134,6 +143,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 				if ( current ) {
 					setState( load( flow, catalog ) );
 					setDrafts( new Map() );
+					keptConditions.current = null;
 					setGeneration( ( value ) => value + 1 );
 				}
 			},
@@ -395,6 +405,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 		const fresh = await getFlow( client, flow.id );
 		setState( load( fresh, catalog ) );
 		setDrafts( new Map() );
+		keptConditions.current = null;
 		setMarks( null );
 		setGeneration( ( value ) => value + 1 );
 		setStale( false );
@@ -863,6 +874,7 @@ export function FlowEditor( { client, catalog, capabilities, id }: Props ) {
 												}
 												catalog={ catalog }
 												scope={ scope }
+												remembered={ keptConditions }
 												onChange={ ( value ) =>
 													setPart(
 														'conditions',

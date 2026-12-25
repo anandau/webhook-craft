@@ -10,6 +10,7 @@ import {
 	flowSummary,
 	flush,
 	render,
+	section,
 	type,
 } from './support';
 
@@ -174,6 +175,80 @@ describe( 'trigger section', () => {
 			container.querySelector( '.webhook-craft-trigger-card' )
 				?.textContent
 		).toContain( 'Post published' );
+		unmount();
+	} );
+} );
+
+describe( 'conditions section', () => {
+	const GROUP =
+		'{"kind":"group","mode":"any","children":[' +
+		'{"kind":"rule","left":{"kind":"field","ref":"post.title"},"operator":"equals","right":{"kind":"literal","value":"Hello"}},' +
+		'{"kind":"group","mode":"all","children":[{"kind":"rule","left":{"kind":"field","ref":"post.id"},"operator":"equals","right":{"kind":"literal","value":3}}]}]}';
+	const WITH_RULES = DEFINITION.replace(
+		'"conditions":null',
+		`"conditions":${ GROUP }`
+	);
+
+	function radio( value: string ): HTMLInputElement | null {
+		return document.body.querySelector< HTMLInputElement >(
+			`input[type="radio"][value="${ value }"]`
+		);
+	}
+
+	async function editor() {
+		const rendered = await render(
+			<FlowEditor
+				client={ fakeClient( {
+					'GET flows/7': {
+						...flow( { has_draft: true } ),
+						definition: WITH_RULES,
+						definition_source: 'draft',
+					},
+				} ) }
+				catalog={ await catalogFixture() }
+				capabilities={ capabilities }
+				id={ 7 }
+			/>
+		);
+		await flush();
+		await click( section( rendered.container, 'Conditions' ) );
+		return rendered;
+	}
+
+	// The screen matches the loaded definition exactly when nothing is unsaved.
+	function unchanged( container: HTMLElement ): boolean {
+		return (
+			! ( container.textContent ?? '' ).includes( 'Unsaved changes' ) &&
+			button( container, 'Save draft' )?.disabled === true
+		);
+	}
+
+	it( 'brings back the exact rules after leaving the section with every event chosen', async () => {
+		const { container, unmount } = await editor();
+		expect( unchanged( container ) ).toBe( true );
+		await click( radio( 'every' ) );
+		expect( unchanged( container ) ).toBe( false );
+		await click( section( container, 'Payload' ) );
+		await click( section( container, 'Conditions' ) );
+		expect( radio( 'every' )?.checked ).toBe( true );
+		await click( radio( 'match' ) );
+
+		expect( unchanged( container ) ).toBe( true );
+		expect( section( container, 'Conditions' )?.textContent ).toBe(
+			'Conditions 2 conditions, any can match'
+		);
+		unmount();
+	} );
+
+	it( 'brings back the exact rules after looking at the JSON without editing it', async () => {
+		const { container, unmount } = await editor();
+		await click( radio( 'every' ) );
+		await click( button( container, 'Edit as JSON' ) );
+		await click( button( container, 'Use the visual builder' ) );
+		expect( unchanged( container ) ).toBe( false );
+		await click( radio( 'match' ) );
+
+		expect( unchanged( container ) ).toBe( true );
 		unmount();
 	} );
 } );

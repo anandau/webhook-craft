@@ -1767,6 +1767,12 @@ export function GroupEditor( {
 interface ConditionsBuilderProps extends Context {
 	value: JsonValue;
 	onChange: ( value: JsonValue ) => void;
+	/**
+	 * Where the rules are kept while "every event" is chosen. The editor passes its own, so
+	 * they survive leaving the section or the JSON view; without one, they last while the
+	 * builder is shown.
+	 */
+	remembered?: { current: JsonValue };
 }
 
 /**
@@ -1777,16 +1783,19 @@ interface ConditionsBuilderProps extends Context {
  * @param props.onChange
  * @param props.catalog
  * @param props.scope
+ * @param props.remembered
  */
 export function ConditionsBuilder( {
 	value,
 	onChange,
 	catalog,
 	scope,
+	remembered,
 }: ConditionsBuilderProps ) {
 	const drafts = useDrafts();
 	// Switching to "every event" and back restores the rules, until the editor reloads.
-	const kept = useRef< JsonValue >( null );
+	const local = useRef< JsonValue >( null );
+	const kept = remembered ?? local;
 	const every = value === null;
 
 	return (
