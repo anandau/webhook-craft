@@ -28,6 +28,7 @@ What each release is tested on. The source is the lockfiles and the CI matrix in
 - **Checkout:** both the classic and the block checkout are tested with WooCommerce 9.0 and the latest WooCommerce.
 - **HPOS:** compatibility with WooCommerce's order tables and the cart and checkout blocks is declared, and covered by the WooCommerce suite in each storage mode.
 - **Agent tools:** they need the WordPress Abilities API, so WordPress 6.9 or later (ADR-0029). On earlier versions none is registered, the Agent access card says so, and everything else works as usual.
+- **AI assistant:** needs the WordPress AI Client, so WordPress 7.0 or later, and an AI provider set up in **Settings › Connectors** (ADR-0032). On earlier versions, or without a provider, the assistant is unavailable, the AI assistant card says why, and everything else works as usual. See `docs/AI_ASSISTANT.md`.
 - **MCP Adapter:** optional, never shipped or required. Tested with 0.7.4 on WordPress 6.9 and latest (ADR-0031). Without it, or on WordPress before 6.9, where it cannot run, the plugin works unchanged and the MCP switch offers nothing. See `docs/AGENT_ACCESS.md`.
 - **Action Scheduler:** the bundled copy (3.9.3) uses Action Scheduler's version negotiation. When WooCommerce or another plugin bundles a newer copy, the newest one loads. The WooCommerce jobs run with WooCommerce's copy.
 

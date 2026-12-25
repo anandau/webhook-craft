@@ -38,11 +38,41 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - [x] Admin UX redesign (issue #48; D98–D100; PRs #49–#53, `6622511`)
 - [ ] Phase 7: AI-assisted launch (plan: `docs/PHASE_7_PLAN.md`; D93–D97)
   - [x] 7A Proposal service: AI Client adapter, availability, settings switch, request log and hourly limit, `POST /ai/proposals` (ADR-0032 accepted, D101: A; PR #54, `fd275c8`)
-  - [ ] 7B Admin assistant: Create with AI, Ask AI on a field, review and Apply to draft (D102: A; PR #55, in review)
-  - [ ] 7C Hardening, privacy and readme disclosure, the real-provider try (D97) and the launch candidate review
+  - [x] 7B Admin assistant: Create with AI, Ask AI on a field, review and Apply to draft (D102: A; PR #55, `1812959`)
+  - [ ] 7C Hardening, privacy and readme disclosure, the real-provider try (D97) and the launch candidate review (in review)
 - [ ] Phase 8: Expansion (separately approved)
 
-## Phase 7, checkpoint 7B: what exists (in review)
+## Phase 7, checkpoint 7C: what exists (in review)
+
+- **Hostile input** (`AiAssistantTest`): instructions in the request text, in a draft's typed payload text and in catalog labels and descriptions stay inside their prompt block (each block opens and closes once; no `<system>` tag gets through) and are sent as data. A model that "obeys" them by proposing a destination with an `Authorization` header, a query address, a credential and an address in a literal gets all of it removed with warnings; no flow, delivery or credential is written, the draft's lock version and definition are unchanged, and no request is sent. A model request has no tools member at all. The flow name is not sent.
+- **Hostile output:** a reply too deep (70 levels), with more than 20,000 values, with an integer beyond the safe range, with a duplicate member, an extra member (such as `tool_calls`), two objects, a candidate that is not a string, is a list, or is not JSON (including PHP code), or notes that are not strings, gets one corrective retry and then `webhook_craft_ai_output_invalid`; the reply is never echoed. Unknown trigger, field and transformer IDs and code-like text are validation problems and plain strings, never run; an address in a transformer option is removed.
+- **Disclosure:** the suggested privacy policy text has a paragraph on the assistant; `readme.txt` lists the assistant, says what is sent to the AI provider under *External services*, and answers what it needs and sends. `docs/AI_ASSISTANT.md` is the administrator's guide. `docs/COMPATIBILITY.md` notes the WordPress 7.0 floor for the assistant.
+- No schema, route or dependency change.
+
+## Launch candidate review (Phases 0–7, 2026-12-26)
+
+Against `docs/ROADMAP.md` *Launch decision* and the Phase 7 gate of ARCHITECTURE.md §18. Phases 0–6 were reviewed in the core beta review below.
+
+| Item | Result |
+|---|---|
+| §18 Phase 7: fake model tests | Met: `AiAssistantTest` (18 tests), `CandidateCleanerTest`, `ReplyReaderTest`, `JsonPointerTest`, `admin/tests/assistant.test.tsx`, browser tests `assistant.spec.ts` with an in-memory provider |
+| §18 Phase 7: schema validation | Met: strict reply format, JSON limits, then the same validation as manual input; the destination is never taken from the model |
+| §18 Phase 7: privacy and consent controls | Met: off by default (D94), administrators only, disclosure on the Status card and in the panel, D95 projection, no text kept (D96), suggested policy text, readme *External services* |
+| §18 Phase 7: works without AI | Met: CI on WordPress 6.6 and 6.9 (assistant absent) and 7.0 and latest (present but off); browser tests check that nothing is offered until it is ready |
+| §18 Phase 7: provider compatibility tested | **Open: D97**, the product owner's one manual try with a real provider on a local site. The adapter is tested end to end against core's AI Client with an in-memory provider |
+| Clearance and slug | **Open, product owner.** Not cleared; the readme says pre-release, not for submission |
+| Licensing and dependency compliance | Met for the zip: GPL-2.0-or-later plugin; Action Scheduler GPL-3.0-or-later, libphonenumber-lite Apache-2.0 (prefixed), polyfill-mbstring MIT, WordPress packages GPL (`docs/COMPATIBILITY.md`). Apache-2.0 and GPL-3.0 code makes the combined zip effectively GPL-3.0, which "or later" allows. **Open, product owner:** confirm this before submission |
+| Readme | Met for a pre-release; AI disclosure added. Contributor username and whether the zip ships `composer.json` remain open (see `.ai/status.md`) |
+| Privacy disclosures including AI | Met: suggested policy text, readme, `docs/AI_ASSISTANT.md`. The AI request and agent audit logs hold the requesting administrator's user ID, are removed after the retention period and are not part of the personal-data exporter (logged and accepted as an administrator's own activity record) |
+| Documented setup and recovery | Met: readme installation, `docs/OPERATIONS.md` (master key, recovery, held sending, diagnostics), `docs/AGENT_ACCESS.md`, `docs/AI_ASSISTANT.md` |
+| Security review | Partly met: each phase's threat checks and hostile-input tests (6C, 7C). **Open:** a release-level security review before public submission (core beta review item 11) |
+| Accessibility review | Met by automated axe scans (WCAG 2.1 A and AA) of every screen, panel and dialog in the browser tests, including the assistant. **Open:** a manual screen-reader pass is not done |
+| Support and rollback strategy | **Open, product owner.** Diagnostics download and data-kept-on-uninstall exist; no written support channel or rollback procedure for a published release |
+| Publishing | Not authorized; nothing submitted or published |
+
+**Needs the product owner before a public launch:** D97 (real-provider try), clearance and slug, the licence confirmation, the release-level security review, a support and rollback plan, and authorization to submit.
+
+## Phase 7, checkpoint 7B: what exists (merged, PR #55)
 
 - **Where it appears:** *Create with AI* beside Add flow on the Flows list, and *Describe it to the AI assistant* on the empty Flows screen; *Ask AI to format this field* in a payload field's drawer. They appear only for users who can manage flows and settings, while the assistant is `ready`. The page's boot data carries the assistant's state (read without contacting a provider), and saving the switch on the Status screen updates it without a reload.
 - **Panel:** the request (up to 2,000 characters) with the disclosure naming the providers; then the review: provider and model, still-to-do items (the destination reminder first), assumptions, what was removed, validation problems, changes against the draft, and a preview on made-up sample data (never sends). Ask again keeps nothing; failures show in the panel and never block manual editing.

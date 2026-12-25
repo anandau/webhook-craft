@@ -22,17 +22,21 @@ Webhook Craft sends an HTTP request to an address you choose when something happ
 * **Safe by default.** Secrets are encrypted with a master key you provide outside the database. Requests go only to public HTTPS addresses. Sending is held on staging copies, on clones and after a site move until an administrator confirms it.
 * **WooCommerce optional.** The plugin works without WooCommerce. With it, order triggers are added; HPOS and the block checkout are supported.
 * **Operations.** Pause and resume, replay, a status screen, a diagnostics download, retention of 1 to 90 days, the WordPress privacy exporter and eraser, and WP-CLI commands (`wp webhook-craft`).
+* **AI assistant (optional, WordPress 7.0+).** Describe a flow in your own words, or ask how one payload field should be formatted, and the AI provider you set up in **Settings › Connectors** proposes a draft. You review the proposal, with a preview on made-up data, before it is saved as a draft. The assistant never publishes, enables or sends anything, and never sets a destination or a credential. It is off by default and limited to 10 requests an hour per administrator.
 * **Agent tools (optional, WordPress 6.9+).** AI agents signed in as a user of your site can discover triggers and fields, check and preview flows with made-up data, read flows without their destinations, prepare drafts and explain failed deliveries, through the WordPress Abilities API and, if you choose, MCP clients through the MCP Adapter plugin. Every group is off by default, each call checks the user's permissions, is limited and logged, and no tool can send, publish, enable, replay or read a credential.
 
 = What is not included =
 
 * No request is ever sent until the site is a production site, outbound delivery is turned on in `wp-config.php` and a master key is configured.
-* No AI model features: the plugin calls no AI service. The optional agent tools only answer agents you connect yourself. AI-assisted features are planned for a later release.
+* No AI in event handling or delivery: an AI provider is contacted only when an administrator who turned the assistant on presses its button. The optional agent tools only answer agents you connect yourself.
+* No API keys for AI providers are stored by this plugin; WordPress keeps them in **Settings › Connectors**.
 * Response bodies are not stored. A response is judged by its status code and its `Retry-After` header.
 
 = External services =
 
-Webhook Craft connects only to the addresses that administrators enter as flow destinations, and sends them the data their flows define, when the flow's trigger fires or when an administrator sends a test or a replay. It contacts no other service, and collects no usage data. Check the terms and privacy policy of each service you send data to.
+Webhook Craft connects only to the addresses that administrators enter as flow destinations, and sends them the data their flows define, when the flow's trigger fires or when an administrator sends a test or a replay. It collects no usage data. Check the terms and privacy policy of each service you send data to.
+
+**AI provider (optional).** If an administrator turns on the AI assistant under **Webhook Craft › Status**, each press of *Propose* sends one request, through the WordPress AI Client, to the AI provider the site set up in **Settings › Connectors** (for example OpenAI, Anthropic or Google, chosen by the site, not by this plugin). It sends the administrator's request text, a description of the plugin's triggers, fields and formatting steps, and for an existing flow its setup without destination addresses, headers, credentials, web addresses or email addresses. It never sends orders, users, comments, posts, delivery contents, the site address or user details. The provider may charge for each request under its own terms. Nothing is sent while the assistant is off, which is the default. Read the terms and privacy policy of the provider you connect.
 
 == Installation ==
 
@@ -67,6 +71,10 @@ The plugin cannot tell whether the receiver got the request, for example after a
 = Can an AI agent use Webhook Craft? =
 
 On WordPress 6.9 or later, yes, if you allow it. Under **Status > Agent access**, turn on only the groups of tools you need; everything is off by default. The agent signs in with an application password (which needs HTTPS) as a user with the plugin's capabilities. To offer the tools to MCP clients, install the MCP Adapter plugin and turn on **Also offer to MCP clients**; draft writing is never offered to MCP. Revoke the application password or turn a switch off to stop it.
+
+= What does the AI assistant need, and what does it send? =
+
+WordPress 7.0 or later, an AI provider set up in **Settings › Connectors**, and the switch under **Webhook Craft › Status › AI assistant**, which is off by default. Only administrators can use it. What it sends is listed under *External services* above; the plugin keeps a record of each request (who, when, the outcome and token counts), never its text. A proposal is only ever saved as a draft: you enter the destination and publish yourself.
 
 = What happens to my data when I delete the plugin? =
 
