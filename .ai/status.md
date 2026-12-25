@@ -1,10 +1,10 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-26 by Claude (Phase 7C, round 0)_
+_Last updated: 2026-12-26 by Claude (Phase 7C, round 1)_
 
 ## Now
 - **Milestone:** Core beta (Phases 0–6) and the admin UX redesign (issue #48, PRs #49–#53, `6622511`) are complete. Phase 7 (issue #8) is under way: plan decisions D93–D97 all A (2026-12-25; decision log row D19).
-- **Active task:** Phase 7C, hardening, AI disclosure and the launch candidate review. Branch `feat/8-phase-7c-hardening`, draft PR #56 (round 0).
+- **Active task:** Phase 7C, hardening, AI disclosure and the launch candidate review. Branch `feat/8-phase-7c-hardening`, draft PR #56 (round 1).
 - **CI:** GitHub Actions on the exact head is required; a WordPress 7.0 integration job is added (D93).
 - **Follow-ups:** The admin menu still uses the `dashicons-randomize` icon (`src/Admin/AdminPage.php`); WordPress 7.2 deprecates Dashicons, to be replaced once the 7.2 menu-icon guidance is confirmed. Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`.
 
@@ -15,6 +15,7 @@ _Last updated: 2026-12-26 by Claude (Phase 7C, round 0)_
 - None.
 
 ## Recently done
+- 2026-12-26 Phase 7C round 1: disclosure wording corrected (request and typed text sent as typed; a retry may be billed).
 - 2026-12-26 Phase 7C handed over (round 0, PR #56): hostile-input tests, AI disclosure, `docs/AI_ASSISTANT.md`, launch candidate review.
 - 2026-12-26 Phase 7B merged (PR #55, `1812959`).
 - 2026-12-26 Phase 7B round 1: Apply saves the draft at the proposal's lock (D102: A); review shows every step setting.
