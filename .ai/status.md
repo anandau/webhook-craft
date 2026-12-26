@@ -1,20 +1,21 @@
 # Status: Webhook Craft
 
-_Last updated: 2026-12-26 by Claude (alpha release, round 1)_
+_Last updated: 2026-12-26 (after the alpha release)_
 
 ## Now
 - **Milestone:** Core beta (Phases 0–6) and the admin UX redesign (issue #48, PRs #49–#53, `6622511`) are complete. Phase 7 (issue #8): 7A, 7B and 7C merged (PR #56, `01087de`); D97 still open, so issue #8 stays open.
-- **Active task:** Alpha release 0.1.0-alpha.1 for internal team testing (issue #57). Branch `chore/57-alpha-release`, draft PR #58 (round 1).
+- **Active task:** None. Alpha 0.1.0-alpha.1 released to the team (issue #57 closed).
 - **CI:** GitHub Actions on the exact head is required; a WordPress 7.0 integration job is added (D93).
 - **Follow-ups:** The admin menu still uses the `dashicons-randomize` icon (`src/Admin/AdminPage.php`); WordPress 7.2 deprecates Dashicons, to be replaced once the 7.2 menu-icon guidance is confirmed. Before the repository goes private again: fix the GitHub payment method and set a budget. Before any WordPress.org submission (not authorized): confirm the `wpvibes` contributor username; decide whether the zip ships `composer.json`.
 
 ## Next step
-- Codex reviews the alpha PR once CI passes; the product owner merges. Then Claude tags `v0.1.0-alpha.1` on main (with the product owner's OK) and hands over the `release-zip` artifact of that tag's CI run (CI now runs in full on `v*` tags) for private sharing. D97 (the product owner's real-provider try on the local site at port 8896) is still to do.
+- D97: the product owner connects a real AI provider on the local site (port 8896); Claude then runs Create with AI and Ask AI with made-up data and records the result. Then issue #8 (Phase 7) can be closed. Alpha feedback arrives through the team's channel.
 
 ## Open decisions
 - None.
 
 ## Recently done
+- 2026-12-26 Alpha 0.1.0-alpha.1 released: PR #58 merged (`c115dc2`), tag `v0.1.0-alpha.1` CI passed, zip shared privately; issue #57 closed. Claude Code references removed from GitHub PRs, issues and comments.
 - 2026-12-26 Alpha round 1: CI runs in full on `v*` tag pushes, so the tag builds its own release-zip (review F1).
 - 2026-12-26 D103: alpha plan chosen (private zip, test sites only, team channel, AI experimental); issue #57.
 - 2026-12-26 Phase 7C merged (PR #56, `01087de`).
