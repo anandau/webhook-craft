@@ -1,6 +1,6 @@
 {
 	"name": "webhook-craft",
-	"version": "0.1.0",
+	"version": "0.1.0-alpha.1",
 	"private": true,
 	"description": "Webhook Craft by WPVibes: WordPress-native outbound webhook builder (admin application).",
 	"license": "GPL-2.0-or-later",

@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Webhook Craft
  * Description:       WordPress-native outbound webhook builder and data transformation engine.
- * Version:           0.1.0
+ * Version:           0.1.0-alpha.1
  * Requires at least: 6.6
  * Requires PHP:      8.1
  * WC requires at least: 9.0
@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WEBHOOK_CRAFT_VERSION', '0.1.0' );
+define( 'WEBHOOK_CRAFT_VERSION', '0.1.0-alpha.1' );
 define( 'WEBHOOK_CRAFT_FILE', __FILE__ );
 define( 'WEBHOOK_CRAFT_MIN_PHP', '8.1' );
 define( 'WEBHOOK_CRAFT_MIN_WP', '6.6' );

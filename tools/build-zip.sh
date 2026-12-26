@@ -23,7 +23,8 @@ done
 [ -z "$(git status --porcelain)" ] || fail 'the working tree has uncommitted changes; the zip is built from HEAD only'
 
 # The version, from the plugin header; the constant and the readme's stable tag must agree.
-version=$(sed -n 's/^ \* Version: *\([0-9][0-9.]*\)$/\1/p' webhook-craft.php)
+# A pre-release suffix such as -alpha.1 is allowed (issue #57).
+version=$(sed -n 's/^ \* Version: *\([0-9][0-9.]*\(-[0-9A-Za-z.]*\)\{0,1\}\)$/\1/p' webhook-craft.php)
 [ -n "$version" ] || fail 'no Version header in webhook-craft.php'
 grep -q "^define( 'WEBHOOK_CRAFT_VERSION', '$version' );\$" webhook-craft.php || fail "WEBHOOK_CRAFT_VERSION is not $version"
 grep -q "^Stable tag: $version\$" readme.txt || fail "the readme.txt stable tag is not $version"
