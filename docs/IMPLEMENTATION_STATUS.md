@@ -47,7 +47,7 @@ Status (18 December 2026): **Phase 0 is complete and accepted** (PR #10, ADR-000
 - Version 0.1.0-alpha.1 in the plugin header, the version constant, the readme stable tag and `package.json`. `tools/build-zip.sh` accepts a pre-release suffix such as `-alpha.1`.
 - Tester guide: `docs/ALPHA_TESTING.md` (install, master key, sending on a test site, a public HTTPS test receiver, 14 test scenarios, known limitations, reporting).
 - Decision D103 (log row D20): the zip is shared privately, testing uses test sites with made-up data only, reports go to the team's channel, and the AI assistant is experimental. D97 is still open.
-- After merge: tag `v0.1.0-alpha.1` on main; the `release-zip` CI artifact from that tag is the alpha zip.
+- CI runs on `v*` tag pushes, always in full: the D44 tree-reuse gate applies to branch pushes only, and GitHub does not apply path filters to tags. After merge, with the product owner's OK: push tag `v0.1.0-alpha.1` on main; the `release-zip` artifact of that tag's CI run is the alpha zip.
 
 ## Phase 7, checkpoint 7C: what exists (merged, PR #56)
 
