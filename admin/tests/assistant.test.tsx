@@ -203,7 +203,7 @@ describe( 'AI assistant', () => {
 			'are sent to Fake provider, which may charge for it'
 		);
 		expect( disclosure( [ PROVIDER ] ) ).toContain(
-			'No orders, customers, deliveries or credentials are sent.'
+			'The plugin adds no orders, customers, deliveries or credentials, so do not type personal data or secrets'
 		);
 	} );
 
