@@ -4,7 +4,7 @@ Tags: webhooks, woocommerce, automation, integration, api
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.1.0
+Stable tag: 0.1.0-alpha.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -81,6 +81,9 @@ WordPress 7.0 or later, an AI provider set up in **Settings › Connectors**, an
 It is kept, unless you turn on **Delete all Webhook Craft data when the plugin is uninstalled** under **Settings**.
 
 == Changelog ==
+
+= 0.1.0-alpha.1 =
+* First alpha, for internal testing on test sites with made-up data. Not published.
 
 = 0.1.0 =
 * Pre-release for testing. Not published.

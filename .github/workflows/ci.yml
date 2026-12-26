@@ -2,6 +2,8 @@ name: CI
 
 # Decision D44: documentation-only changes skip CI, and a merge to main whose exact tree already
 # passed in its pull request does not run the suite again. Code changes are always tested in full.
+# Decision D103: a release tag (v*) always runs the full suite and uploads its release-zip;
+# GitHub does not apply the path filters to tag pushes.
 on:
   pull_request:
     paths-ignore:
@@ -10,6 +12,7 @@ on:
       - '**.md'
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
     paths-ignore:
       - 'docs/**'
       - '.ai/**'
@@ -36,16 +39,18 @@ jobs:
       tested: ${{ steps.check.outputs.tested }}
     steps:
       - uses: actions/checkout@v4
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref_type == 'branch'
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           tested=false
-          if [ "$EVENT" = "push" ]; then
+          # Only a push to a branch may reuse a pull request's result; a tag push is always tested.
+          if [ "$EVENT" = "push" ] && [ "$REF_TYPE" = "branch" ]; then
             tree=$(git rev-parse 'HEAD^{tree}')
             echo "Tree of ${SHA}: ${tree}"
             for pr in $(gh api "repos/${REPO}/commits/${SHA}/pulls" --jq '.[] | select(.merged_at != null) | .number'); do

@@ -60,5 +60,6 @@ tools/build-zip.sh            # writes dist/webhook-craft-<version>.zip
   - the phone library loads only under its prefix.
 - **Never** uploads, tags or publishes anything.
 - **CI** (`Release zip on WP …`) builds the zip and installs it with `wp plugin install` on a clean WordPress 6.6 and latest, with and without WooCommerce. It then runs the smoke test in `tests/Release`, which sends one delivery to a short-circuited HTTP layer, so nothing leaves the runner. It also checks that the WP-CLI commands run from the zip.
+- **Pre-releases** (D103): the version may carry a suffix such as `0.1.0-alpha.1`. Pushing a tag `v<version>` on main runs the whole CI suite on the tagged commit; unlike a push to main, it never reuses a pull request's result (D44). The `release-zip` artifact of that run, from the Plugin Check job, is the zip to share.
 - **Plugin Check** runs on the installed zip on the latest WordPress and fails on any error. Its warnings and the reason for each are in [PLUGIN_CHECK.md](PLUGIN_CHECK.md).
 - **Operations:** see [OPERATIONS.md](OPERATIONS.md). For supported versions, see [COMPATIBILITY.md](COMPATIBILITY.md).
